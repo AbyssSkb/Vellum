@@ -66,6 +66,11 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
         webView.setValue(false, forKey: "drawsBackground")
         configuration.userContentController.add(WeakScriptMessageHandler(self), contentWorld: .defaultClient, name: "dictionary")
         model.onDismiss = { [weak self] in self?.dismiss() }
+        resourceHandler.onPasscodeError = { [weak self] error, documentURL in
+            guard let self, DictionaryPage.isEntryURL(documentURL, id: self.pageID) else { return }
+            self.model.resourceStatus = self.message(for: error)
+            self.updatePreferredHeight()
+        }
         let host = NSHostingView(rootView: DictionaryPopoverSurface(model: model, webView: webView))
         host.translatesAutoresizingMaskIntoConstraints = false
         addSubview(host)
@@ -95,6 +100,7 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
         let word = text.trimmingCharacters(in: .whitespacesAndNewlines)
         model.word = word
         model.audioStatus = nil
+        model.resourceStatus = nil
         contentHeight = nil
         updatePreferredHeight()
         didAutoPronounce = false
@@ -389,7 +395,12 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
                 guard player.play() else { throw URLError(.cannotDecodeContentData) }
             } catch {
                 guard !Task.isCancelled, let self, self.lookupID == id else { return }
-                self.setAudioStatus(self.language.text(.dictionaryAudioUnavailable))
+                switch error as? DictionaryError {
+                case .dictionaryPasscodeRequired, .invalidDictionaryPasscode:
+                    self.setAudioStatus(self.message(for: error))
+                default:
+                    self.setAudioStatus(self.language.text(.dictionaryAudioUnavailable))
+                }
             }
         }
     }
@@ -413,7 +424,7 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
     }
 
     private func updatePreferredHeight() {
-        let height = contentHeight.map { max(100, ceil($0) + 43 + (model.audioStatus == nil ? 0 : 24)) } ?? 160
+        let height = contentHeight.map { max(100, ceil($0) + 43 + (model.resourceStatus == nil && model.audioStatus == nil ? 0 : 24)) } ?? 160
         guard abs(height - preferredHeight) > 0.5 else { return }
         preferredHeight = height
         onPreferredHeightChange?(height)
@@ -422,6 +433,8 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
     private func message(for error: Error) -> String {
         switch error as? DictionaryError {
         case .dictionaryNotFound, .unreadableFile: language.text(.dictionaryFileUnavailable)
+        case .dictionaryPasscodeRequired: language.text(.dictionaryPasscodeRequired)
+        case .invalidDictionaryPasscode: language.text(.dictionaryPasscodeInvalid)
         case .unsupportedVersion, .encryptedArchive, .unsupportedEncoding, .unsupportedCompression: language.text(.dictionaryUnsupportedFormat)
         default: language.text(.dictionaryDamaged)
         }
@@ -433,6 +446,7 @@ private final class DictionaryPopoverModel: ObservableObject {
     @Published var word = ""
     @Published var message: String?
     @Published var audioStatus: String?
+    @Published var resourceStatus: String?
     @Published var isLoading = false
     var onDismiss: (() -> Void)?
 }
@@ -454,7 +468,7 @@ private struct DictionaryPopoverSurface: View {
             }
             .padding(.horizontal, 10).frame(height: 42)
             VellumDivider(axis: .horizontal).frame(height: 1)
-            if let status = model.audioStatus {
+            if let status = model.resourceStatus ?? model.audioStatus {
                 Text(status).font(.system(size: 11)).foregroundStyle(VellumColors.mutedColor)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 5)
             }

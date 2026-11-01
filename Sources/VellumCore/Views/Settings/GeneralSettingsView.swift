@@ -147,6 +147,19 @@ struct GeneralSettingsView: View {
                     .settingsControl("choose-dictionary", action: chooseDictionaryFile)
                 }
 
+                GeneralOptionRow(
+                    id: "dictionary-passcode",
+                    title: language.text(.dictionaryPasscode),
+                    subtitle: language.text(.dictionaryPasscodeSubtitle)
+                ) {
+                    Button(action: setDictionaryPasscode) {
+                        Label(language.text(.dictionaryPasscodeApply), systemImage: "key")
+                    }
+                    .buttonStyle(GeneralActionButtonStyle())
+                    .disabled(dictionaryPath.isEmpty)
+                    .settingsControl("dictionary-passcode", action: setDictionaryPasscode)
+                }
+
                 GeneralToggleRow(
                     id: "dictionary-auto-pronunciation",
                     title: language.text(.dictionaryAutoPronunciation),
@@ -191,6 +204,44 @@ struct GeneralSettingsView: View {
                 await DictionaryStore.shared.invalidate()
                 DictionaryPopoverView.reusable = nil
                 dictionaryPath = url.path
+            }
+        }
+    }
+
+    private func setDictionaryPasscode() {
+        guard !dictionaryPath.isEmpty else { return }
+        let location = URL(fileURLWithPath: (dictionaryPath as NSString).expandingTildeInPath)
+        let alert = NSAlert()
+        alert.messageText = language.text(.dictionaryPasscode)
+        alert.informativeText = language.text(.dictionaryPasscodeSubtitle)
+        alert.addButton(withTitle: language.text(.dictionaryPasscodeApply))
+        alert.addButton(withTitle: language.text(.cancel))
+        let userID = NSTextField()
+        userID.placeholderString = language.text(.dictionaryPasscodeUserID)
+        userID.setAccessibilityLabel(language.text(.dictionaryPasscodeUserID))
+        let registrationCode = NSSecureTextField()
+        registrationCode.placeholderString = language.text(.dictionaryPasscodeCode)
+        registrationCode.setAccessibilityLabel(language.text(.dictionaryPasscodeCode))
+        let fields = NSStackView(views: [userID, registrationCode])
+        fields.orientation = .vertical
+        fields.alignment = .leading
+        fields.spacing = 8
+        fields.frame = NSRect(x: 0, y: 0, width: 320, height: 54)
+        userID.widthAnchor.constraint(equalToConstant: 320).isActive = true
+        registrationCode.widthAnchor.constraint(equalToConstant: 320).isActive = true
+        alert.accessoryView = fields
+        alert.window.appearance = NSAppearance(named: .darkAqua)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let id = userID.stringValue
+        let code = registrationCode.stringValue
+        registrationCode.stringValue = ""
+        Task { @MainActor in
+            do {
+                try await DictionaryStore.shared.setPasscode(registrationCode: code, userID: id, at: location)
+                DictionaryPopoverView.reusable = nil
+                logNotification = ToastMessage(language.text(.dictionaryPasscodeSet), kind: .success)
+            } catch {
+                logNotification = ToastMessage(language.text(.dictionaryPasscodeInvalid), kind: .error)
             }
         }
     }

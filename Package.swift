@@ -28,7 +28,8 @@ let package = Package(
         .testTarget(
             name: "VellumTests",
             dependencies: ["VellumCore"],
-            path: "Tests/VellumTests"
+            path: "Tests/VellumTests",
+            exclude: ["Dictionary/Fixtures"]
         ),
         .testTarget(
             name: "VellumAppTests",

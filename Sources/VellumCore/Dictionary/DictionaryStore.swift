@@ -17,10 +17,22 @@ public actor DictionaryStore {
     }
 
     private var current: OpenDictionary?
+    private var passcode: (location: URL, value: MDictPasscode)?
 
     public init() {}
 
     public func invalidate() {
+        current = nil
+        passcode = nil
+    }
+
+    public func setPasscode(registrationCode: String, userID: String, at location: URL) throws {
+        guard let value = MDictPasscode(registrationCode: registrationCode, userID: userID) else {
+            throw DictionaryError.invalidDictionaryPasscode
+        }
+        let location = location.standardizedFileURL
+        _ = try Self.dictionaryURL(at: location)
+        passcode = (location, value)
         current = nil
     }
 
@@ -73,7 +85,8 @@ public actor DictionaryStore {
             if let opened = current?.resources[url] {
                 archive = opened
             } else {
-                archive = try MDictArchive(url: url, isResource: true)
+                let code = passcode?.location == location.standardizedFileURL ? passcode?.value : nil
+                archive = try MDictArchive(url: url, isResource: true, passcode: code)
                 current?.resources[url] = archive
             }
             var budget = MDictArchive.ReadBudget()
@@ -107,8 +120,10 @@ public actor DictionaryStore {
     private func open(at location: URL) throws {
         let location = location.standardizedFileURL
         if current?.location == location { return }
+        current = nil
         let url = try Self.dictionaryURL(at: location)
-        let archive = try MDictArchive(url: url)
+        let code = passcode?.location == location ? passcode?.value : nil
+        let archive = try MDictArchive(url: url, passcode: code)
         let stem = url.deletingPathExtension().lastPathComponent
         let root = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
         let siblings: [URL]

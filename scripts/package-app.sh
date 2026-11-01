@@ -45,6 +45,7 @@ if [ -n "${APP_RELEASE_NOTES_FILE:-}" ]; then
 fi
 
 cp "$EXECUTABLE" "$MACOS_DIR/Vellum"
+cp "$ROOT_DIR/Resources/ThirdPartyNotices.txt" "$RESOURCES_DIR/ThirdPartyNotices.txt"
 ditto "$SPARKLE_SOURCE" "$FRAMEWORKS_DIR/Sparkle.framework"
 
 if command -v strip >/dev/null 2>&1; then

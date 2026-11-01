@@ -40,6 +40,33 @@ struct MDictArchiveTests {
     }
 
     @Test
+    func readsEncryptedKeyIndexesInDictionaryAndResourceArchives() async throws {
+        let archive = try MDictFixture(entries: [("hello", Data("plain".utf8))], encrypted: "2")
+        let encryptedIndex = try #require(Data(base64Encoded: "AgAAAGXcBFtXmzNKyHAWLzWL3qRoTlj73esq2Vmo/pYPoYU="))
+        let files = try DictionaryFiles(archive: try encryptedIndexArchive(archive, index: encryptedIndex))
+        defer { files.cleanup() }
+
+        let sound = Data("audio".utf8)
+        let resource = try MDictFixture(entries: [("\\sound.mp3", sound)], resource: true, encrypted: "2")
+        let resourceIndex = try #require(Data(base64Encoded: "AgAAAD9uB+JRNDOYypyIXIX3iu1lhN8IXO/R8C0ATLSIh4QcGnVLchDmIqBsxJjZRVY="))
+        try encryptedIndexArchive(resource, index: resourceIndex).write(to: files.directory.appendingPathComponent("fixture.mdd"))
+
+        let store = DictionaryStore()
+        #expect(try await store.lookup("hello", at: files.mdx)?.html == "plain")
+        #expect(try await store.resource("sound.mp3", at: files.mdx) == sound)
+        #expect(try await store.lookup("missing", at: files.mdx) == nil)
+    }
+
+    @Test
+    func rejectsCorruptEncryptedKeyIndex() async throws {
+        let archive = try MDictFixture(entries: [("hello", Data("plain".utf8))], encrypted: "2")
+        let encryptedIndex = try #require(Data(base64Encoded: "AgAAAGXcBFtXmzNKyHAWLzWL3qRoTlj73esq2Vmo/pYPoYU="))
+        var corrupted = try encryptedIndexArchive(archive, index: encryptedIndex)
+        corrupted[archive.keyIndexChecksumOffset + 5] ^= 1
+        try await expectInvalidArchive(corrupted)
+    }
+
+    @Test
     func preservesDuplicateHeadwordsInRecordOrder() async throws {
         let archive = try MDictFixture(entries: [("hello", Data("<p>first</p>".utf8)), ("hello", Data("<p>second</p>".utf8))])
         let files = try DictionaryFiles(archive: archive.data)
@@ -104,6 +131,21 @@ struct MDictArchiveTests {
         let entry = try await DictionaryStore().lookup("你好", at: files.mdx)
         #expect(entry?.word == "你好")
         #expect(entry?.html == html)
+    }
+
+    @Test
+    func readsSingleQuotedHeaderAttributes() async throws {
+        let archive = try MDictFixture(entries: [("hello", Data("plain".utf8))])
+        var data = archive.data
+        let headerEnd = archive.headerChecksumOffset
+        for index in stride(from: 4, to: headerEnd, by: 2) where data[index] == 0x22 && data[index + 1] == 0 {
+            data[index] = 0x27
+        }
+        let header = data.subdata(in: 4..<headerEnd)
+        data.replaceSubrange(headerEnd..<(headerEnd + 4), with: integerBytes(checksum(header), bigEndian: false))
+        let files = try DictionaryFiles(archive: data)
+        defer { files.cleanup() }
+        #expect(try await DictionaryStore().lookup("hello", at: files.mdx)?.html == "plain")
     }
 
     @Test
@@ -251,17 +293,17 @@ struct MDictArchiveTests {
     func reportsUnsupportedFormatsExplicitly() async throws {
         let entries = [("hello", Data("hello".utf8))]
         let variants: [(MDictFixture, DictionaryError)] = [
-            (try MDictFixture(entries: entries, version: "1.2"), .unsupportedVersion),
-            (try MDictFixture(entries: entries, encrypted: "1"), .encryptedArchive),
-            (try MDictFixture(entries: entries, encoding: "GBK"), .unsupportedEncoding)
+            (try MDictFixture(entries: entries, version: "3.0"), .unsupportedVersion),
+            (try MDictFixture(entries: entries, encrypted: "4"), .encryptedArchive),
+            (try MDictFixture(entries: entries, encoding: "SHIFT_JIS"), .unsupportedEncoding)
         ]
         for (archive, expected) in variants {
             try await expectFailure(expected, archive: archive.data)
         }
         let archive = try MDictFixture(entries: entries)
-        var lzo = archive.data
-        lzo[archive.keyIndexChecksumOffset - 4] = 1
-        try await expectFailure(.unsupportedCompression, archive: lzo)
+        var unknownCompression = archive.data
+        unknownCompression[archive.keyIndexChecksumOffset - 4] = 3
+        try await expectFailure(.unsupportedCompression, archive: unknownCompression)
     }
 
     @Test
@@ -292,6 +334,16 @@ struct MDictArchiveTests {
             #expect(error == expected)
         }
     }
+}
+
+// Generated independently with writemdict's MDict v2 index encryption.
+private func encryptedIndexArchive(_ fixture: MDictFixture, index: Data) throws -> Data {
+    let start = fixture.keyIndexChecksumOffset - 4
+    let end = fixture.keyBlockChecksumOffset - 4
+    #expect(index.count == end - start)
+    var data = fixture.data
+    data.replaceSubrange(start..<end, with: index)
+    return data
 }
 
 private struct DictionaryFiles {

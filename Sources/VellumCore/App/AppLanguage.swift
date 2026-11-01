@@ -164,6 +164,14 @@ public enum AppText {
     case dictionaryFile
     case dictionaryFileSubtitle
     case dictionaryNotAdded
+    case dictionaryPasscode
+    case dictionaryPasscodeSubtitle
+    case dictionaryPasscodeUserID
+    case dictionaryPasscodeCode
+    case dictionaryPasscodeApply
+    case dictionaryPasscodeSet
+    case dictionaryPasscodeRequired
+    case dictionaryPasscodeInvalid
     case dictionaryAutoPronunciation
     case dictionaryAutoPronunciationSubtitle
     case dictionaryPronunciationAccent
@@ -490,6 +498,14 @@ public extension AppText {
         case .dictionaryFile: return "Dictionary File"
         case .dictionaryFileSubtitle: return "Choose a local MDX file to add a dictionary. Keep its MDD and companion files in the same folder."
         case .dictionaryNotAdded: return "No dictionary added"
+        case .dictionaryPasscode: return "Dictionary Credentials"
+        case .dictionaryPasscodeSubtitle: return "For protected dictionaries, enter the registration code and user ID. Credentials are kept only for this session."
+        case .dictionaryPasscodeUserID: return "User ID (email or device ID; may be empty)"
+        case .dictionaryPasscodeCode: return "Registration code (32 hexadecimal characters)"
+        case .dictionaryPasscodeApply: return "Set Credentials"
+        case .dictionaryPasscodeSet: return "Dictionary credentials set for this session"
+        case .dictionaryPasscodeRequired: return "Enter credentials in Settings → Local Dictionary"
+        case .dictionaryPasscodeInvalid: return "Invalid dictionary credentials or damaged file"
         case .dictionaryAutoPronunciation: return "Auto Pronunciation"
         case .dictionaryAutoPronunciationSubtitle: return "Play the dictionary's recording automatically when a word opens."
         case .dictionaryPronunciationAccent: return "Accent"
@@ -825,6 +841,14 @@ public extension AppText {
         case .dictionaryFile: return "词典文件"
         case .dictionaryFileSubtitle: return "选择本地 MDX 文件添加词典，并将其 MDD 和配套文件放在同一目录。"
         case .dictionaryNotAdded: return "尚未添加词典"
+        case .dictionaryPasscode: return "词典凭据"
+        case .dictionaryPasscodeSubtitle: return "受保护词典需要注册码和用户身份。凭据仅在本次运行期间保存在内存中。"
+        case .dictionaryPasscodeUserID: return "用户身份（邮箱或设备 ID，可留空）"
+        case .dictionaryPasscodeCode: return "注册码（32 位十六进制字符）"
+        case .dictionaryPasscodeApply: return "设置凭据"
+        case .dictionaryPasscodeSet: return "词典凭据已设置，仅本次运行有效"
+        case .dictionaryPasscodeRequired: return "请在设置 → 本地词典中输入凭据"
+        case .dictionaryPasscodeInvalid: return "词典凭据无效或文件已损坏"
         case .dictionaryAutoPronunciation: return "自动发音"
         case .dictionaryAutoPronunciationSubtitle: return "打开词条后自动播放词典自带的录音。"
         case .dictionaryPronunciationAccent: return "口音"

@@ -370,6 +370,35 @@ struct SettingsNavigationTests {
     }
 
     @Test
+    func dictionaryCredentialsAreReachableWithKeyboard() async throws {
+        let fixture = try AppFixture()
+        defer { fixture.close() }
+        fixture.preferences.defaults.set("/tmp/dictionary.mdx", forKey: AppPreferenceKeys.dictionaryPath)
+        try await fixture.ready()
+        try await fixture.post("j") { fixture.navigation.page == .reading }
+        try await fixture.post("j") { fixture.navigation.page == .dictionary }
+        try await waitForTestCondition("Dictionary controls are mounted", dispatchAppKitEvents: true) {
+            fixture.host.layoutSubtreeIfNeeded()
+            return fixture.anchors.contains { $0.role == .control && $0.id == "dictionary-passcode" && $0.enabled }
+        }
+        try await fixture.post("l") { fixture.navigation.controlID == "choose-dictionary" }
+        try await fixture.post("j") {
+            fixture.navigation.rowID == "dictionary-passcode"
+                && fixture.navigation.controlID == "dictionary-passcode"
+        }
+        #expect(fixture.anchors.first { $0.role == .control && $0.id == "dictionary-passcode" }?.enabled == true)
+    }
+
+    @Test(arguments: [AppUILanguage.english, .chinese])
+    func dictionaryCredentialsHaveLocalizedInputLabels(language: AppUILanguage) {
+        for text in [AppText.dictionaryPasscode, .dictionaryPasscodeSubtitle,
+                     .dictionaryPasscodeUserID, .dictionaryPasscodeCode, .dictionaryPasscodeApply] {
+            #expect(!language.text(text).isEmpty)
+        }
+        #expect(AppUILanguage.english.text(.dictionaryPasscodeCode) != AppUILanguage.chinese.text(.dictionaryPasscodeCode))
+    }
+
+    @Test
     func tabFocusActivatesThatOptionInsteadOfThePreviousSelection() async throws {
         let fixture = try AppFixture()
         defer { fixture.close() }

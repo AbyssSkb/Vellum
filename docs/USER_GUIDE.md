@@ -215,7 +215,9 @@ If no dictionary is configured or the word has no entry, a brief notification ap
 2. Vellum starts with no dictionary selected. Open **Settings → Local Dictionary** and choose the local dictionary's `.mdx` file. Allow access if macOS requests permission to read the folder.
 3. Select a word and press `K`, or double-click it when the double-click action is **Dictionary**.
 
-Vellum reads the dictionary directly from disk. The first version supports unencrypted MDict 2.x files with UTF-8 or UTF-16 text and uncompressed or zlib blocks. Other versions, encodings, encryption, and LZO compression are unsupported. One dictionary is active at a time. The app does not include dictionary content.
+Vellum reads MDict 1.x and 2.x files directly from disk. It supports UTF-8, UTF-16LE, GBK, GB2312, GB18030, and Big5 text, and uncompressed, zlib, or LZO blocks. Version 2 key-index encryption and credential-protected keyword headers are supported. Encrypted version 1 files, version 3 files, and other encodings remain unsupported. One dictionary is active at a time. The app does not include dictionary content.
+
+For a credential-protected dictionary, open **Settings → Local Dictionary → Dictionary Credentials** and enter its 32-character hexadecimal registration code and user ID (email or device ID; the ID may be empty). Credentials are kept in memory for the current session and cleared when you choose a dictionary again or quit Vellum. The same credentials are used for the selected MDX and its MDD resource volumes.
 
 ### Pronunciation and double-clicks
 

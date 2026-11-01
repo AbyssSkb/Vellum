@@ -2,13 +2,13 @@
 
 调研与实现日期：2026-10-25。本文记录本地查词实现、只读格式探针结果与选型依据；尚未完成的页面、试听和性能验收单独列出。
 
-## 实现与首版范围
+## 实现与支持范围
 
-Vellum 支持选中 PDF 单词后按 `K`（`Shift-K`）查词，也可将双击用途设为词典。`WKWebView` 显示原词典 HTML，并从同目录 MDD 中按需读取图片、字体和发音。首版支持单部未加密的 MDict 2.x 词典，文字为 UTF-8 或 UTF-16，数据块支持无压缩或 zlib，保留配套 CSS 和 JavaScript。词库由用户提供，不随应用分发。
+Vellum 支持选中 PDF 单词后按 `K`（`Shift-K`）查词，也可将双击用途设为词典。`WKWebView` 显示原词典 HTML，并从同目录 MDD 中按需读取图片、字体和发音。支持单部 MDict 1.x 或 2.x 词典，文字编码为 UTF-8、UTF-16LE、GBK、GB2312、GB18030 或 Big5，数据块支持无压缩、zlib 或 LZO，保留配套 CSS 和 JavaScript。2.x 支持词条索引加密和需要凭据的关键词区块头加密；1.x 加密文件和 3.x 文件不支持。词库由用户提供，不随应用分发。
 
-实现采用原生 Swift 查词层、系统 libz、WebKit 词典浮层和原生音频播放，不需要额外安装 Python 或 Node。初次使用时未选择词典，用户需在**设置 → 通用**中手动选择 `.mdx`；应用不扫描默认词库文件夹。自动发音默认开启，口音默认为美式，可切换为英式或关闭；所选口音录音缺失时跳过自动播放，词条原有的英美发音链接仍可手动播放。自动发音识别当前 OALDPEX 的词头发音标记，其他排版需适配或手动播放。页面资源保持离线，远程请求被阻止。
+实现采用原生 Swift 查词层、系统 libz、WebKit 词典浮层和原生音频播放，不需要额外安装 Python 或 Node。初次使用时未选择词典，用户需在**设置 → 本地词典**中手动选择 `.mdx`；应用不扫描默认词库文件夹。需要凭据时，用户在该设置页面输入注册码和用户身份，凭据仅保存在当前运行的内存中。自动发音默认开启，口音默认为美式，可切换为英式或关闭；所选口音录音缺失时跳过自动播放，词条原有的英美发音链接仍可手动播放。自动发音识别当前 OALDPEX 的词头发音标记，其他排版需适配或手动播放。页面资源保持离线，远程请求被阻止。
 
-文本双击用途为词典、AI 或关闭，新安装默认关闭；升级时将旧版明确保存的双击翻译开关迁移为 AI 或关闭。大写 `K` 查词，小写 `k` 保留 Vim 滚动和选区移动。首版不提供多词典管理、全文检索、词形推导或在线发音；其他版本、加密和 LZO 压缩属于后续兼容范围。
+文本双击用途为词典、AI 或关闭，新安装默认关闭；升级时将旧版明确保存的双击翻译开关迁移为 AI 或关闭。大写 `K` 查词，小写 `k` 保留 Vim 滚动和选区移动。不提供多词典管理、全文检索、词形推导或在线发音；1.x 加密文件、3.x 和其他编码属于后续兼容范围。
 
 ## 本地词库证据
 
@@ -53,7 +53,7 @@ zlib 块使用系统 libz 的解码与校验接口。Apple `COMPRESSION_ZLIB` �
 
 | 方案 | 已核实能力及许可 | 对 Vellum 的取舍 |
 | --- | --- | --- |
-| 窄范围 Swift + 系统 libz（已采用） | 自行实现当前 v2 未加密格式；libz 有宽松许可。[zlib LICENSE](https://www.zlib.net/zlib_license.html) | 无新增运行时；当前格式范围能覆盖提供的词库。跨块、别名和坏文件需要持续测试，不能宣称通用 MDict 兼容。 |
+| Swift + 系统 libz（已采用） | 参考 `mdictlib` 和 `lzokay` 实现 v1/v2 解析、索引解码及 LZO；随应用附带第三方许可说明。libz 有宽松许可。[zlib LICENSE](https://www.zlib.net/zlib_license.html) | 无新增运行时；跨块、别名和坏文件需要持续测试，不能宣称通用 MDict 兼容。 |
 | Rust `mdictlib` 0.2.8 + 小型 C ABI | MIT；文件与块按需读取，支持 v1/v2、常用文本编码、zlib、可选 LZO、v2 键索引及密码保护键头。LZO 依赖 `lzokay` 也是 MIT。仍由应用处理 HTML、分卷发现和重定向。[LICENSE](https://github.com/lonelam/mdictlib/blob/v0.2.8/LICENSE)、[接口](https://github.com/lonelam/mdictlib/blob/v0.2.8/src/lib.rs)、[lzokay LICENSE](https://github.com/encounter/lzokay-rs/blob/main/LICENSE) | 广格式支持时优先验证的候选；增加 Rust/C ABI、arm64/x86_64 构建和依赖许可清单。当前 Cargo 声明 Rust 1.97；固定版本后再验真实词库。[Cargo 配置](https://github.com/lonelam/mdictlib/blob/v0.2.8/Cargo.toml) |
 | C++ `mdict-cpp` | 顶层 BSD-3-Clause，但仓库附带 GPL-2.0-or-later miniLZO；实际解析源码中的 LZO 分支仍未实现。[顶层许可](https://github.com/dictlab/mdict-cpp/blob/master/LICENSE)、[miniLZO](https://github.com/dictlab/mdict-cpp/blob/master/deps/minilzo/minilzo.c)、[解析实现](https://github.com/dictlab/mdict-cpp/blob/master/src/mdict.cc) | 不建议直接整体捆绑。首页许可与列出的能力不足以作为接入依据。 |
 | Python `readmdict` / `mdict-utils` | `mdict-utils` 顶层 MIT，但实际 `base/readmdict.py` 具有 GPL-3.0 文件头。[文件许可](https://github.com/liuyug/mdict-utils/blob/master/mdict_utils/base/readmdict.py) | 可以做独立本机探针；发布时需处理实际文件许可、解释器及压缩依赖。每次查词启动 Python 也应避免。 |

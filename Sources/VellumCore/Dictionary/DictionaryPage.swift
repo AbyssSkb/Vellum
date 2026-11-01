@@ -253,6 +253,7 @@ enum DictionaryPage {
 @MainActor
 final class DictionaryResourceHandler: NSObject, WKURLSchemeHandler {
     var location = URL(fileURLWithPath: "/")
+    var onPasscodeError: ((DictionaryError, URL) -> Void)?
     private var documentURL: URL?
     private var documentData = Data()
     private var tasks: [ObjectIdentifier: Task<Void, Never>] = [:]
@@ -281,6 +282,7 @@ final class DictionaryResourceHandler: NSObject, WKURLSchemeHandler {
             return
         }
         let location = location
+        let currentDocumentURL = documentURL
         let document = url == documentURL ? documentData : nil
         tasks[key] = Task { [weak self] in
             defer { self?.tasks.removeValue(forKey: key) }
@@ -303,6 +305,11 @@ final class DictionaryResourceHandler: NSObject, WKURLSchemeHandler {
                 urlSchemeTask.didFinish()
             } catch {
                 guard !Task.isCancelled else { return }
+                if document == nil, let currentDocumentURL, self?.documentURL == currentDocumentURL,
+                   let error = error as? DictionaryError,
+                   error == .dictionaryPasscodeRequired || error == .invalidDictionaryPasscode {
+                    self?.onPasscodeError?(error, currentDocumentURL)
+                }
                 urlSchemeTask.didFailWithError(error)
             }
         }
