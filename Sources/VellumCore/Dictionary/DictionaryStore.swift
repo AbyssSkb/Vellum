@@ -9,21 +9,30 @@ public actor DictionaryStore {
     public static let shared = DictionaryStore()
 
     private struct OpenDictionary {
-        let location: URL
         let url: URL
         let archive: MDictArchive
         let resourceURLs: [URL]
         var resources: [URL: MDictArchive] = [:]
     }
 
-    private var current: OpenDictionary?
-    private var passcode: (location: URL, value: MDictPasscode)?
+    private var dictionaries: [URL: OpenDictionary] = [:]
+    private var passcodes: [URL: MDictPasscode] = [:]
 
     public init() {}
 
     public func invalidate() {
-        current = nil
-        passcode = nil
+        dictionaries.removeAll()
+        passcodes.removeAll()
+    }
+
+    public func invalidate(at location: URL) {
+        let location = location.standardizedFileURL
+        dictionaries.removeValue(forKey: location)
+        passcodes.removeValue(forKey: location)
+    }
+
+    public func invalidateCache(at location: URL) {
+        dictionaries.removeValue(forKey: location.standardizedFileURL)
     }
 
     public func setPasscode(registrationCode: String, userID: String, at location: URL) throws {
@@ -32,13 +41,13 @@ public actor DictionaryStore {
         }
         let location = location.standardizedFileURL
         _ = try Self.dictionaryURL(at: location)
-        passcode = (location, value)
-        current = nil
+        passcodes[location] = value
+        dictionaries.removeValue(forKey: location)
     }
 
     public func requestAccess(at location: URL) {
         guard location.isFileURL, location.pathExtension.lowercased() == "mdx",
-              current?.location != location.standardizedFileURL else { return }
+              dictionaries[location.standardizedFileURL] == nil else { return }
         // Resolve folder consent before lookup installs focus-dismiss observers; lookup reports access failures.
         _ = try? FileManager.default.contentsOfDirectory(
             at: location.resolvingSymlinksInPath().deletingLastPathComponent(), includingPropertiesForKeys: nil
@@ -49,7 +58,7 @@ public actor DictionaryStore {
         let word = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !word.isEmpty else { return nil }
         try open(at: location)
-        guard let archive = current?.archive else { throw DictionaryError.dictionaryNotFound }
+        guard let archive = dictionaries[location.standardizedFileURL]?.archive else { throw DictionaryError.dictionaryNotFound }
         var budget = MDictArchive.ReadBudget()
         var remainingHTMLBytes = 64 * 1_024 * 1_024
         var entries = try lookup(word, in: archive, visited: [], budget: &budget, remainingHTMLBytes: &remainingHTMLBytes)
@@ -64,7 +73,8 @@ public actor DictionaryStore {
     public func resource(_ path: String, at location: URL) throws -> Data? {
         let path = try Self.resourcePath(path)
         try open(at: location)
-        guard let dictionary = current else { throw DictionaryError.dictionaryNotFound }
+        let location = location.standardizedFileURL
+        guard let dictionary = dictionaries[location] else { throw DictionaryError.dictionaryNotFound }
         let root = dictionary.url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
         let external = root.appendingPathComponent(path).resolvingSymlinksInPath().standardizedFileURL
         guard external.path.hasPrefix(root.path + "/") else { throw DictionaryError.invalidResourcePath }
@@ -82,12 +92,11 @@ public actor DictionaryStore {
         }
         for url in dictionary.resourceURLs {
             let archive: MDictArchive
-            if let opened = current?.resources[url] {
+            if let opened = dictionaries[location]?.resources[url] {
                 archive = opened
             } else {
-                let code = passcode?.location == location.standardizedFileURL ? passcode?.value : nil
-                archive = try MDictArchive(url: url, isResource: true, passcode: code)
-                current?.resources[url] = archive
+                archive = try MDictArchive(url: url, isResource: true, passcode: passcodes[location])
+                dictionaries[location]?.resources[url] = archive
             }
             var budget = MDictArchive.ReadBudget()
             if let data = try archive.entries(for: path, budget: &budget).first?.data { return data }
@@ -119,11 +128,9 @@ public actor DictionaryStore {
 
     private func open(at location: URL) throws {
         let location = location.standardizedFileURL
-        if current?.location == location { return }
-        current = nil
+        if dictionaries[location] != nil { return }
         let url = try Self.dictionaryURL(at: location)
-        let code = passcode?.location == location ? passcode?.value : nil
-        let archive = try MDictArchive(url: url, passcode: code)
+        let archive = try MDictArchive(url: url, passcode: passcodes[location])
         let stem = url.deletingPathExtension().lastPathComponent
         let root = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
         let siblings: [URL]
@@ -142,7 +149,7 @@ public actor DictionaryStore {
                   let volume = Int(name.dropFirst(prefix.count)), volume > 0 else { return nil }
             return (volume, candidate)
         }.sorted { $0.0 == $1.0 ? $0.1.path < $1.1.path : $0.0 < $1.0 }.map(\.1)
-        current = OpenDictionary(location: location, url: url, archive: archive, resourceURLs: resourceURLs)
+        dictionaries[location] = OpenDictionary(url: url, archive: archive, resourceURLs: resourceURLs)
     }
 
     private static func dictionaryURL(at location: URL) throws -> URL {

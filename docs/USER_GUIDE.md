@@ -205,25 +205,26 @@ Word jump uses extractable PDF text. Scanned pages need a text layer before word
 
 ## Local dictionaries
 
-Press `K` (`Shift-K`) to look up selected text in the PDF. With a dictionary configured and no text selected, it starts the same word hints as `s`: type a word prefix, then its label; Vellum looks up the chosen word automatically. `Esc` cancels this selection without a lookup. Ordinary `s` still selects text without opening the dictionary. Lowercase `k` keeps its existing scrolling and selection behavior. You can also set the text double-click action to **Dictionary** in **Settings → Reading**. The entry opens in a floating panel with the dictionary's HTML formatting, styles, images, and local scripts. Double-click a word or follow a word link inside an entry to look it up in the same panel.
+Press `K` (`Shift-K`) to look up selected text in the PDF. With a dictionary configured and no text selected, it starts the same word hints as `s`: type a word prefix, then its label; Vellum looks up the chosen word automatically. `Esc` cancels this selection without a lookup. Ordinary `s` still selects text without opening the dictionary. Lowercase `k` keeps its existing scrolling and selection behavior. You can also set the text double-click action to **Dictionary** in **Settings → Reading**. Matching entries appear in a floating panel in your configured dictionary order, with each dictionary's HTML formatting, styles, images, and local scripts. Double-click a word or follow a word link inside an entry to look it up in the same panel.
 
 If no dictionary is configured or the word has no entry, a brief notification appears and focus returns to the reader with the selection cleared. No empty dictionary panel needs to be dismissed.
 
 ### Set up a dictionary
 
-1. Keep your `.mdx` file, its `.mdd` resource files, and any companion CSS or JavaScript files together in one folder. Keep numbered resource volumes such as `dictionary.1.mdd` alongside `dictionary.mdd`.
-2. Vellum starts with no dictionary selected. Open **Settings → Local Dictionary** and choose the local dictionary's `.mdx` file. Allow access if macOS requests permission to read the folder.
-3. Select a word and press `K`, or double-click it when the double-click action is **Dictionary**.
+1. Keep each `.mdx` file, its `.mdd` resource files, and any companion CSS or JavaScript files together in one folder. Keep numbered resource volumes such as `dictionary.1.mdd` alongside `dictionary.mdd`.
+2. Vellum starts with no dictionary selected. Open **Settings → Local Dictionary** and add one or more `.mdx` files. Allow access if macOS requests permission to read their folders.
+3. Use the controls beside each dictionary to move it up or down or remove it. Matching entries appear in that order.
+4. Select a word and press `K`, or double-click it when the double-click action is **Dictionary**.
 
-Vellum reads MDict 1.x and 2.x files directly from disk. It supports UTF-8, UTF-16LE, GBK, GB2312, GB18030, and Big5 text, and uncompressed, zlib, or LZO blocks. Version 2 key-index encryption and credential-protected keyword headers are supported. Encrypted version 1 files, version 3 files, and other encodings remain unsupported. One dictionary is active at a time. The app does not include dictionary content.
+Vellum reads MDict 1.x and 2.x files directly from disk. It supports UTF-8, UTF-16LE, GBK, GB2312, GB18030, and Big5 text, and uncompressed, zlib, or LZO blocks. Version 2 key-index encryption and credential-protected keyword headers are supported. Encrypted version 1 files, version 3 files, and other encodings remain unsupported. The app does not include dictionary content.
 
-For a credential-protected dictionary, open **Settings → Local Dictionary → Dictionary Credentials** and enter its 32-character hexadecimal registration code and user ID (email or device ID; the ID may be empty). Credentials are kept in memory for the current session and cleared when you choose a dictionary again or quit Vellum. The same credentials are used for the selected MDX and its MDD resource volumes.
+For a credential-protected dictionary, use its credentials control in **Settings → Local Dictionary** and enter its 32-character hexadecimal registration code and user ID (email or device ID; the ID may be empty). Credentials are kept in memory for the current session. The same credentials are used for that dictionary's MDX and MDD resource volumes.
 
 ### Pronunciation and double-clicks
 
-Automatic pronunciation is on by default, with American selected. Choose British pronunciation or turn automatic pronunciation off in Local Dictionary settings. Automatic playback needs a recognizable headword speaker link for the selected accent and skips playback if it is missing; entries with other layouts can still use their manual audio links. The entry's original UK / US speaker links play the corresponding local recordings regardless of the automatic preference.
+Automatic pronunciation is on by default, with American selected. Choose British pronunciation or turn automatic pronunciation off in Local Dictionary settings. Vellum plays the first matching dictionary's recognizable headword recording for the selected accent; if none is recognizable, automatic playback is skipped. Entries with other layouts can still use their manual audio links. The entry's original UK / US speaker links play the corresponding local recordings regardless of the automatic preference.
 
-Press `p` in the dictionary panel to play or replay the headword recording in your selected accent, including when automatic pronunciation is off. It uses the same local recordings and reports when the selected accent is unavailable.
+Press `p` in the dictionary panel to play or replay the first recognizable headword recording in your selected accent, including when automatic pronunciation is off. It uses the same local recordings and reports when the selected accent is unavailable.
 
 Press `Esc` to close the panel and clear the PDF selection, or click outside to close the panel. Leaving the reader window stops pronunciation and closes the panel.
 

@@ -10,6 +10,7 @@ struct GeneralSettingsView: View {
     @AppStorage(AppPreferenceKeys.defaultHighlightColor) private var defaultHighlightColor = HighlightColor.yellow.rawValue
     @AppStorage(AppPreferenceKeys.doubleClickAction) private var doubleClickAction = AppPreferences.doubleClickAction().rawValue
     @AppStorage(AppPreferenceKeys.dictionaryPath) private var dictionaryPath = ""
+    @AppStorage(AppPreferenceKeys.dictionaryPaths) private var dictionaryPathsJSON = ""
     @AppStorage(AppPreferenceKeys.dictionaryAutoPronunciationEnabled) private var dictionaryAutoPronunciation = true
     @AppStorage(AppPreferenceKeys.dictionaryPronunciationAccent) private var dictionaryPronunciationAccent = AIPronunciationAccentPreference.american.rawValue
     @AppStorage(AppPreferenceKeys.restorePreviousTabs) private var restorePreviousTabs = false
@@ -135,29 +136,66 @@ struct GeneralSettingsView: View {
     private var dictionarySection: some View {
         GeneralSettingsPanel(title: language.text(.localDictionary), systemImage: "character.book.closed") {
             VStack(spacing: 0) {
-                GeneralOptionRow(
-                    id: "dictionary-file",
-                    title: language.text(.dictionaryFile),
-                    subtitle: "\(dictionaryPath.isEmpty ? language.text(.dictionaryNotAdded) : (dictionaryPath as NSString).abbreviatingWithTildeInPath)\n\(language.text(.dictionaryFileSubtitle))"
-                ) {
-                    Button(action: chooseDictionaryFile) {
-                        Label(language.text(.chooseFile), systemImage: "folder")
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack {
+                        Text(language.text(.dictionaryFile))
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(VellumColors.foregroundColor)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button(action: chooseDictionaryFile) {
+                            Label(language.text(.dictionaryAdd), systemImage: "folder.badge.plus")
+                        }
+                        .buttonStyle(GeneralActionButtonStyle())
+                        .settingsControl("choose-dictionary", action: chooseDictionaryFile)
                     }
-                    .buttonStyle(GeneralActionButtonStyle())
-                    .settingsControl("choose-dictionary", action: chooseDictionaryFile)
+                    Text(dictionaryLocations.isEmpty ? language.text(.dictionaryNotAdded) : language.text(.dictionaryFileSubtitle))
+                        .font(.system(size: 12))
+                        .foregroundStyle(VellumColors.mutedColor)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .settingsRow("dictionary-file")
+
+                ForEach(Array(dictionaryLocations.enumerated()), id: \.element) { index, location in
+                    VellumDivider(axis: .horizontal)
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(location.deletingPathExtension().lastPathComponent)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(VellumColors.foregroundColor)
+                                .lineLimit(1)
+                            Text((location.path as NSString).abbreviatingWithTildeInPath)
+                                .font(.system(size: 12))
+                                .foregroundStyle(VellumColors.mutedColor)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .help((location.path as NSString).abbreviatingWithTildeInPath)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        HStack(spacing: 0) {
+                            dictionaryAction("arrow.up", .dictionaryMoveUp, id: "dictionary-up-\(location.path)", enabled: index > 0) {
+                                moveDictionary(location, by: -1)
+                            }
+                            dictionaryAction("arrow.down", .dictionaryMoveDown, id: "dictionary-down-\(location.path)", enabled: index + 1 < dictionaryLocations.count) {
+                                moveDictionary(location, by: 1)
+                            }
+                            dictionaryAction("key", .dictionaryPasscode, id: "dictionary-passcode-\(location.path)") {
+                                setDictionaryPasscode(location)
+                            }
+                            dictionaryAction("trash", .dictionaryRemove, id: "dictionary-remove-\(location.path)") {
+                                removeDictionary(location)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .settingsRow("dictionary-\(location.path)")
                 }
 
-                GeneralOptionRow(
-                    id: "dictionary-passcode",
-                    title: language.text(.dictionaryPasscode),
-                    subtitle: language.text(.dictionaryPasscodeSubtitle)
-                ) {
-                    Button(action: setDictionaryPasscode) {
-                        Label(language.text(.dictionaryPasscodeApply), systemImage: "key")
-                    }
-                    .buttonStyle(GeneralActionButtonStyle())
-                    .disabled(dictionaryPath.isEmpty)
-                    .settingsControl("dictionary-passcode", action: setDictionaryPasscode)
+                if !dictionaryLocations.isEmpty {
+                    VellumDivider(axis: .horizontal)
                 }
 
                 GeneralToggleRow(
@@ -191,26 +229,61 @@ struct GeneralSettingsView: View {
         }
     }
 
+    private var dictionaryLocations: [URL] {
+        AppPreferences.dictionaryLocations(pathsJSON: dictionaryPathsJSON, legacyPath: dictionaryPath)
+    }
+
+    private func dictionaryAction(_ symbol: String, _ title: AppText, id: String, enabled: Bool = true,
+                                  action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: symbol).accessibilityLabel(language.text(title)) }
+            .buttonStyle(DictionaryActionButtonStyle())
+            .help(language.text(title))
+            .settingsControl(id, action: { if enabled { action() } })
+            .disabled(!enabled)
+            .opacity(enabled ? 1 : 0.4)
+    }
+
+    private func saveDictionaries(_ locations: [URL]) {
+        dictionaryPathsJSON = AppPreferences.dictionaryPathsJSON(locations)
+        DictionaryPopoverView.reusable = nil
+    }
+
+    private func moveDictionary(_ location: URL, by offset: Int) {
+        var locations = dictionaryLocations
+        guard let index = locations.firstIndex(of: location), locations.indices.contains(index + offset) else { return }
+        locations.swapAt(index, index + offset)
+        saveDictionaries(locations)
+    }
+
+    private func removeDictionary(_ location: URL) {
+        saveDictionaries(dictionaryLocations.filter { $0 != location })
+        Task { await DictionaryStore.shared.invalidate(at: location) }
+    }
+
     private func chooseDictionaryFile() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "mdx") ?? .data]
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
-        panel.allowsMultipleSelection = false
+        panel.allowsMultipleSelection = true
         panel.title = language.text(.dictionaryFile)
         panel.begin { response in
-            guard response == .OK, let url = panel.url else { return }
+            guard response == .OK else { return }
             Task { @MainActor in
-                await DictionaryStore.shared.invalidate()
-                DictionaryPopoverView.reusable = nil
-                dictionaryPath = url.path
+                var locations = dictionaryLocations
+                for url in panel.urls.map(\.standardizedFileURL) {
+                    if locations.contains(url) {
+                        await DictionaryStore.shared.invalidateCache(at: url)
+                    } else {
+                        locations.append(url)
+                    }
+                }
+                saveDictionaries(locations)
             }
         }
     }
 
-    private func setDictionaryPasscode() {
-        guard !dictionaryPath.isEmpty else { return }
-        let location = URL(fileURLWithPath: (dictionaryPath as NSString).expandingTildeInPath)
+    private func setDictionaryPasscode(_ location: URL) {
         let alert = NSAlert()
         alert.messageText = language.text(.dictionaryPasscode)
         alert.informativeText = language.text(.dictionaryPasscodeSubtitle)
@@ -282,6 +355,23 @@ struct GeneralSettingsView: View {
         } catch {
             logNotification = ToastMessage(language.text(.aiLogsFailed(error.localizedDescription)), kind: .error)
         }
+    }
+}
+
+private struct DictionaryActionButtonStyle: ButtonStyle {
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 12))
+            .foregroundStyle(isHovered ? VellumColors.foregroundColor : VellumColors.mutedColor)
+            .frame(width: 30, height: 32)
+            .background(
+                configuration.isPressed ? VellumColors.selectionColor.opacity(0.72) : (isHovered ? VellumColors.panelColor : .clear),
+                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+            )
+            .contentShape(Rectangle())
+            .onHover { isHovered = $0 }
     }
 }
 

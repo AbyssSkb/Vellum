@@ -13,6 +13,11 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
     var onLookupError: ((String, Bool) -> Void)?
     var onPreferredHeightChange: ((CGFloat) -> Void)?
     var onLoadingChange: ((Bool) -> Void)?
+    var onLinkedWord: ((String, String?) -> Void)?
+    var onPlay: (() -> Void)?
+    var automaticallyPlays = true
+    private let configuredLocation: URL?
+    private var originHost: String
     private(set) var preferredHeight: CGFloat = 160
     private var contentHeight: CGFloat?
     private let model = DictionaryPopoverModel()
@@ -33,10 +38,19 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
     private var scrollingKey: String?
 
     var isLoading: Bool { model.isLoading }
+    var isEditingContent: Bool { isEditing }
     private var pageID: UUID { model.isLoading ? lookupID : presentedEntry?.id ?? lookupID }
 
-    init() {
-        let resourceHandler = DictionaryResourceHandler()
+    private static func host(for location: URL) -> String {
+        let legacyPath = UserDefaults.standard.string(forKey: AppPreferenceKeys.dictionaryPath)
+        let legacyURL = legacyPath.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath).standardizedFileURL }
+        return location.standardizedFileURL == legacyURL ? DictionaryPage.host : DictionaryPage.originHost(for: location)
+    }
+
+    init(location: URL? = nil) {
+        configuredLocation = location
+        originHost = location.map(Self.host(for:)) ?? DictionaryPage.host
+        let resourceHandler = DictionaryResourceHandler(host: originHost)
         self.resourceHandler = resourceHandler
         let configuration = WKWebViewConfiguration()
         configuration.setURLSchemeHandler(resourceHandler, forURLScheme: DictionaryPage.scheme)
@@ -61,13 +75,14 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
         ))
         webView = WKWebView(frame: .zero, configuration: configuration)
         super.init(frame: .zero)
+        if let location { model.dictionaryName = location.deletingPathExtension().lastPathComponent }
         webView.navigationDelegate = self
         webView.appearance = NSAppearance(named: .darkAqua)
         webView.setValue(false, forKey: "drawsBackground")
         configuration.userContentController.add(WeakScriptMessageHandler(self), contentWorld: .defaultClient, name: "dictionary")
         model.onDismiss = { [weak self] in self?.dismiss() }
         resourceHandler.onPasscodeError = { [weak self] error, documentURL in
-            guard let self, DictionaryPage.isEntryURL(documentURL, id: self.pageID) else { return }
+            guard let self, DictionaryPage.isEntryURL(documentURL, id: self.pageID, host: self.originHost) else { return }
             self.model.resourceStatus = self.message(for: error)
             self.updatePreferredHeight()
         }
@@ -91,7 +106,7 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
         lookup(text, anchor: nil)
     }
 
-    private func lookup(_ text: String, anchor: String?) {
+    func lookup(_ text: String, anchor: String?) {
         let previousEntry = presentedEntry
         stop()
         presentedEntry = previousEntry
@@ -111,7 +126,7 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
         }
         model.message = nil
         let id = lookupID
-        guard let location = AppPreferences.dictionaryLocation() else {
+        guard let location = configuredLocation ?? AppPreferences.dictionaryLocation() else {
             showMessage(language.text(.dictionaryUnavailable))
             return
         }
@@ -129,7 +144,11 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
                     return
                 }
                 self.model.word = entry.word
-                let url = DictionaryPage.entryURL(id: id)
+                if self.configuredLocation == nil {
+                    self.originHost = Self.host(for: location)
+                    self.resourceHandler.host = self.originHost
+                }
+                let url = DictionaryPage.entryURL(id: id, host: self.originHost)
                 self.resourceHandler.setDocument(entry.html, at: url, location: location)
                 self.activeNavigation = self.webView.load(URLRequest(url: url))
             } catch {
@@ -140,7 +159,7 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
                     return
                 }
                 let retainedEntry = self.presentedEntry.flatMap { previous in
-                    DictionaryPage.isEntryURL(self.webView.url, id: previous.id)
+                    DictionaryPage.isEntryURL(self.webView.url, id: previous.id, host: self.originHost)
                         && self.resourceHandler.hasDocument(id: previous.id) ? previous : nil
                 }
                 if let previous = retainedEntry {
@@ -257,7 +276,7 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        guard navigation === activeNavigation, DictionaryPage.isEntryURL(webView.url, id: lookupID) else { return }
+        guard navigation === activeNavigation, DictionaryPage.isEntryURL(webView.url, id: lookupID, host: originHost) else { return }
         let id = lookupID
         webView.callAsyncJavaScript("return await window.vellumDictionaryPresentation.prepare();", in: nil, in: .defaultClient) { [weak self] result in
             guard let self, self.lookupID == id, self.model.isLoading else { return }
@@ -279,7 +298,7 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
                 case let .failure(error): self.navigationFailed(error)
                 case .success:
                     self.presentEntry()
-                    self.pronounce(automatically: true)
+                    if self.automaticallyPlays { self.pronounce(automatically: true) }
                 }
             }
         }
@@ -296,7 +315,7 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
     }
 
     private func pronounce(automatically: Bool) {
-        guard !model.isLoading, model.message == nil, DictionaryPage.isEntryURL(webView.url, id: pageID) else { return }
+        guard !model.isLoading, model.message == nil, DictionaryPage.isEntryURL(webView.url, id: pageID, host: originHost) else { return }
         if automatically {
             guard AppPreferences.automaticallyPronouncesDictionary(), !didAutoPronounce else { return }
         }
@@ -312,6 +331,32 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
         }
     }
 
+    func preferredPronunciation(_ completion: @escaping (String?) -> Void) {
+        let id = lookupID
+        guard !model.isLoading, model.message == nil else { completion(nil); return }
+        webView.evaluateJavaScript(DictionaryPage.pronunciationScript) { [weak self] value, _ in
+            guard let self, self.lookupID == id else { completion(nil); return }
+            completion((value as? [String: String])?[AppPreferences.dictionaryPronunciationAccent().rawValue])
+        }
+    }
+
+    func playPronunciation(_ raw: String) {
+        guard let link = DictionaryPage.link(raw), link.kind == "sound" else { return }
+        setAudioStatus(nil)
+        play(link.value)
+    }
+
+    func reportPronunciationUnavailable() {
+        setAudioStatus(language.text(.dictionaryAudioUnavailable))
+    }
+
+    func stopAudio() {
+        audioTask?.cancel()
+        audioTask = nil
+        player?.stop()
+        player = nil
+    }
+
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         guard navigation === activeNavigation else { return }
         navigationFailed(error)
@@ -325,11 +370,11 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
         guard let url = navigationAction.request.url else { decisionHandler(.cancel); return }
         if let link = DictionaryPage.link(url.absoluteString) {
-            if DictionaryPage.isEntryURL(navigationAction.sourceFrame.request.url, id: pageID) {
+            if DictionaryPage.isEntryURL(navigationAction.sourceFrame.request.url, id: pageID, host: originHost) {
                 follow(link)
             }
             decisionHandler(.cancel)
-        } else if DictionaryPage.isEntryURL(url, id: lookupID) {
+        } else if DictionaryPage.isEntryURL(url, id: lookupID, host: originHost) {
             decisionHandler(.allow)
         } else {
             decisionHandler(.cancel)
@@ -338,7 +383,7 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.name == "dictionary", message.frameInfo.isMainFrame,
-              DictionaryPage.isEntryURL(message.frameInfo.request.url, id: pageID) else { return }
+              DictionaryPage.isEntryURL(message.frameInfo.request.url, id: pageID, host: originHost) else { return }
         if let payload = message.body as? [String: Any], payload["type"] as? String == "layout",
            let height = payload["height"] as? Double, height.isFinite, height > 0 {
             contentHeight = height
@@ -362,7 +407,7 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
 
     private func follow(_ link: (kind: String, value: String, anchor: String?)) {
         if link.kind == "entry" {
-            lookup(link.value, anchor: link.anchor)
+            if let onLinkedWord { onLinkedWord(link.value, link.anchor) } else { lookup(link.value, anchor: link.anchor) }
         } else {
             play(link.value)
         }
@@ -379,6 +424,7 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
     }
 
     private func play(_ path: String) {
+        onPlay?()
         audioTask?.cancel()
         player?.stop()
         player = nil
@@ -424,7 +470,7 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
     }
 
     private func updatePreferredHeight() {
-        let height = contentHeight.map { max(100, ceil($0) + 43 + (model.resourceStatus == nil && model.audioStatus == nil ? 0 : 24)) } ?? 160
+        let height = contentHeight.map { max(100, ceil($0) + (configuredLocation == nil ? 43 : 33)) + (model.resourceStatus == nil && model.audioStatus == nil ? 0 : 24) } ?? 160
         guard abs(height - preferredHeight) > 0.5 else { return }
         preferredHeight = height
         onPreferredHeightChange?(height)
@@ -444,6 +490,7 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
 @MainActor
 private final class DictionaryPopoverModel: ObservableObject {
     @Published var word = ""
+    @Published var dictionaryName: String?
     @Published var message: String?
     @Published var audioStatus: String?
     @Published var resourceStatus: String?
@@ -457,16 +504,31 @@ private struct DictionaryPopoverSurface: View {
     private var language: AppUILanguage { AppUILanguage.saved() }
 
     var body: some View {
+        if model.dictionaryName != nil {
+            content
+        } else {
+            content
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(VellumColors.borderColor, lineWidth: 1).allowsHitTesting(false) }
+        }
+    }
+
+    private var content: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                Text(model.word.isEmpty ? language.text(.dictionaryTitle) : model.word)
-                    .font(.system(size: 13, weight: .medium)).lineLimit(1)
-                Spacer(minLength: 4)
-                Button { model.onDismiss?() } label: { Image(systemName: "xmark") }
-                    .buttonStyle(DictionaryToolbarButtonStyle())
-                    .help(language.text(.dictionaryClose)).accessibilityLabel(language.text(.dictionaryClose))
+                if let name = model.dictionaryName {
+                    Text(name).font(.system(size: 11, weight: .medium)).foregroundStyle(VellumColors.mutedColor).lineLimit(1)
+                    Spacer(minLength: 4)
+                } else {
+                    Text(model.word.isEmpty ? language.text(.dictionaryTitle) : model.word)
+                        .font(.system(size: 13, weight: .medium)).lineLimit(1)
+                    Spacer(minLength: 4)
+                    Button { model.onDismiss?() } label: { Image(systemName: "xmark") }
+                        .buttonStyle(DictionaryToolbarButtonStyle())
+                        .help(language.text(.dictionaryClose)).accessibilityLabel(language.text(.dictionaryClose))
+                }
             }
-            .padding(.horizontal, 10).frame(height: 42)
+            .padding(.horizontal, 10).frame(height: model.dictionaryName == nil ? 42 : 32)
             VellumDivider(axis: .horizontal).frame(height: 1)
             if let status = model.resourceStatus ?? model.audioStatus {
                 Text(status).font(.system(size: 11)).foregroundStyle(VellumColors.mutedColor)
@@ -484,8 +546,6 @@ private struct DictionaryPopoverSurface: View {
         }
         .foregroundStyle(VellumColors.foregroundColor)
         .background(VellumColors.panelColor)
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(VellumColors.borderColor, lineWidth: 1).allowsHitTesting(false) }
         .environment(\.colorScheme, .dark)
     }
 }
@@ -496,7 +556,7 @@ private struct DictionaryWebContent: NSViewRepresentable {
     func updateNSView(_ nsView: WKWebView, context: Context) {}
 }
 
-private struct DictionaryToolbarButtonStyle: ButtonStyle {
+struct DictionaryToolbarButtonStyle: ButtonStyle {
     @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {

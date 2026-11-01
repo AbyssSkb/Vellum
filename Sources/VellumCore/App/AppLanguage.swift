@@ -163,7 +163,11 @@ public enum AppText {
     case dictionaryTitle
     case dictionaryFile
     case dictionaryFileSubtitle
+    case dictionaryAdd
     case dictionaryNotAdded
+    case dictionaryMoveUp
+    case dictionaryMoveDown
+    case dictionaryRemove
     case dictionaryPasscode
     case dictionaryPasscodeSubtitle
     case dictionaryPasscodeUserID
@@ -495,9 +499,13 @@ public extension AppText {
         case .diagnosticsRequest: return "Request"
         case .localDictionary: return "Local Dictionary"
         case .dictionaryTitle: return "Dictionary"
-        case .dictionaryFile: return "Dictionary File"
-        case .dictionaryFileSubtitle: return "Choose a local MDX file to add a dictionary. Keep its MDD and companion files in the same folder."
+        case .dictionaryFile: return "Dictionaries"
+        case .dictionaryFileSubtitle: return "Add MDX files and arrange their lookup order. Keep each dictionary's MDD and companion files together."
+        case .dictionaryAdd: return "Add Dictionaries"
         case .dictionaryNotAdded: return "No dictionary added"
+        case .dictionaryMoveUp: return "Move Up"
+        case .dictionaryMoveDown: return "Move Down"
+        case .dictionaryRemove: return "Remove Dictionary"
         case .dictionaryPasscode: return "Dictionary Credentials"
         case .dictionaryPasscodeSubtitle: return "For protected dictionaries, enter the registration code and user ID. Credentials are kept only for this session."
         case .dictionaryPasscodeUserID: return "User ID (email or device ID; may be empty)"
@@ -547,7 +555,7 @@ public extension AppText {
         case .localReleaseNotesUnavailable: return "Release notes are not included in this build."
         case .developmentBuild: return "Development"
         case .readingHeaderSubtitle: return "Set how PDFs open and respond while reading."
-        case .dictionaryHeaderSubtitle: return "Choose a local dictionary and its pronunciation preferences."
+        case .dictionaryHeaderSubtitle: return "Manage local dictionaries and pronunciation preferences."
         case .highlightsAndAI: return "Highlights and AI"
         case .installingVersion(let version): return "Installing Vellum \(version)"
         case .installingDetail: return "Vellum will quit, update itself, and reopen."
@@ -839,8 +847,12 @@ public extension AppText {
         case .localDictionary: return "本地词典"
         case .dictionaryTitle: return "词典"
         case .dictionaryFile: return "词典文件"
-        case .dictionaryFileSubtitle: return "选择本地 MDX 文件添加词典，并将其 MDD 和配套文件放在同一目录。"
+        case .dictionaryFileSubtitle: return "添加 MDX 文件并调整查词顺序；将每部词典的 MDD 和配套文件放在同一目录。"
+        case .dictionaryAdd: return "添加词典"
         case .dictionaryNotAdded: return "尚未添加词典"
+        case .dictionaryMoveUp: return "上移"
+        case .dictionaryMoveDown: return "下移"
+        case .dictionaryRemove: return "移除词典"
         case .dictionaryPasscode: return "词典凭据"
         case .dictionaryPasscodeSubtitle: return "受保护词典需要注册码和用户身份。凭据仅在本次运行期间保存在内存中。"
         case .dictionaryPasscodeUserID: return "用户身份（邮箱或设备 ID，可留空）"
@@ -890,7 +902,7 @@ public extension AppText {
         case .localReleaseNotesUnavailable: return "此构建未附带更新说明。"
         case .developmentBuild: return "开发版"
         case .readingHeaderSubtitle: return "设置 PDF 的打开方式与阅读交互。"
-        case .dictionaryHeaderSubtitle: return "选择本地词典并设置发音偏好。"
+        case .dictionaryHeaderSubtitle: return "管理本地词典并设置发音偏好。"
         case .highlightsAndAI: return "高亮与 AI"
         case .installingVersion(let version): return "正在安装 Vellum \(version)"
         case .installingDetail: return "Vellum 会退出、更新自己，然后重新打开。"

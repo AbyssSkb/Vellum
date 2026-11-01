@@ -1,0 +1,236 @@
+import AppKit
+import Testing
+@preconcurrency import WebKit
+@testable import VellumCore
+
+@Suite("Multiple dictionary lookup", .serialized)
+@MainActor
+struct DictionaryMultiLookupTests {
+    @Test(.timeLimit(.minutes(1)))
+    func reportsMissingPronunciationAcrossAllResults() async throws {
+        try await withDictionaries { view, first, second, _, _ in
+            AppPreferences.setDictionaryLocations([first, second])
+            view.lookup("hello")
+            try await waitForTestCondition("Dictionary entries finish loading", timeout: .seconds(20), dispatchAppKitEvents: true) {
+                !view.isLoading && view.results.count == 2
+            }
+            let firstPage = try #require(view.results.first)
+            let height = firstPage.preferredHeight
+            #expect(try view.handleKeyEvent(keyEvent("p", in: #require(view.window))))
+            try await waitForTestCondition("Missing pronunciation displays feedback", timeout: .seconds(10), dispatchAppKitEvents: true) {
+                firstPage.preferredHeight >= height + 24
+            }
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func horizontalKeysScrollTheVisibleResult() async throws {
+        try await withDictionaries { view, first, second, _, _ in
+            AppPreferences.setDictionaryLocations([first, second])
+            view.lookup("tall")
+            try await waitForTestCondition("Wide entries finish loading", timeout: .seconds(20), dispatchAppKitEvents: true) {
+                !view.isLoading && view.results.count == 2
+            }
+            let page = try #require(view.results.first)
+            let window = try #require(view.window)
+            #expect(try view.handleKeyEvent(keyEvent("l", in: window)))
+            let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+            var position: Double = 0
+            repeat {
+                position = try await page.webView.evaluateJavaScript("window.scrollX") as? Double ?? 0
+                if position > 0 { break }
+                try await Task.sleep(for: .milliseconds(30))
+            } while ContinuousClock.now < deadline
+            let release = try #require(NSEvent.keyEvent(with: .keyUp, location: .zero, modifierFlags: [], timestamp: 0,
+                                                        windowNumber: window.windowNumber, context: nil, characters: "l",
+                                                        charactersIgnoringModifiers: "l", isARepeat: false, keyCode: 0))
+            #expect(view.handleKeyEvent(release))
+            #expect(position > 0)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func keyboardReachesTheEndOfLongEntries() async throws {
+        try await withDictionaries { view, first, second, _, _ in
+            AppPreferences.setDictionaryLocations([first, second])
+            view.lookup("tall")
+            try await waitForTestCondition("Long entries finish loading", timeout: .seconds(20), dispatchAppKitEvents: true) {
+                !view.isLoading && view.results.count == 2
+            }
+            let window = try #require(view.window)
+            let scroll = try #require(view.subviews.compactMap { $0 as? NSScrollView }.first)
+            let document = try #require(scroll.documentView)
+            #expect(document.bounds.height > scroll.contentView.bounds.height)
+            #expect(try view.handleKeyEvent(keyEvent("G", in: window)))
+            #expect(scroll.contentView.bounds.maxY >= document.bounds.maxY - 2)
+            let last = try #require(view.results.last)
+            let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+            var reachedEnd = false
+            repeat {
+                reachedEnd = (try await last.webView.evaluateJavaScript("window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2") as? Bool) == true
+                if reachedEnd { break }
+                await nextTestMainQueueTurn()
+            } while ContinuousClock.now < deadline
+            #expect(reachedEnd)
+            view.lookup("hello")
+            try await waitForTestCondition("New lookup is ready", timeout: .seconds(20), dispatchAppKitEvents: true) {
+                !view.isLoading && view.results.count == 2
+            }
+            #expect(scroll.contentView.bounds.minY == 0)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func linkedAnchorScrollsToTheSourceDictionary() async throws {
+        try await withDictionaries { view, first, second, _, _ in
+            AppPreferences.setDictionaryLocations([first, second])
+            view.lookup("hello")
+            try await waitForTestCondition("Dictionary entries finish loading", timeout: .seconds(20), dispatchAppKitEvents: true) {
+                !view.isLoading && view.results.count == 2
+            }
+            let previous = try #require(view.results.first)
+            _ = try await previous.webView.evaluateJavaScript("document.getElementById('next').click()")
+            try await waitForTestCondition("Linked entries finish loading", timeout: .seconds(20), dispatchAppKitEvents: true) {
+                !view.isLoading && view.results.count == 2 && view.results.first !== previous
+            }
+            let source = try #require(view.results.first)
+            let scroll = try #require(view.subviews.compactMap { $0 as? NSScrollView }.first)
+            let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+            while scroll.contentView.bounds.minY < 100 && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(30))
+            }
+            #expect(scroll.contentView.bounds.minY > source.frame.minY + 100)
+            #expect(scroll.contentView.bounds.minY < view.results[1].frame.minY)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func heldVerticalKeyScrollsUntilReleased() async throws {
+        try await withDictionaries { view, first, second, _, _ in
+            AppPreferences.setDictionaryLocations([first, second])
+            view.lookup("tall")
+            try await waitForTestCondition("Long entries finish loading", timeout: .seconds(20), dispatchAppKitEvents: true) {
+                !view.isLoading && view.results.count == 2
+            }
+            let window = try #require(view.window)
+            let scroll = try #require(view.subviews.compactMap { $0 as? NSScrollView }.first)
+            #expect(try view.handleKeyEvent(keyEvent("j", in: window)))
+            let initial = scroll.contentView.bounds.minY
+            try await Task.sleep(for: .milliseconds(150))
+            #expect(scroll.contentView.bounds.minY > initial + 15)
+            let release = try #require(NSEvent.keyEvent(with: .keyUp, location: .zero, modifierFlags: [], timestamp: 0,
+                                                        windowNumber: window.windowNumber, context: nil, characters: "j",
+                                                        charactersIgnoringModifiers: "j", isARepeat: false, keyCode: 0))
+            #expect(view.handleKeyEvent(release))
+            let stopped = scroll.contentView.bounds.minY
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(scroll.contentView.bounds.minY == stopped)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func editingInAResultDoesNotInterceptTyping() async throws {
+        try await withDictionaries { view, first, second, _, _ in
+            AppPreferences.setDictionaryLocations([first, second])
+            view.lookup("hello")
+            try await waitForTestCondition("Dictionary entries finish loading", timeout: .seconds(20), dispatchAppKitEvents: true) {
+                !view.isLoading && view.results.count == 2
+            }
+            let page = try #require(view.results.first)
+            _ = try await page.webView.evaluateJavaScript("document.getElementById('input').focus()")
+            try await waitForTestCondition("Editable focus reaches its result", dispatchAppKitEvents: true) { page.isEditingContent }
+            let window = try #require(view.window)
+            #expect(try !view.handleKeyEvent(keyEvent("j", in: window)))
+            #expect(try !view.handleKeyEvent(keyEvent("p", in: window)))
+            #expect(try view.handleKeyEvent(keyEvent("\u{1b}", in: window)))
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func showsEveryMatchInOrderWithIsolatedResourcesAndStorage() async throws {
+        try await withDictionaries { view, first, second, missing, broken in
+            AppPreferences.setDictionaryLocations([missing, broken, second, first])
+            view.lookup("hello")
+            try await waitForTestCondition("All dictionary lookups complete", timeout: .seconds(20), dispatchAppKitEvents: true) {
+                !view.isLoading && view.results.filter { $0.location == first || $0.location == second }.count == 2
+            }
+            let matching = view.results.filter { $0.location == first || $0.location == second }
+            #expect(matching.map(\.location) == [second, first])
+            #expect(view.results[1].frame.minY == view.results[0].frame.maxY)
+
+            let firstPage = try #require(matching.first { $0.location == first })
+            let secondPage = try #require(matching.first { $0.location == second })
+            #expect(try await firstPage.webView.evaluateJavaScript("document.querySelector('#meaning').textContent") as? String == "first")
+            #expect(try await secondPage.webView.evaluateJavaScript("document.querySelector('#meaning').textContent") as? String == "second")
+            #expect(try await firstPage.webView.evaluateJavaScript("getComputedStyle(document.querySelector('#meaning')).color") as? String == "rgb(255, 0, 0)")
+            #expect(try await secondPage.webView.evaluateJavaScript("getComputedStyle(document.querySelector('#meaning')).color") as? String == "rgb(0, 0, 255)")
+
+            _ = try await firstPage.webView.evaluateJavaScript("localStorage.setItem('isolation-test', 'first')")
+            _ = try await secondPage.webView.evaluateJavaScript("localStorage.setItem('isolation-test', 'second')")
+            #expect(try await firstPage.webView.evaluateJavaScript("localStorage.getItem('isolation-test')") as? String == "first")
+            #expect(try await secondPage.webView.evaluateJavaScript("localStorage.getItem('isolation-test')") as? String == "second")
+
+            _ = try await firstPage.webView.evaluateJavaScript("document.querySelector('#next').click()")
+            try await waitForTestCondition("A link looks up the word across dictionaries", timeout: .seconds(20), dispatchAppKitEvents: true) {
+                !view.isLoading && !view.results.contains { $0 === firstPage }
+            }
+            let firstLinked = try #require(view.results.first { $0.location == first })
+            let secondLinked = try #require(view.results.first { $0.location == second })
+            #expect(try await firstLinked.webView.evaluateJavaScript("document.querySelector('#meaning').textContent") as? String == "first world")
+            #expect(try await secondLinked.webView.evaluateJavaScript("document.querySelector('#meaning').textContent") as? String == "second world")
+
+            AppPreferences.setDictionaryLocations([first, second])
+            view.lookup("hello")
+            try await waitForTestCondition("Reordered results finish", timeout: .seconds(20), dispatchAppKitEvents: true) {
+                !view.isLoading && view.results.map(\.location) == [first, second]
+            }
+        }
+    }
+
+    private func withDictionaries(_ body: @MainActor (DictionaryResultsView, URL, URL, URL, URL) async throws -> Void) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("VellumMulti-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        func makeDictionary(_ name: String, color: String, includesWord: Bool = true) throws -> URL {
+            let directory = root.appendingPathComponent(name, isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let html = "<link rel='stylesheet' href='shared.css'><div id='meaning'>\(name)</div><a id='next' href='entry://world#anchor'>world</a><input id='input'>"
+            let world = "<div id='meaning'>\(name) world</div><div style='height:1400px'></div><div id='anchor'></div>"
+            let tall = "<div style='height:2400px;width:2400px'>\(name) long entry</div><div id='end'>End</div>"
+            let url = directory.appendingPathComponent("\(name).mdx")
+            try MDictFixture(entries: [(includesWord ? "hello" : "other", Data(html.utf8)), ("tall", Data(tall.utf8)), ("world", Data(world.utf8))]).data.write(to: url)
+            try Data("#meaning { color: \(color); }".utf8).write(to: directory.appendingPathComponent("shared.css"))
+            return url
+        }
+        let first = try makeDictionary("first", color: "rgb(255, 0, 0)")
+        let second = try makeDictionary("second", color: "rgb(0, 0, 255)")
+        let missing = try makeDictionary("missing", color: "black", includesWord: false)
+        let broken = root.appendingPathComponent("broken.mdx")
+        try Data("invalid".utf8).write(to: broken)
+        let defaults = UserDefaults.standard
+        let keys = [AppPreferenceKeys.dictionaryPath, AppPreferenceKeys.dictionaryPaths, AppPreferenceKeys.dictionaryAutoPronunciationEnabled]
+        let saved = keys.map { defaults.object(forKey: $0) }
+        defaults.set(false, forKey: AppPreferenceKeys.dictionaryAutoPronunciationEnabled)
+        defer {
+            for (key, value) in zip(keys, saved) {
+                if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+            }
+            Task { await DictionaryStore.shared.invalidate() }
+        }
+        await DictionaryStore.shared.invalidate()
+        let view = DictionaryResultsView()
+        view.frame = NSRect(x: 0, y: 0, width: 600, height: 620)
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        window.makeKeyAndOrderFront(nil)
+        defer { view.stop(); window.contentView = nil; window.close() }
+        try await body(view, first, second, missing, broken)
+    }
+
+    private func keyEvent(_ key: String, in window: NSWindow) throws -> NSEvent {
+        try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                      windowNumber: window.windowNumber, context: nil, characters: key,
+                                      charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0))
+    }
+}

@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import UniformTypeIdentifiers
 import WebKit
 
@@ -6,11 +7,16 @@ enum DictionaryPage {
     static let scheme = "vellum-dictionary"
     static let host = "dictionary"
 
-    static func entryURL(id: UUID) -> URL {
+    static func originHost(for location: URL) -> String {
+        let digest = SHA256.hash(data: Data(location.standardizedFileURL.path.utf8))
+        return "dictionary-" + digest.prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func entryURL(id: UUID, host: String = host) -> URL {
         URL(string: "\(scheme)://\(host)/index.html?\(id.uuidString)")!
     }
 
-    static func isEntryURL(_ url: URL?, id: UUID) -> Bool {
+    static func isEntryURL(_ url: URL?, id: UUID, host: String = host) -> Bool {
         guard let url else { return false }
         return url.scheme == scheme && url.host == host && url.path == "/index.html" && url.query == id.uuidString
     }
@@ -31,7 +37,7 @@ enum DictionaryPage {
         return (kind, word, anchor)
     }
 
-    static func resourcePath(_ url: URL) -> String? {
+    static func resourcePath(_ url: URL, host: String = host) -> String? {
         guard url.scheme == scheme, url.host == host,
               let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
               !path.contains("\0") else { return nil }
@@ -252,14 +258,19 @@ enum DictionaryPage {
 
 @MainActor
 final class DictionaryResourceHandler: NSObject, WKURLSchemeHandler {
+    var host: String
     var location = URL(fileURLWithPath: "/")
     var onPasscodeError: ((DictionaryError, URL) -> Void)?
     private var documentURL: URL?
     private var documentData = Data()
     private var tasks: [ObjectIdentifier: Task<Void, Never>] = [:]
 
+    init(host: String = DictionaryPage.host) {
+        self.host = host
+    }
+
     func hasDocument(id: UUID) -> Bool {
-        DictionaryPage.isEntryURL(documentURL, id: id)
+        DictionaryPage.isEntryURL(documentURL, id: id, host: host)
     }
 
     func setDocument(_ html: String, at url: URL, location: URL) {
@@ -277,7 +288,7 @@ final class DictionaryResourceHandler: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
         let key = ObjectIdentifier(urlSchemeTask)
         guard let url = urlSchemeTask.request.url,
-              let path = DictionaryPage.resourcePath(url) else {
+              let path = DictionaryPage.resourcePath(url, host: host) else {
             urlSchemeTask.didFailWithError(URLError(.unsupportedURL))
             return
         }

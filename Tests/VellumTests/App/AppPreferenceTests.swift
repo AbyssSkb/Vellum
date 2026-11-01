@@ -5,6 +5,26 @@ import Testing
 @Suite("App preferences")
 struct AppPreferenceTests {
     @Test
+    func orderedDictionariesMigrateAndEmptySelectionStaysEmpty() throws {
+        let preferences = try TestPreferences()
+        defer { preferences.cleanup() }
+        let defaults = preferences.defaults
+        let first = URL(fileURLWithPath: "/tmp/first.mdx")
+        let second = URL(fileURLWithPath: "/tmp/second.mdx")
+        defaults.set(first.path, forKey: AppPreferenceKeys.dictionaryPath)
+        #expect(AppPreferences.dictionaryLocations(in: defaults) == [first])
+        AppPreferences.setDictionaryLocations([second, first, second], in: defaults)
+        #expect(AppPreferences.dictionaryLocations(in: defaults) == [second, first])
+        #expect(AppPreferences.dictionaryLocation(in: defaults) == second)
+        AppPreferences.setDictionaryLocations([], in: defaults)
+        #expect(AppPreferences.dictionaryLocations(in: defaults).isEmpty)
+        #expect(defaults.string(forKey: AppPreferenceKeys.dictionaryPath) == first.path)
+        defaults.set("{invalid", forKey: AppPreferenceKeys.dictionaryPaths)
+        #expect(AppPreferences.dictionaryLocations(in: defaults).isEmpty)
+        #expect(defaults.string(forKey: AppPreferenceKeys.dictionaryPaths) == "{invalid")
+    }
+
+    @Test
     func defaultPDFOpenModeFallsBackToCurrentTab() throws {
         let preferences = try TestPreferences()
         defer { preferences.cleanup() }

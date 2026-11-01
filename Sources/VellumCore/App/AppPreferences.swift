@@ -8,6 +8,7 @@ public enum AppPreferenceKeys {
     public static let doubleClickTranslatesSelection = "VellumDoubleClickTranslatesSelection"
     public static let doubleClickAction = "VellumDoubleClickAction"
     public static let dictionaryPath = "VellumDictionaryPath"
+    public static let dictionaryPaths = "VellumDictionaryPaths"
     public static let dictionaryAutoPronunciationEnabled = "VellumDictionaryAutoPronunciationEnabled"
     public static let dictionaryPronunciationAccent = "VellumDictionaryPronunciationAccent"
     public static let aiExplanationAutoPronunciationEnabled = "VellumAIExplanationAutoPronunciationEnabled"
@@ -187,8 +188,34 @@ public enum AppPreferences {
     }
 
     public static func dictionaryLocation(in defaults: UserDefaults = .standard) -> URL? {
-        guard let path = defaults.string(forKey: AppPreferenceKeys.dictionaryPath), !path.isEmpty else { return nil }
-        return URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+        dictionaryLocations(in: defaults).first
+    }
+
+    public static func dictionaryLocations(in defaults: UserDefaults = .standard) -> [URL] {
+        dictionaryLocations(pathsJSON: defaults.string(forKey: AppPreferenceKeys.dictionaryPaths) ?? "",
+                            legacyPath: defaults.string(forKey: AppPreferenceKeys.dictionaryPath) ?? "")
+    }
+
+    public static func dictionaryLocations(pathsJSON: String, legacyPath: String) -> [URL] {
+        let paths: [String]
+        if pathsJSON.isEmpty {
+            paths = legacyPath.isEmpty ? [] : [legacyPath]
+        } else {
+            paths = (try? JSONDecoder().decode([String].self, from: Data(pathsJSON.utf8))) ?? []
+        }
+        var seen = Set<URL>()
+        return paths.filter { !$0.isEmpty }.map {
+            URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath).standardizedFileURL
+        }.filter { seen.insert($0).inserted }
+    }
+
+    public static func dictionaryPathsJSON(_ locations: [URL]) -> String {
+        let paths = locations.map { $0.standardizedFileURL.path }
+        return String(decoding: try! JSONEncoder().encode(paths), as: UTF8.self)
+    }
+
+    public static func setDictionaryLocations(_ locations: [URL], in defaults: UserDefaults = .standard) {
+        defaults.set(dictionaryPathsJSON(locations), forKey: AppPreferenceKeys.dictionaryPaths)
     }
 
     public static func automaticallyPronouncesDictionary(in defaults: UserDefaults = .standard) -> Bool {

@@ -50,7 +50,7 @@ Press `s`, type the beginning of a visible word, then type the letter label over
 
 ## Look up words offline
 
-Press `K` (`Shift-K`) to look up selected text, or choose a word with the same hints as `s` when nothing is selected. You can also set double-clicks to **Dictionary** in **Settings → Reading**. Vellum displays entries from a local MDict dictionary with their original formatting, images, and pronunciation recordings. Press `p` inside the dictionary to replay the headword in your selected accent. Vellum starts with no dictionary included or selected. Choose your `.mdx` file in **Settings → Local Dictionary**; see the [dictionary setup](docs/USER_GUIDE.md#local-dictionaries) for supported files and controls.
+Press `K` (`Shift-K`) to look up selected text, or choose a word with the same hints as `s` when nothing is selected. You can also set double-clicks to **Dictionary** in **Settings → Reading**. Vellum displays matching entries from local MDict dictionaries in your chosen order, with their original formatting, images, and pronunciation recordings. Vellum starts with no dictionary included or selected. Add and arrange `.mdx` files in **Settings → Local Dictionary**; see the [dictionary setup](docs/USER_GUIDE.md#local-dictionaries) for supported files and controls.
 
 ## Experimental AI
 

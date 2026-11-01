@@ -63,6 +63,7 @@ final class VellumPDFView: PDFView {
     var dictionaryAccessTask: Task<Void, Never>?
     var dictionaryAccessCompletion: (() -> Void)?
     var dictionaryPopover: DictionaryPopoverView?
+    var dictionaryResults: DictionaryResultsView?
     var dictionaryOverlay: NSView?
     var dictionaryPreferredHeight: CGFloat = 160
     nonisolated(unsafe) var dictionaryDismissMonitor: Any?

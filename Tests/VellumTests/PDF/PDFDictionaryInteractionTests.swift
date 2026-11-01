@@ -7,6 +7,52 @@ import Testing
 @Suite("Dictionary reader interaction")
 struct PDFDictionaryInteractionTests {
     @Test
+    func multipleDictionariesShowInOrderAndEscapeReturnsFocus() async throws {
+        try await withReader { window, view, _ in
+            let first = try #require(AppPreferences.dictionaryLocation())
+            let second = FileManager.default.temporaryDirectory.appendingPathComponent("VellumDictionarySecond-\(UUID().uuidString).mdx")
+            try MDictFixture(entries: [("hello", Data("<p id='definition'>Second definition</p>".utf8))]).data.write(to: second)
+            defer { try? FileManager.default.removeItem(at: second) }
+            AppPreferences.setDictionaryLocations([second, first])
+            view.vimLookupDictionary()
+            try await waitForTestCondition("Multiple dictionaries are presented", timeout: .seconds(20), dispatchAppKitEvents: true) {
+                guard let results = view.dictionaryResults else { return false }
+                return !results.isLoading && results.results.map(\.location) == [second, first]
+            }
+            let results = try #require(view.dictionaryResults)
+            #expect(window.firstResponder === view.dictionaryOverlay)
+            #expect(try await results.results[0].webView.evaluateJavaScript("document.querySelector('#definition').textContent") as? String == "Second definition")
+            #expect(try view.handleDictionaryKeyEvent(keyEvent("\u{1b}", in: window)))
+            #expect(view.dictionaryResults == nil)
+            #expect(view.dictionaryOverlay == nil)
+            #expect(window.firstResponder === view)
+        }
+    }
+
+    @Test
+    func changedDictionaryOrderDoesNotReuseThePreviousResultList() async throws {
+        try await withReader { _, view, _ in
+            let first = try #require(AppPreferences.dictionaryLocation())
+            let second = FileManager.default.temporaryDirectory.appendingPathComponent("VellumDictionarySecond-\(UUID().uuidString).mdx")
+            try MDictFixture(entries: [("hello", Data("<p>Second definition</p>".utf8))]).data.write(to: second)
+            defer { try? FileManager.default.removeItem(at: second) }
+            AppPreferences.setDictionaryLocations([first, second])
+            view.vimLookupDictionary()
+            try await waitForTestCondition("Initial dictionary results are ready", timeout: .seconds(20), dispatchAppKitEvents: true) {
+                guard let results = view.dictionaryResults else { return false }
+                return !results.isLoading && results.results.map(\.location) == [first, second]
+            }
+            let previous = try #require(view.dictionaryResults)
+            AppPreferences.setDictionaryLocations([second, first])
+            view.vimLookupDictionary()
+            try await waitForTestCondition("Reordered dictionary results replace the previous list", timeout: .seconds(20), dispatchAppKitEvents: true) {
+                guard let results = view.dictionaryResults else { return false }
+                return results !== previous && !results.isLoading && results.results.map(\.location) == [second, first]
+            }
+        }
+    }
+
+    @Test
     func dictionaryKeyWithoutSelectionLooksUpTheChosenWord() async throws {
         try await withReader { window, view, _ in
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent("VellumDictionaryWordJump-\(UUID().uuidString)")
@@ -679,7 +725,7 @@ struct PDFDictionaryInteractionTests {
             Self.didFinishLaunching = true
         }
         let defaults = UserDefaults.standard
-        let keys = [AppPreferenceKeys.dictionaryPath, AppPreferenceKeys.dictionaryAutoPronunciationEnabled,
+        let keys = [AppPreferenceKeys.dictionaryPath, AppPreferenceKeys.dictionaryPaths, AppPreferenceKeys.dictionaryAutoPronunciationEnabled,
                     AppPreferenceKeys.doubleClickAction]
         let previous = keys.map { defaults.object(forKey: $0) }
         defer {
@@ -691,6 +737,7 @@ struct PDFDictionaryInteractionTests {
         try MDictFixture(entries: [("hello", Data("<p>Definition</p><input id='entry-field'>".utf8))]).data.write(to: dictionary)
         defer { try? FileManager.default.removeItem(at: dictionary) }
         defaults.set(dictionary.path, forKey: AppPreferenceKeys.dictionaryPath)
+        defaults.removeObject(forKey: AppPreferenceKeys.dictionaryPaths)
         defaults.set(false, forKey: AppPreferenceKeys.dictionaryAutoPronunciationEnabled)
         let document = try makeTextPDF(pages: [[("hello world", NSPoint(x: 72, y: 720))]])
         let page = try #require(document.page(at: 0))

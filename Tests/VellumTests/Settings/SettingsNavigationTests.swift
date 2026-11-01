@@ -379,14 +379,38 @@ struct SettingsNavigationTests {
         try await fixture.post("j") { fixture.navigation.page == .dictionary }
         try await waitForTestCondition("Dictionary controls are mounted", dispatchAppKitEvents: true) {
             fixture.host.layoutSubtreeIfNeeded()
-            return fixture.anchors.contains { $0.role == .control && $0.id == "dictionary-passcode" && $0.enabled }
+            return fixture.anchors.contains { $0.role == .control && $0.id == "dictionary-passcode-/tmp/dictionary.mdx" && $0.enabled }
         }
         try await fixture.post("l") { fixture.navigation.controlID == "choose-dictionary" }
         try await fixture.post("j") {
-            fixture.navigation.rowID == "dictionary-passcode"
-                && fixture.navigation.controlID == "dictionary-passcode"
+            fixture.navigation.rowID == "dictionary-/tmp/dictionary.mdx"
+                && fixture.navigation.controlID == "dictionary-passcode-/tmp/dictionary.mdx"
         }
-        #expect(fixture.anchors.first { $0.role == .control && $0.id == "dictionary-passcode" }?.enabled == true)
+        #expect(fixture.anchors.first { $0.role == .control && $0.id == "dictionary-passcode-/tmp/dictionary.mdx" }?.enabled == true)
+    }
+
+    @Test
+    func dictionaryControlsReorderAndRemoveEntries() async throws {
+        let fixture = try AppFixture()
+        defer { fixture.close() }
+        let first = URL(fileURLWithPath: "/tmp/first.mdx")
+        let second = URL(fileURLWithPath: "/tmp/second.mdx")
+        AppPreferences.setDictionaryLocations([first, second], in: fixture.preferences.defaults)
+        try await fixture.ready()
+        try await fixture.post("j") { fixture.navigation.page == .reading }
+        try await fixture.post("j") { fixture.navigation.page == .dictionary }
+        try await waitForTestCondition("Dictionary rows are mounted", dispatchAppKitEvents: true) {
+            fixture.host.layoutSubtreeIfNeeded()
+            return fixture.anchors.contains { $0.id == "dictionary-up-\(second.path)" && $0.enabled }
+        }
+        let move = try #require(fixture.anchors.first { $0.id == "dictionary-up-\(second.path)" }?.action)
+        move()
+        try await waitForTestCondition("Dictionary order is saved", dispatchAppKitEvents: true) {
+            AppPreferences.dictionaryLocations(in: fixture.preferences.defaults) == [second, first]
+        }
+        let remove = try #require(fixture.anchors.first { $0.id == "dictionary-remove-\(second.path)" }?.action)
+        remove()
+        #expect(AppPreferences.dictionaryLocations(in: fixture.preferences.defaults) == [first])
     }
 
     @Test(arguments: [AppUILanguage.english, .chinese])
