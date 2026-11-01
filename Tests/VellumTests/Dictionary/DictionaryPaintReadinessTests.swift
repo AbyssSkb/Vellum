@@ -7,6 +7,49 @@ import Testing
 @MainActor
 struct DictionaryPaintReadinessTests {
     @Test(.timeLimit(.minutes(1)))
+    func revealsEntryWhenDictionaryFontsNeverFinishLoading() async throws {
+        let configuration = WKWebViewConfiguration()
+        let handler = FontTestHandler()
+        configuration.userContentController.add(handler, contentWorld: .defaultClient, name: "dictionary")
+        configuration.userContentController.addUserScript(WKUserScript(
+            source: "Object.defineProperty(document.fonts, 'ready', {value: new Promise(resolve => setTimeout(resolve, 60000)), configurable: true});",
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true,
+            in: .defaultClient
+        ))
+        configuration.userContentController.addUserScript(WKUserScript(
+            source: DictionaryPage.presentationScript,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true,
+            in: .defaultClient
+        ))
+        let view = WKWebView(frame: NSRect(x: 0, y: 0, width: 600, height: 400), configuration: configuration)
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        window.makeKeyAndOrderFront(nil)
+        defer { view.stopLoading(); window.contentView = nil; window.close() }
+
+        view.loadHTMLString("<div id='entry'>Dictionary entry</div>", baseURL: nil)
+        try await waitForTestCondition("Dictionary page is loaded", timeout: .seconds(8), dispatchAppKitEvents: true) {
+            view.url != nil && !view.isLoading
+        }
+        let stalled = try await view.callAsyncJavaScript("return await Promise.race([document.fonts.ready.then(() => false), new Promise(resolve => setTimeout(() => resolve(true), 100))]);", contentWorld: .defaultClient) as? Bool
+        #expect(stalled == true)
+        var result: Result<Any, any Error>?
+        view.callAsyncJavaScript("await window.vellumDictionaryPresentation.prepare(); await window.vellumDictionaryPresentation.paint(''); return true;", in: nil, in: .defaultClient) { result = $0 }
+        try await waitForTestCondition("A stalled dictionary font does not block the entry", timeout: .seconds(8), dispatchAppKitEvents: true) {
+            result != nil
+        }
+        if case let .failure(error) = result { throw error }
+        #expect(try result?.get() as? Bool == true)
+    }
+
+    private final class FontTestHandler: NSObject, WKScriptMessageHandler {
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {}
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func explicitlyConfiguredDictionaryKeepsItsInitialNavigationColors() async throws {
         guard let path = ProcessInfo.processInfo.environment["VELLUM_TEST_MDX_PATH"], !path.isEmpty else { return }
         let defaults = UserDefaults.standard

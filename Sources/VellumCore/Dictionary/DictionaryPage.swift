@@ -108,9 +108,13 @@ enum DictionaryPage {
 
     static let presentationScript = #"""
     (() => {
-      let pending = false, observedBody = null, previousHeight = -1;
+      let pending = false, observedBody = null, previousHeight = -1, fontDeadline = null;
       const requestFrame = window.requestAnimationFrame.bind(window);
       const resizeObserver = new ResizeObserver(schedule);
+      function waitForFonts() {
+        fontDeadline ??= new Promise(resolve => setTimeout(resolve, 1500));
+        return Promise.race([document.fonts.ready, fontDeadline]);
+      }
       function report() {
         pending = false;
         const body = document.body;
@@ -161,7 +165,7 @@ enum DictionaryPage {
           if (document.readyState !== 'complete') {
             await new Promise(resolve => window.addEventListener('load', resolve, {once: true}));
           }
-          await document.fonts.ready;
+          await waitForFonts();
           return report();
         },
         async paint(anchor) {
@@ -172,7 +176,7 @@ enum DictionaryPage {
               && rect.bottom >= 0 && rect.top <= innerHeight && rect.right >= 0 && rect.left <= innerWidth;
           });
           await Promise.allSettled(images.map(image => image.decode()));
-          await document.fonts.ready;
+          await waitForFonts();
           await new Promise(resolve => requestFrame(() => {
             // Reveal the final theme colors without disabling subsequent hover and click transitions.
             for (const animation of document.getAnimations()) {
