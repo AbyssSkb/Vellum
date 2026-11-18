@@ -61,7 +61,7 @@ struct PDFReader: NSViewRepresentable {
             nsView.textSelectionNavigationState = nil
             nsView.jumpBackStack.removeAll()
             nsView.jumpForwardStack.removeAll()
-            nsView.cancelPendingRestore()
+            nsView.invalidatePendingViewportNavigation()
             nsView.stopScrollAnimation()
             nsView.stopZoomState()
             nsView.document = document
@@ -80,7 +80,7 @@ struct PDFReader: NSViewRepresentable {
             nsView.dismissDictionaryPopover(restoreFocus: false)
             nsView.cancelLinkPreview()
             nsView.cancelWordJump()
-            nsView.cancelPendingRestore()
+            nsView.invalidatePendingViewportNavigation()
             nsView.stopScrollAnimation()
             nsView.stopZoomState()
             nsView.readerStateSaveWorkItem?.cancel()
@@ -120,7 +120,7 @@ struct PDFReader: NSViewRepresentable {
         nsView.hideAIExplanationPopover()
         nsView.dismissDictionaryPopover(restoreFocus: false)
         nsView.cancelPageOverview()
-        nsView.cancelPendingRestore()
+        nsView.invalidatePendingViewportNavigation()
         nsView.stopScrollAnimation()
         nsView.stopZoomState()
         nsView.readerStateSaveWorkItem?.cancel()

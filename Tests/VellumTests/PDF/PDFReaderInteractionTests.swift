@@ -10,7 +10,7 @@ struct PDFReaderInteractionTests {
     @MainActor
     func customWordSelectionTakesReaderFocus() throws {
         let (window, reader) = try makeReader()
-        defer { reader.cancelPendingRestore(); window.close() }
+        defer { reader.invalidatePendingViewportNavigation(); window.close() }
         let page = try #require(reader.document?.page(at: 0))
         let selection = try #require(page.selection(for: NSRange(location: 0, length: 5)))
         reader.go(to: selection)
@@ -35,7 +35,7 @@ struct PDFReaderInteractionTests {
     @MainActor
     func snapshotUpdatePreservesTextInputFocus() async throws {
         let (window, reader) = try makeReader()
-        defer { reader.cancelPendingRestore(); window.close() }
+        defer { reader.invalidatePendingViewportNavigation(); window.close() }
         let preferences = try TestPreferences()
         defer { preferences.cleanup() }
         let appState = makeTestAppState(defaults: preferences.defaults)
@@ -55,7 +55,7 @@ struct PDFReaderInteractionTests {
         let mountedReader = try #require(appState.activeReaderController as? VellumPDFView)
         defer {
             mountedReader.saveBeforeDismantle = nil
-            mountedReader.cancelPendingRestore()
+            mountedReader.invalidatePendingViewportNavigation()
             mountedReader.readerStateSaveWorkItem?.cancel()
         }
         let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 24))
@@ -78,7 +78,7 @@ struct PDFReaderInteractionTests {
     @MainActor
     func readerActivationLeavesNewerEditorOrPendingSearchFocusAlone(search: Bool) async throws {
         let (window, reader) = try makeReader()
-        defer { reader.cancelPendingRestore(); window.close() }
+        defer { reader.invalidatePendingViewportNavigation(); window.close() }
         let preferences = try TestPreferences()
         defer { preferences.cleanup() }
         let state = makeTestAppState(defaults: preferences.defaults)
@@ -100,7 +100,7 @@ struct PDFReaderInteractionTests {
         defer {
             mounted.saveBeforeDismantle = nil
             mounted.searchController?.clear()
-            mounted.cancelPendingRestore()
+            mounted.invalidatePendingViewportNavigation()
             mounted.readerStateSaveWorkItem?.cancel()
             mounted.readingPositionReportWorkItem?.cancel()
             state.activeReaderController = nil
@@ -164,7 +164,7 @@ struct PDFReaderInteractionTests {
         container.addSubview(nextReader)
         defer {
             for view in [oldReader, nextReader] {
-                view.cancelPendingRestore()
+                view.invalidatePendingViewportNavigation()
                 view.readerStateSaveWorkItem?.cancel()
                 view.readingPositionReportWorkItem?.cancel()
                 view.appState = nil
@@ -194,7 +194,7 @@ struct PDFReaderInteractionTests {
     @MainActor
     func inactiveReaderAttachmentAndOverviewDismissalPreserveResponder() throws {
         let (window, reader) = try makeReader()
-        defer { reader.cancelPendingRestore(); window.close() }
+        defer { reader.invalidatePendingViewportNavigation(); window.close() }
         let editor = NSTextView()
         reader.addSubview(editor)
         #expect(reader.beginPageOverview())
@@ -217,7 +217,7 @@ struct PDFReaderInteractionTests {
     @MainActor
     func cancellingPageOverviewDiscardsSelectionWithoutNavigationOrFocusChange() throws {
         let (window, reader) = try makeReader()
-        defer { reader.cancelPendingRestore(); window.close() }
+        defer { reader.invalidatePendingViewportNavigation(); window.close() }
         let document = try #require(reader.document)
         let firstPage = try #require(document.page(at: 0))
         let secondPage = PDFPage()
@@ -246,7 +246,7 @@ struct PDFReaderInteractionTests {
     @MainActor
     func vimScrollInterruptsZoomAndKeepsRepeatedMovement(delta: CGFloat) throws {
         let (window, view) = try makeReader()
-        defer { view.cancelPendingRestore(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
+        defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         let scrollView = try #require(view.pdfScrollView)
         view.vimZoom(to: 2)
         view.stepZoomAnimation()
@@ -281,7 +281,7 @@ struct PDFReaderInteractionTests {
     @MainActor
     func scrollWheelCancelsKeyboardAnimation(zooming: Bool) throws {
         let (window, view) = try makeReader()
-        defer { view.cancelPendingRestore(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
+        defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         let scrollView = try #require(view.pdfScrollView)
         if zooming {
             view.vimZoom(to: 2)
@@ -316,7 +316,7 @@ struct PDFReaderInteractionTests {
     @MainActor
     func textSelectionMovementInterruptsZoomWithoutRestoringItsAnchor() throws {
         let (window, view) = try makeReader()
-        defer { view.cancelPendingRestore(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
+        defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         let page = try #require(view.document?.page(at: 0))
         let selection = try #require(page.selection(for: NSRange(location: 0, length: 5)))
         view.setCurrentSelection(selection, animate: false)

@@ -49,9 +49,9 @@ extension VellumPDFView {
         let originalIndex = pageOverviewController.originalIndex
         let overlay = pageOverviewController.overlay
         self.pageOverviewController = nil
-        cancelPendingRestore()
+        invalidatePendingViewportNavigation()
         if selectedIndex != originalIndex { vimGoToPage(selectedIndex + 1) }
-        let generation = restoreGeneration
+        let generation = viewportNavigationGeneration
         finishingPageOverviewGeneration = generation
         // PDFKit repeats page navigation on the next turn; measure its settled position.
         DispatchQueue.main.async { [weak self] in
@@ -60,7 +60,7 @@ extension VellumPDFView {
                 self?.scheduleReadingPositionReport()
             }
             guard let self, overlay.superview === self, self.document === document,
-                  self.restoreGeneration == generation else {
+                  self.viewportNavigationGeneration == generation else {
                 overlay.dismiss(animated: false)
                 return
             }

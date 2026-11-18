@@ -3,14 +3,13 @@ import PDFKit
 
 extension VellumPDFView {
     func vimZoom(by factor: CGFloat) {
-        completePendingRestoreBeforeUserInteraction()
+        finishPendingPositionRestore()
         let baseScale = animationState.zoomTargetScale ?? scaleFactor
         vimZoom(to: baseScale * factor)
     }
 
     func vimZoom(to targetScale: CGFloat) {
-        completePendingRestoreBeforeUserInteraction()
-        cancelPendingRestore()
+        beginInteractionAtReadingPosition()
         searchController?.markReaderNavigated()
         stopScrollAnimation()
         animationState.zoomPageFitPhase = nil
@@ -21,8 +20,7 @@ extension VellumPDFView {
     }
 
     func vimZoomToFit() {
-        completePendingRestoreBeforeUserInteraction()
-        cancelPendingRestore()
+        beginInteractionAtReadingPosition()
         searchController?.markReaderNavigated()
         stopScrollAnimation()
         animationState.zoomPageFitPhase = nil
@@ -50,8 +48,7 @@ extension VellumPDFView {
     }
 
     func vimZoomToPageFit() {
-        completePendingRestoreBeforeUserInteraction()
-        cancelPendingRestore()
+        beginInteractionAtReadingPosition()
         searchController?.markReaderNavigated()
         stopScrollAnimation()
         guard let scrollView = pdfScrollView else { return }

@@ -275,7 +275,7 @@ private func checkPhases(_ phases: [[String: Any]], completed: Bool, limit: Doub
         view?.saveBeforeDismantle = nil
         view?.readerStateSaveWorkItem?.cancel()
         view?.readingPositionReportWorkItem?.cancel()
-        view?.cancelPendingRestore()
+        view?.invalidatePendingViewportNavigation()
         UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
         exit(code)
     }

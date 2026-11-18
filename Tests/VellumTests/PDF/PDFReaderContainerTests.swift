@@ -24,7 +24,7 @@ struct PDFReaderContainerTests {
         defer { close(window, container.reader) }
         let reader = container.reader
         await nextTestMainQueueTurn()
-        reader.cancelPendingRestore()
+        reader.invalidatePendingViewportNavigation()
         reader.autoScales = false
         if fitWidth {
             try #require(reader.applyWidthFitScaleNow(for: page))
@@ -66,7 +66,7 @@ struct PDFReaderContainerTests {
         defer { close(window, container.reader) }
         let reader = container.reader
         await nextTestMainQueueTurn()
-        reader.cancelPendingRestore()
+        reader.invalidatePendingViewportNavigation()
         try #require(reader.applyWidthFitScaleNow(for: page))
         reader.centerBothAxes(on: reader.topDestination(for: page), pageEdge: .top)
 
@@ -108,9 +108,7 @@ struct PDFReaderContainerTests {
     }
 
     private func close(_ window: NSWindow, _ reader: VellumPDFView) {
-        reader.cancelPendingRestore()
-        reader.stopScrollAnimation()
-        reader.stopZoomState()
+        reader.stopViewportMovement()
         reader.readingPositionReportWorkItem?.cancel()
         reader.readerStateSaveWorkItem?.cancel()
         window.contentView = nil

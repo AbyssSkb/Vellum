@@ -74,7 +74,7 @@ struct PDFPageFitAnimationTests {
     @Test(arguments: [false, true], ["scroll", "page", "zoom", "widthFit", "pageFit", "restore", "dismantle"]) @MainActor
     func newInteractionCancelsEitherPageFitStage(aligningTop: Bool, interaction: String) async throws {
         let (window, view, page) = try makeReader(rotation: aligningTop ? 90 : 0, pageCount: 3)
-        defer { view.cancelPendingRestore(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
+        defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         let container = try #require(view.superview as? PDFReaderContainer)
         #expect(view.applyWidthFitScaleNow(for: page))
         view.scrollToDocumentEdge(.bottom)

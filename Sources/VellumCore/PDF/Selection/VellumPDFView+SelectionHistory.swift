@@ -36,8 +36,7 @@ extension VellumPDFView {
             return
         }
 
-        completePendingRestoreBeforeUserInteraction()
-        cancelPendingRestore()
+        beginInteractionAtReadingPosition()
         stopScrollAnimation()
         stopZoomState()
         let previous = readingDestination()

@@ -749,9 +749,7 @@ struct PDFDictionaryInteractionTests {
         window.makeKeyAndOrderFront(nil)
         defer {
             view.dismissDictionaryPopover(restoreFocus: false)
-            view.cancelPendingRestore()
-            view.stopScrollAnimation()
-            view.stopZoomState()
+            view.stopViewportMovement()
             view.readingPositionReportWorkItem?.cancel()
             view.readerStateSaveWorkItem?.cancel()
             window.contentView = nil

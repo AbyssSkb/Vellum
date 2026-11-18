@@ -664,7 +664,7 @@ final class PDFSearchController {
         }
         let previous = pdfView.readingDestination()
 
-        pdfView.cancelPendingRestore()
+        pdfView.invalidatePendingViewportNavigation()
         if recordJump, shouldRecordJumpCheckpoint() {
             pdfView.recordJumpSource(pendingSearchJumpSource)
             pendingSearchJumpSource = nil
@@ -678,11 +678,11 @@ final class PDFSearchController {
         pdfView.restoreHorizontalOrigin(horizontalOrigin)
 
         let generation = searchGeneration
-        let restoreGeneration = pdfView.restoreGeneration
+        let viewportNavigationGeneration = pdfView.viewportNavigationGeneration
         DispatchQueue.main.async { [weak self, weak pdfView, weak selection] in
             guard let self, let pdfView, let selection,
                   self.searchGeneration == generation,
-                  pdfView.restoreGeneration == restoreGeneration else { return }
+                  pdfView.viewportNavigationGeneration == viewportNavigationGeneration else { return }
             pdfView.go(to: selection)
             pdfView.restoreHorizontalOrigin(horizontalOrigin)
             self.shouldAnchorNextMove = false

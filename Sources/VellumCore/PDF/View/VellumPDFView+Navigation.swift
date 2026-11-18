@@ -4,16 +4,11 @@ import PDFKit
 extension VellumPDFView {
     func vimGoToFirstPage() {
         let previous = readingDestination()
-        searchController?.markReaderNavigated()
-        cancelPendingRestore()
-        let generation = restoreGeneration
-        recordJumpSource()
-        stopScrollAnimation()
-        stopZoomState()
+        let generation = beginPageJump()
         goToFirstPage(nil)
         scrollToDocumentEdge(.top)
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.restoreGeneration == generation else { return }
+            guard let self, self.viewportNavigationGeneration == generation else { return }
             self.scrollToDocumentEdge(.top)
             self.scheduleReadingPositionReport(userNavigated: self.readingPositionChanged(from: previous))
         }
@@ -21,16 +16,11 @@ extension VellumPDFView {
 
     func vimGoToLastPage() {
         let previous = readingDestination()
-        searchController?.markReaderNavigated()
-        cancelPendingRestore()
-        let generation = restoreGeneration
-        recordJumpSource()
-        stopScrollAnimation()
-        stopZoomState()
+        let generation = beginPageJump()
         goToLastPage(nil)
         scrollToDocumentEdge(.bottom)
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.restoreGeneration == generation else { return }
+            guard let self, self.viewportNavigationGeneration == generation else { return }
             self.scrollToDocumentEdge(.bottom)
             self.scheduleReadingPositionReport(userNavigated: self.readingPositionChanged(from: previous))
         }
@@ -44,17 +34,12 @@ extension VellumPDFView {
         guard let page = document.page(at: pageIndex) else { return }
         let previous = readingDestination()
 
-        searchController?.markReaderNavigated()
-        cancelPendingRestore()
-        let generation = restoreGeneration
-        recordJumpSource()
-        stopScrollAnimation()
-        stopZoomState()
+        let generation = beginPageJump()
 
         let destination = topDestination(for: page)
         go(to: destination)
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.restoreGeneration == generation else { return }
+            guard let self, self.viewportNavigationGeneration == generation else { return }
             self.go(to: destination)
             self.scheduleReadingPositionReport(userNavigated: self.readingPositionChanged(from: previous))
             if pageNumber < 1 || pageNumber > pageCount {
@@ -67,25 +52,30 @@ extension VellumPDFView {
         pendingReadingNavigation = false
         let horizontalOrigin = currentHorizontalOrigin()
 
-        searchController?.markReaderNavigated()
-        cancelPendingRestore()
-        let generation = restoreGeneration
-        recordJumpSource()
-        stopScrollAnimation()
-        stopZoomState()
+        let generation = beginPageJump()
 
         go(to: destination)
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.restoreGeneration == generation else { return }
+            guard let self, self.viewportNavigationGeneration == generation else { return }
             self.go(to: destination)
             self.restoreHorizontalOrigin(horizontalOrigin)
 
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.restoreGeneration == generation else { return }
+                guard let self, self.viewportNavigationGeneration == generation else { return }
                 self.restoreHorizontalOrigin(horizontalOrigin)
                 self.scheduleReadingPositionReport()
             }
         }
+    }
+
+    private func beginPageJump() -> Int {
+        searchController?.markReaderNavigated()
+        invalidatePendingViewportNavigation()
+        let generation = viewportNavigationGeneration
+        recordJumpSource()
+        stopScrollAnimation()
+        stopZoomState()
+        return generation
     }
 
     func vimJumpBack() {
@@ -95,7 +85,7 @@ extension VellumPDFView {
         }
 
         searchController?.markReaderNavigated()
-        cancelPendingRestore()
+        invalidatePendingViewportNavigation()
         let current = snapshot()
         if let current {
             jumpForwardStack.append(current)
@@ -113,7 +103,7 @@ extension VellumPDFView {
         }
 
         searchController?.markReaderNavigated()
-        cancelPendingRestore()
+        invalidatePendingViewportNavigation()
         let current = snapshot()
         if let current {
             jumpBackStack.append(current)

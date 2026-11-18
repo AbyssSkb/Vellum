@@ -167,8 +167,7 @@ final class PDFWordJumpController {
         cancel()
         guard let pdfView, let document = pdfView.document else { return }
         pdfView.cancelLinkPreview()
-        pdfView.completePendingRestoreBeforeUserInteraction()
-        pdfView.cancelPendingRestore()
+        pdfView.beginInteractionAtReadingPosition()
         pdfView.stopScrollAnimation()
         pdfView.stopZoomState()
         pdfView.hideAIExplanationPopover()

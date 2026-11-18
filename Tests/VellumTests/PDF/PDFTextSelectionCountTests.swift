@@ -20,7 +20,7 @@ struct PDFTextSelectionCountTests {
         let view = VellumPDFView(frame: try #require(window.contentView).bounds)
         window.contentView = view
         defer {
-            view.cancelPendingRestore()
+            view.invalidatePendingViewportNavigation()
             view.stopZoomState()
             view.stopScrollAnimation()
             window.close()
@@ -197,7 +197,7 @@ struct PDFTextSelectionCountTests {
     }
 
     private func close(_ window: NSWindow, _ view: VellumPDFView) {
-        view.cancelPendingRestore()
+        view.invalidatePendingViewportNavigation()
         view.stopZoomState()
         view.stopScrollAnimation()
         window.close()

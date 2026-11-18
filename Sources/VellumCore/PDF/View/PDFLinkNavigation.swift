@@ -48,24 +48,22 @@ extension VellumPDFView {
 
         searchController?.markReaderNavigated()
         let previous = readingDestination()
-        cancelPendingRestore()
-        stopScrollAnimation()
-        stopZoomState()
+        stopViewportMovement()
         if PDFLinkNavigation.shouldRecordJumpSource(for: action) {
             recordJumpSource()
         }
         perform(action)
         if PDFLinkNavigation.shouldRecordJumpSource(for: action) {
-            let generation = restoreGeneration
+            let generation = viewportNavigationGeneration
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.restoreGeneration == generation else { return }
+                guard let self, self.viewportNavigationGeneration == generation else { return }
                 self.scheduleReadingPositionReport(userNavigated: self.readingPositionChanged(from: previous))
             }
         }
     }
 
     func reportInternalLinkNavigation(_ annotation: PDFAnnotation, from previous: PDFDestination?, generation: Int) {
-        guard generation == restoreGeneration, PDFLinkNavigation.shouldRecordJumpSource(for: annotation) else { return }
+        guard generation == viewportNavigationGeneration, PDFLinkNavigation.shouldRecordJumpSource(for: annotation) else { return }
         if let destination = annotation.destination ?? (annotation.action as? PDFActionGoTo)?.destination,
            destination.page?.document === document {
             pinReadingSection(at: destination)

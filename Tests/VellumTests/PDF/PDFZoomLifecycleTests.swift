@@ -12,7 +12,7 @@ struct PDFZoomLifecycleTests {
         let previousWindow = makeWindow()
         previousWindow.contentView = previousView
         defer {
-            previousView.cancelPendingRestore()
+            previousView.invalidatePendingViewportNavigation()
             previousView.stopZoomState()
             previousView.stopScrollAnimation()
             previousWindow.close()
@@ -39,7 +39,7 @@ struct PDFZoomLifecycleTests {
         let window = makeWindow()
         window.setContentSize(NSSize(width: 1_000, height: 600))
         window.contentView = view
-        defer { view.cancelPendingRestore(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
+        defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         try await waitForTestCondition("Reader restores the saved viewport after mounting") {
             view.pendingRestoreAction == nil
         }
@@ -65,7 +65,7 @@ struct PDFZoomLifecycleTests {
         container.addSubview(view)
         let window = makeWindow()
         window.contentView = container
-        defer { view.cancelPendingRestore(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
+        defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         try await waitForTestCondition("Initial restore completes after attaching the reader hierarchy") {
             view.pendingRestoreAction == nil
         }
@@ -86,8 +86,8 @@ struct PDFZoomLifecycleTests {
         view.animationState.scrollTargetOrigin = NSPoint(x: 0, y: 120)
         view.ensureScrollAnimation(in: scrollView)
         let scrollTimer = try #require(view.animationState.scrollTimer)
-        view.pendingRestoreAction = .initial(generation: view.restoreGeneration)
-        let generation = view.restoreGeneration
+        view.pendingRestoreAction = .initial(generation: view.viewportNavigationGeneration)
+        let generation = view.viewportNavigationGeneration
 
         PDFReader.dismantleNSView(container, coordinator: ())
 
@@ -96,7 +96,7 @@ struct PDFZoomLifecycleTests {
         #expect(view.animationState.zoomTargetScale == nil)
         #expect(view.animationState.scrollTargetOrigin == nil)
         #expect(view.pendingRestoreAction == nil)
-        #expect(view.restoreGeneration > generation)
+        #expect(view.viewportNavigationGeneration > generation)
     }
 
     @MainActor

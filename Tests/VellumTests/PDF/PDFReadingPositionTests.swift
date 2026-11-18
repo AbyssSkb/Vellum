@@ -115,12 +115,12 @@ struct PDFReadingPositionTests {
         let target = try #require(PDFOutlineBuilder.items(for: fixture.document).last?.destination)
         let link = PDFAnnotation(bounds: .zero, forType: .link, withProperties: nil)
         link.destination = target
-        fixture.view.reportInternalLinkNavigation(link, from: fixture.view.readingDestination(), generation: fixture.view.restoreGeneration)
+        fixture.view.reportInternalLinkNavigation(link, from: fixture.view.readingDestination(), generation: fixture.view.viewportNavigationGeneration)
         await nextTestMainQueueTurn()
         #expect(fixture.appState.outlineReadingItemID == "1")
         let external = PDFAnnotation(bounds: .zero, forType: .link, withProperties: nil)
         external.action = PDFActionURL(url: URL(string: "https://example.com")!)
-        fixture.view.reportInternalLinkNavigation(external, from: fixture.view.readingDestination(), generation: fixture.view.restoreGeneration)
+        fixture.view.reportInternalLinkNavigation(external, from: fixture.view.readingDestination(), generation: fixture.view.viewportNavigationGeneration)
         #expect(fixture.appState.outlineReadingItemID == "1")
         fixture.view.vimPerformPDFAction(PDFActionNamed(name: .lastPage))
         try await waitForTestCondition("The named PDF action reports its destination") {
@@ -162,7 +162,7 @@ struct PDFReadingPositionTests {
         let preferences: TestPreferences
 
         func cleanup() {
-            view.cancelPendingRestore()
+            view.invalidatePendingViewportNavigation()
             view.cancelPageOverview()
             view.stopScrollAnimation()
             view.stopZoomState()

@@ -94,7 +94,7 @@ struct PDFReaderLifecycleTests {
             fixture.host.layoutSubtreeIfNeeded()
             await nextTestMainQueueTurn()
         }
-        reader.cancelPendingRestore()
+        reader.invalidatePendingViewportNavigation()
         reader.autoScales = false
         reader.scaleFactor = 1.37
         reader.layoutDocumentView()
@@ -134,7 +134,7 @@ struct PDFReaderLifecycleTests {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }
         let reader = try await fixture.mountedReader()
-        reader.cancelPendingRestore()
+        reader.invalidatePendingViewportNavigation()
         reader.autoScales = false
         reader.scaleFactor = 1.37
         reader.readerStateSaveWorkItem?.cancel()

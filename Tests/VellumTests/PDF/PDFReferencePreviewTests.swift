@@ -443,9 +443,7 @@ struct PDFReferencePreviewTests {
             reader.clearPDFReferences()
             reader.cancelWordJump()
             reader.searchController?.clear()
-            reader.cancelPendingRestore()
-            reader.stopScrollAnimation()
-            reader.stopZoomState()
+            reader.stopViewportMovement()
             reader.readingPositionReportWorkItem?.cancel()
             reader.readerStateSaveWorkItem?.cancel()
             window.contentView = nil

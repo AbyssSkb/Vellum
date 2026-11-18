@@ -33,9 +33,7 @@ final class PDFReaderContainer: NSView {
             return nil
         }
         if anchor != nil {
-            reader.cancelPendingRestore()
-            reader.stopScrollAnimation()
-            reader.stopZoomState()
+            reader.stopViewportMovement()
         }
         reader.frame = readerFrame
         reader.layoutDocumentView()

@@ -173,10 +173,10 @@ struct PDFHighlightNavigationTests {
         view.vimNavigateHighlight(-1)
         #expect(view.highlightNavigationAnchor?.annotation === annotations[2])
 
-        let generation = view.restoreGeneration
+        let generation = view.viewportNavigationGeneration
         view.vimGoToFirstPage()
-        #expect(view.restoreGeneration != generation)
-        #expect(view.highlightNavigationAnchor?.generation != view.restoreGeneration)
+        #expect(view.viewportNavigationGeneration != generation)
+        #expect(view.highlightNavigationAnchor?.generation != view.viewportNavigationGeneration)
     }
 
     @Test
@@ -216,10 +216,10 @@ struct PDFHighlightNavigationTests {
         let text = try #require(page.string) as NSString
         let selection = try #require(page.selection(for: text.range(of: "beta")))
         view.setCurrentSelection(selection, animate: false)
-        let generation = view.restoreGeneration
+        let generation = view.viewportNavigationGeneration
         view.vimSelectHighlight(item)
         #expect(view.currentSelection?.string == "beta")
-        #expect(view.restoreGeneration == generation)
+        #expect(view.viewportNavigationGeneration == generation)
     }
 
     @Test
@@ -272,9 +272,7 @@ struct PDFHighlightNavigationTests {
     }
 
     private func close(_ window: NSWindow, _ view: VellumPDFView) {
-        view.cancelPendingRestore()
-        view.stopScrollAnimation()
-        view.stopZoomState()
+        view.stopViewportMovement()
         view.readingPositionReportWorkItem?.cancel()
         view.readerStateSaveWorkItem?.cancel()
         window.close()

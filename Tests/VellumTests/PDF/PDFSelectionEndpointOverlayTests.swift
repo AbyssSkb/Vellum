@@ -278,9 +278,7 @@ struct PDFSelectionEndpointOverlayTests {
         view.searchController?.clear()
         view.cancelPageOverview()
         view.cancelWordJump()
-        view.cancelPendingRestore()
-        view.stopScrollAnimation()
-        view.stopZoomState()
+        view.stopViewportMovement()
         window.contentView = nil
         window.close()
     }

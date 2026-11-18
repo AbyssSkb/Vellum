@@ -56,7 +56,7 @@ final class VellumPDFView: PDFView {
     let animationState = ReaderAnimationState()
     var jumpBackStack: [ReaderSnapshot] = []
     var jumpForwardStack: [ReaderSnapshot] = []
-    var restoreGeneration = 0
+    var viewportNavigationGeneration = 0
     var pendingActivationSnapshot: ReaderSnapshot?
     var explanationTrackingArea: NSTrackingArea?
     let aiInteraction = AIInteractionState()
@@ -248,8 +248,7 @@ final class VellumPDFView: PDFView {
 
         switch eventType {
         case .keyDown:
-            completePendingRestoreBeforeUserInteraction()
-            cancelPendingRestore()
+            beginInteractionAtReadingPosition()
             stopScrollAnimation()
             stopZoomState()
             let previous = readingDestination()
@@ -371,8 +370,7 @@ final class VellumPDFView: PDFView {
         cancelWordJump()
         appState?.keyboardController.cancelInput()
         focus()
-        completePendingRestoreBeforeUserInteraction()
-        cancelPendingRestore()
+        beginInteractionAtReadingPosition()
         stopScrollAnimation()
         stopZoomState()
         isMouseSelectingText = true
@@ -386,7 +384,7 @@ final class VellumPDFView: PDFView {
         let navigationLink = linkAnnotation(at: convert(event.locationInWindow, from: nil))
         let clickedInternalLink = recordJumpSourceIfNeededForLinkClick(with: event)
         if clickedInternalLink {
-            cancelPendingRestore()
+            invalidatePendingViewportNavigation()
         }
         if handleDoubleClickTextSelectionMouseDown(with: event) {
             return
@@ -398,7 +396,7 @@ final class VellumPDFView: PDFView {
         super.mouseDown(with: event)
         restoreHorizontalOrigin(pendingClickHorizontalOrigin)
         if clickedInternalLink, let navigationLink {
-            let generation = restoreGeneration
+            let generation = viewportNavigationGeneration
             DispatchQueue.main.async { [weak self, weak navigationLink] in
                 guard let self, let navigationLink else { return }
                 self.reportInternalLinkNavigation(navigationLink, from: previous, generation: generation)
@@ -412,7 +410,7 @@ final class VellumPDFView: PDFView {
         didHandleDoubleClickTextSelectionMouseDown = false
         didDragDuringCurrentMouseSequence = true
         pendingClickHorizontalOrigin = nil
-        cancelPendingRestore()
+        invalidatePendingViewportNavigation()
         searchController?.markReaderNavigated()
         hideAIExplanationPopover()
         super.mouseDragged(with: event)
@@ -420,8 +418,7 @@ final class VellumPDFView: PDFView {
 
     override func otherMouseDown(with event: NSEvent) {
         cancelWordJump()
-        completePendingRestoreBeforeUserInteraction()
-        cancelPendingRestore()
+        beginInteractionAtReadingPosition()
         stopScrollAnimation()
         stopZoomState()
 
@@ -463,8 +460,7 @@ final class VellumPDFView: PDFView {
     override func scrollWheel(with event: NSEvent) {
         cancelWordJump()
         guard !isPageOverviewActive else { return }
-        completePendingRestoreBeforeUserInteraction()
-        cancelPendingRestore(cancelNativeScroll: false)
+        beginInteractionAtReadingPosition(cancelNativeScroll: false)
         stopScrollAnimation()
         stopZoomState()
         searchController?.markReaderNavigated()
@@ -476,8 +472,7 @@ final class VellumPDFView: PDFView {
     override func magnify(with event: NSEvent) {
         cancelWordJump()
         guard !isPageOverviewActive else { return }
-        completePendingRestoreBeforeUserInteraction()
-        cancelPendingRestore()
+        beginInteractionAtReadingPosition()
         stopScrollAnimation()
         stopZoomState()
         searchController?.markReaderNavigated()
@@ -487,8 +482,7 @@ final class VellumPDFView: PDFView {
     override func smartMagnify(with event: NSEvent) {
         cancelWordJump()
         guard !isPageOverviewActive else { return }
-        completePendingRestoreBeforeUserInteraction()
-        cancelPendingRestore()
+        beginInteractionAtReadingPosition()
         stopScrollAnimation()
         stopZoomState()
         searchController?.markReaderNavigated()
@@ -749,7 +743,7 @@ final class VellumPDFView: PDFView {
         didHandleDoubleClickTextSelectionMouseDown = false
         didDragDuringCurrentMouseSequence = true
         pendingClickHorizontalOrigin = nil
-        cancelPendingRestore(cancelNativeScroll: cancelNativeScroll)
+        invalidatePendingViewportNavigation(cancelNativeScroll: cancelNativeScroll)
         searchController?.markReaderNavigated()
         hideAIExplanationPopover()
     }
@@ -1049,7 +1043,7 @@ final class VellumPDFView: PDFView {
             return false
         }
 
-        cancelPendingRestore()
+        invalidatePendingViewportNavigation()
         didHandleDoubleClickTextSelectionMouseDown = true
         setCurrentSelection(selection, animate: false)
         needsDisplay = true

@@ -60,7 +60,7 @@ struct PDFNativeScrollTests {
     @Test(arguments: ["j", "k", "d", "u", "D", "U"]) @MainActor
     func vimKeysMoveInReadingDirection(key: String) async throws {
         let (window, view, page) = try makeReader()
-        defer { view.cancelPendingRestore(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
+        defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         try await waitForNativeLayout(in: view, page: page)
         view.centerBothAxes(on: view.pageCenterDestination(for: page))
         let preferences = try TestPreferences()
@@ -100,7 +100,7 @@ struct PDFNativeScrollTests {
         window.isReleasedWhenClosed = false
         let view = VellumPDFView(frame: window.contentView!.bounds)
         window.contentView = view
-        defer { view.cancelPendingRestore(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
+        defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         view.displayMode = .singlePageContinuous
         view.document = document
         view.autoScales = false
@@ -152,7 +152,7 @@ struct PDFNativeScrollTests {
         window.isReleasedWhenClosed = false
         let view = VellumPDFView(frame: window.contentView!.bounds)
         window.contentView = view
-        defer { view.cancelPendingRestore(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
+        defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         view.displayMode = .singlePageContinuous
         view.document = document
         let scrollView = try #require(view.pdfScrollView)
@@ -268,7 +268,7 @@ struct PDFNativeScrollTests {
     @Test @MainActor
     func legacyWheelMovesInwardAndSettlesAtPaperTop() async throws {
         let (window, view, _) = try makeReader()
-        defer { view.cancelPendingRestore(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
+        defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         let firstPage = try #require(view.document?.page(at: 0))
         #expect(view.applyWidthFitScaleNow(for: firstPage))
         try await waitForNativeLayout(in: view, page: firstPage)
@@ -289,7 +289,7 @@ struct PDFNativeScrollTests {
     @Test @MainActor
     func nativeDragSettlesAtPaperTopAndPreservesNewNavigation() async throws {
         let (window, view, _) = try makeReader()
-        defer { view.cancelPendingRestore(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
+        defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         let firstPage = try #require(view.document?.page(at: 0))
         #expect(view.applyWidthFitScaleNow(for: firstPage))
         try await waitForNativeLayout(in: view, page: firstPage)
@@ -326,7 +326,7 @@ struct PDFNativeScrollTests {
     @Test(arguments: [false, true], [false, true]) @MainActor
     func nativeScrollSettlesAfterLiveEndAndLateLayoutWrites(atBottom: Bool, terminalWheelReachesScrollView: Bool) async throws {
         let (window, view, _) = try makeReader()
-        defer { view.cancelPendingRestore(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
+        defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         let firstPage = try #require(view.document?.page(at: 0))
         #expect(view.applyWidthFitScaleNow(for: firstPage))
         let edgePage = try #require(view.document?.page(at: atBottom ? view.document!.pageCount - 1 : 0))
@@ -364,7 +364,7 @@ struct PDFNativeScrollTests {
     @Test(arguments: [false, true], [false, true]) @MainActor
     func activeScrollPhaseDefersSettlementUntilItsTerminalEvent(atBottom: Bool, momentum: Bool) async throws {
         let (window, view, _) = try makeReader()
-        defer { view.cancelPendingRestore(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
+        defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         let firstPage = try #require(view.document?.page(at: 0))
         #expect(view.applyWidthFitScaleNow(for: firstPage))
         let edgePage = try #require(view.document?.page(at: atBottom ? view.document!.pageCount - 1 : 0))
@@ -395,7 +395,7 @@ struct PDFNativeScrollTests {
     }, arguments: [false, true], ["settle", "scroll", "navigate", "shortPage"]) @MainActor
     func nativeEdgeSettlementHasContinuousFramesAndCanBeInterrupted(atBottom: Bool, scenario: String) async throws {
         let (window, view, _) = try makeReader()
-        defer { view.cancelPendingRestore(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
+        defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         if scenario == "shortPage" {
             let document = PDFDocument()
             let page = PDFPage()
@@ -495,7 +495,7 @@ struct PDFNativeScrollTests {
     }, arguments: [false, true]) @MainActor
     func reducedMotionSettlesWithoutIntermediateFrames(atBottom: Bool) async throws {
         let (window, view, _) = try makeReader()
-        defer { view.cancelPendingRestore(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
+        defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         let document = try #require(view.document)
         let firstPage = try #require(document.page(at: 0))
         #expect(view.applyWidthFitScaleNow(for: firstPage))

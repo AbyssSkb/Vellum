@@ -287,17 +287,17 @@ struct ReaderFocusTests {
         #expect(fixture.state.handleKeyEvent(key(prefix, in: fixture.window)))
         #expect(fixture.window.makeFirstResponder(outline))
         #expect(fixture.window.makeFirstResponder(fixture.reader))
-        let generation = fixture.reader.restoreGeneration
+        let generation = fixture.reader.viewportNavigationGeneration
         if prefix == "g" {
             #expect(fixture.state.handleKeyEvent(key("g", in: fixture.window)))
-            #expect(fixture.reader.restoreGeneration == generation)
+            #expect(fixture.reader.viewportNavigationGeneration == generation)
             #expect(fixture.state.handleKeyEvent(key("g", in: fixture.window)))
         } else {
             #expect(fixture.state.handleKeyEvent(key("G", in: fixture.window)))
             let isLastPage = fixture.reader.currentPage === fixture.tab.document?.page(at: 2)
             #expect(isLastPage)
         }
-        #expect(fixture.reader.restoreGeneration > generation)
+        #expect(fixture.reader.viewportNavigationGeneration > generation)
     }
 
     private func key(_ value: String, in window: NSWindow) -> NSEvent {
@@ -412,9 +412,7 @@ struct ReaderFocusTests {
             state.readerWindow = nil
             for reader in window.contentView?.subviews.compactMap({ $0 as? VellumPDFView }) ?? [] {
                 reader.searchController?.clear()
-                reader.cancelPendingRestore()
-                reader.stopScrollAnimation()
-                reader.stopZoomState()
+                reader.stopViewportMovement()
                 reader.readerStateSaveWorkItem?.cancel()
                 reader.readingPositionReportWorkItem?.cancel()
                 reader.appState = nil

@@ -193,9 +193,7 @@ struct PDFSelectedTextSearchTests {
 
     private func close(_ window: NSWindow, _ view: VellumPDFView) {
         view.searchController?.clear()
-        view.cancelPendingRestore()
-        view.stopScrollAnimation()
-        view.stopZoomState()
+        view.stopViewportMovement()
         view.readingPositionReportWorkItem?.cancel()
         view.readerStateSaveWorkItem?.cancel()
         window.contentView = nil

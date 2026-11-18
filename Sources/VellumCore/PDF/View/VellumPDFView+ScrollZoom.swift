@@ -2,11 +2,11 @@
 import PDFKit
 extension VellumPDFView {
     func vimScroll(x: CGFloat, y: CGFloat) {
-        completePendingRestoreBeforeUserInteraction()
+        finishPendingPositionRestore()
         stopZoomState()
         guard let scrollView = pdfScrollView else { return }
         searchController?.markReaderNavigated()
-        cancelPendingRestore()
+        invalidatePendingViewportNavigation()
         let clipView = scrollView.contentView
         let documentSize = scrollView.documentView?.bounds.size ?? .zero
         let maxX = max(0, documentSize.width - clipView.bounds.width)
@@ -57,7 +57,7 @@ extension VellumPDFView {
     }
 
     func vimMoveByPage(_ delta: Int) {
-        completePendingRestoreBeforeUserInteraction()
+        finishPendingPositionRestore()
         guard let document,
               let pageState = currentPageState() else { return }
         let targetIndex = pageState.pageIndex + min(max(delta, -pageState.pageIndex), document.pageCount - 1 - pageState.pageIndex)
@@ -66,9 +66,7 @@ extension VellumPDFView {
         let previous = readingDestination()
 
         searchController?.markReaderNavigated()
-        cancelPendingRestore()
-        stopScrollAnimation()
-        stopZoomState()
+        stopViewportMovement()
 
         let sourceGeometry = PDFPageDisplayGeometry(page: pageState.page, box: displayBox)
         let targetGeometry = PDFPageDisplayGeometry(page: targetPage, box: displayBox)
@@ -83,9 +81,9 @@ extension VellumPDFView {
 
         go(to: destination)
         centerBothAxes(on: destination)
-        let generation = restoreGeneration
+        let generation = viewportNavigationGeneration
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.restoreGeneration == generation else { return }
+            guard let self, self.viewportNavigationGeneration == generation else { return }
             self.centerBothAxes(on: destination)
             self.scheduleReadingPositionReport(userNavigated: self.readingPositionChanged(from: previous))
         }

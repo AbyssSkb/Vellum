@@ -7,8 +7,7 @@ extension VellumPDFView {
         guard let document, hasNavigableTextSelection,
               var state = textSelectionState(pageStarts: textPageStarts(in: document)) else { return false }
 
-        completePendingRestoreBeforeUserInteraction()
-        cancelPendingRestore()
+        beginInteractionAtReadingPosition()
         stopScrollAnimation()
         stopZoomState()
         swap(&state.anchorOffset, &state.extentOffset)

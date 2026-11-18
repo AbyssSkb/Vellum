@@ -58,11 +58,11 @@ extension VellumPDFView {
                       && annotation.page?.annotations.contains(where: { $0 === annotation }) == true
               }) else { return }
 
-        completePendingRestoreBeforeUserInteraction()
+        finishPendingPositionRestore()
         cancelWordJump()
         hideAIExplanationPopover()
         searchController?.markReaderNavigated()
-        cancelPendingRestore()
+        invalidatePendingViewportNavigation()
         recordJumpSource()
         stopScrollAnimation()
         stopZoomState()
@@ -76,10 +76,10 @@ extension VellumPDFView {
             go(to: annotation.bounds, on: page)
         }
         restoreHorizontalOrigin(horizontalOrigin)
-        let generation = restoreGeneration
+        let generation = viewportNavigationGeneration
         highlightNavigationAnchor = (annotation, generation)
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.document === document, self.restoreGeneration == generation,
+            guard let self, self.document === document, self.viewportNavigationGeneration == generation,
                   annotation.page === page, page.annotations.contains(where: { $0 === annotation }) else { return }
             if let selection { self.go(to: selection) } else { self.go(to: annotation.bounds, on: page) }
             self.restoreHorizontalOrigin(horizontalOrigin)
@@ -101,7 +101,7 @@ extension VellumPDFView {
         }
         var currentIndex = direction > 0 ? selectedIndexes.last : selectedIndexes.first
         if currentIndex == nil, currentSelection == nil,
-           let anchor = highlightNavigationAnchor, anchor.generation == restoreGeneration {
+           let anchor = highlightNavigationAnchor, anchor.generation == viewportNavigationGeneration {
             currentIndex = items.firstIndex { $0.annotations.contains { $0 === anchor.annotation } }
         }
         let index: Int

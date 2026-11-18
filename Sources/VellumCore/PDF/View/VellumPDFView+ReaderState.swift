@@ -74,8 +74,8 @@ extension VellumPDFView {
             PDFNativeScrollBoundsConstraint.cancel(in: scrollView)
         }
         pendingReadingNavigation = false
-        restoreGeneration += 1
-        let generation = restoreGeneration
+        viewportNavigationGeneration += 1
+        let generation = viewportNavigationGeneration
         pendingRestoreAction = nil
         stopScrollAnimation()
         stopZoomState()
@@ -104,7 +104,7 @@ extension VellumPDFView {
         stablePasses: Int = 0,
         lastViewportSize: NSSize? = nil
     ) {
-        guard generation == restoreGeneration else { return }
+        guard generation == viewportNavigationGeneration else { return }
 
         let viewportSize = applySnapshotPosition(snapshot, page: page)
 
@@ -140,7 +140,7 @@ extension VellumPDFView {
         stablePasses: Int = 0,
         lastViewportSize: NSSize? = nil
     ) {
-        guard generation == restoreGeneration else { return }
+        guard generation == viewportNavigationGeneration else { return }
 
         let appliedPosition = applyInitialDocumentPositionOnce()
         let viewportSize = appliedPosition.viewportSize
@@ -171,9 +171,17 @@ extension VellumPDFView {
         }
     }
 
-    func completePendingRestoreBeforeUserInteraction() {
+    func beginInteractionAtReadingPosition(cancelNativeScroll: Bool = true) {
+        // Applying a pending restore already interrupts native scrolling and invalidates its retries.
+        if !finishPendingPositionRestore() {
+            invalidatePendingViewportNavigation(cancelNativeScroll: cancelNativeScroll)
+        }
+    }
+
+    @discardableResult
+    func finishPendingPositionRestore() -> Bool {
         guard let pendingRestoreAction,
-              pendingRestoreAction.generation == restoreGeneration else { return }
+              pendingRestoreAction.generation == viewportNavigationGeneration else { return false }
 
         switch pendingRestoreAction {
         case .initial:
@@ -182,7 +190,25 @@ extension VellumPDFView {
             _ = applySnapshotPosition(snapshot, page: page)
         }
 
-        cancelPendingRestore()
+        invalidatePendingViewportNavigation()
+        return true
+    }
+
+    func invalidatePendingViewportNavigation(cancelNativeScroll: Bool = true) {
+        if cancelNativeScroll, let scrollView = pdfScrollView {
+            PDFNativeScrollBoundsConstraint.cancel(in: scrollView)
+        }
+        viewportNavigationGeneration += 1
+        pendingRestoreAction = nil
+        for overlay in subviews.compactMap({ $0 as? PageOverviewOverlayView }) where overlay.dismissed {
+            overlay.dismiss(animated: false)
+        }
+    }
+
+    func stopViewportMovement() {
+        invalidatePendingViewportNavigation()
+        stopScrollAnimation()
+        stopZoomState()
     }
 
     func clearPendingRestoreAction(generation: Int) {

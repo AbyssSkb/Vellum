@@ -131,7 +131,7 @@ struct PDFNavigationFeedbackTests {
 
     private func close(_ window: NSWindow, _ view: VellumPDFView) {
         view.searchController?.clear()
-        view.cancelPendingRestore()
+        view.invalidatePendingViewportNavigation()
         window.contentView = nil
         window.close()
     }

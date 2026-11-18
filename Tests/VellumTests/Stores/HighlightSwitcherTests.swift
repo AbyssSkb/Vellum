@@ -137,9 +137,7 @@ struct HighlightSwitcherTests {
             state.activeReaderController = nil
             state.readerWindow = nil
             reader.searchController?.clear()
-            reader.cancelPendingRestore()
-            reader.stopScrollAnimation()
-            reader.stopZoomState()
+            reader.stopViewportMovement()
             reader.readerStateSaveWorkItem?.cancel()
             reader.readingPositionReportWorkItem?.cancel()
             reader.appState = nil

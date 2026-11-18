@@ -233,17 +233,6 @@ extension VellumPDFView {
         animationState.clearZoom()
     }
 
-    func cancelPendingRestore(cancelNativeScroll: Bool = true) {
-        if cancelNativeScroll, let scrollView = pdfScrollView {
-            PDFNativeScrollBoundsConstraint.cancel(in: scrollView)
-        }
-        restoreGeneration += 1
-        pendingRestoreAction = nil
-        for overlay in subviews.compactMap({ $0 as? PageOverviewOverlayView }) where overlay.dismissed {
-            overlay.dismiss(animated: false)
-        }
-    }
-
     @discardableResult
     func applyWidthFitScaleNow(for page: PDFPage? = nil) -> Bool {
         guard let fitScale = widthFitScale(for: page) else { return false }

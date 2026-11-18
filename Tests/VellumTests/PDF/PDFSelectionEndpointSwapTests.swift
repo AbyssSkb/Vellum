@@ -117,7 +117,7 @@ struct PDFSelectionEndpointSwapTests {
         let view = VellumPDFView(frame: try #require(window.contentView).bounds)
         window.contentView = view
         defer {
-            view.cancelPendingRestore()
+            view.invalidatePendingViewportNavigation()
             view.stopZoomState()
             view.stopScrollAnimation()
             window.contentView = nil

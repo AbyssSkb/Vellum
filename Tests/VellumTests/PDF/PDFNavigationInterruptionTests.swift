@@ -23,7 +23,7 @@ struct PDFNavigationInterruptionTests {
         defer { window.close() }
         let view = VellumPDFView(frame: window.contentView!.bounds)
         window.contentView = view
-        defer { view.cancelPendingRestore(); view.stopScrollAnimation(); view.stopZoomState() }
+        defer { view.stopViewportMovement() }
         view.displayMode = .singlePageContinuous
         view.document = document
         let firstPage = try #require(document.page(at: 0))
@@ -82,19 +82,26 @@ struct PDFNavigationInterruptionTests {
         view.document = document
         view.scaleFactor = 1
         view.layoutDocumentView()
-        defer { view.cancelPendingRestore(); view.stopScrollAnimation(); view.stopZoomState() }
+        defer { view.stopViewportMovement() }
         let clipView = try #require(view.pdfScrollView?.contentView)
-        let destination = PDFDestination(page: try #require(document.page(at: 2)), at: NSPoint(x: 500, y: 600))
+        let page = try #require(document.page(at: 2))
+        let destination = PDFDestination(page: page, at: NSPoint(x: 500, y: 600))
         let userOrigin = NSPoint(x: 123, y: 456)
+        let scale = view.scaleFactor
+        let pending = ReaderSnapshot(pageIndex: 2, pointOnPage: destination.point,
+                                     scrollOrigin: nil, scaleFactor: scale * 2, autoScales: false)
 
         for command in 0..<4 {
+            view.pendingRestoreAction = .snapshot(snapshot: pending, page: page, generation: view.viewportNavigationGeneration)
             switch command {
             case 0: view.vimGoToFirstPage()
             case 1: view.vimGoToLastPage()
             case 2: view.vimGoToPage(3)
             default: view.vimGoToDestination(destination)
             }
-            view.cancelPendingRestore()
+            #expect(view.pendingRestoreAction == nil)
+            #expect(view.scaleFactor == scale)
+            view.beginInteractionAtReadingPosition()
             clipView.scroll(to: userOrigin)
             await nextTestMainQueueTurn()
             #expect(clipView.bounds.origin == userOrigin)
@@ -102,7 +109,7 @@ struct PDFNavigationInterruptionTests {
 
         view.vimGoToDestination(destination)
         DispatchQueue.main.async {
-            view.cancelPendingRestore()
+            view.invalidatePendingViewportNavigation()
             clipView.scroll(to: userOrigin)
         }
         await nextTestMainQueueTurn()

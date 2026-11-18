@@ -10,7 +10,7 @@ struct PDFZoomLayoutTests {
     func widthFitAfterZoomAndDocumentEdgeKeepsPaperAligned(scenario: (Bool, Bool), rotation: Int) async throws {
         let (quick, bottom) = scenario
         let (window, view, _) = try makeReader()
-        defer { view.cancelPendingRestore(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
+        defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         let document = try #require(view.document)
         let page = try #require(document.page(at: bottom ? document.pageCount - 1 : 0))
         page.rotation = rotation
@@ -51,7 +51,7 @@ struct PDFZoomLayoutTests {
     @Test @MainActor
     func widthFitKeepsIntermediateReadingPositionDuringAnimation() async throws {
         let (window, view, page) = try makeReader()
-        defer { view.cancelPendingRestore(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
+        defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         let anchor = try #require(view.centerDestination())
         #expect(anchor.page === page)
         view.vimZoomToFit()
@@ -81,7 +81,7 @@ struct PDFZoomLayoutTests {
         window.isReleasedWhenClosed = false
         let view = VellumPDFView(frame: window.contentView!.bounds)
         window.contentView = view
-        defer { view.cancelPendingRestore(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
+        defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         view.displayMode = .singlePageContinuous
         view.document = document
         view.autoScales = false
@@ -127,7 +127,7 @@ struct PDFZoomLayoutTests {
         window.isReleasedWhenClosed = false
         let view = VellumPDFView(frame: window.contentView!.bounds)
         window.contentView = view
-        defer { view.cancelPendingRestore(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
+        defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         view.displayMode = .singlePageContinuous
         view.document = document
         view.autoScales = false
@@ -184,7 +184,7 @@ struct PDFZoomLayoutTests {
     @Test(arguments: [CGFloat(-40), CGFloat(40)]) @MainActor
     func horizontalScrollDoesNotMoveWidthFittedPage(delta: CGFloat) throws {
         let (window, view, page) = try makeReader(narrow: true)
-        defer { view.cancelPendingRestore(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
+        defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         let scrollView = try #require(view.pdfScrollView)
         view.vimZoomToFit()
         view.applyZoomScale(try #require(view.animationState.zoomTargetScale))
@@ -207,7 +207,7 @@ struct PDFZoomLayoutTests {
     @Test(arguments: [CGFloat(-40), CGFloat(40)]) @MainActor
     func horizontalScrollStillMovesEnlargedPage(delta: CGFloat) throws {
         let (window, view, page) = try makeReader(narrow: true)
-        defer { view.cancelPendingRestore(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
+        defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         let scrollView = try #require(view.pdfScrollView)
         view.vimZoomToFit()
         view.applyZoomScale(try #require(view.animationState.zoomTargetScale) * 1.5)
@@ -222,7 +222,7 @@ struct PDFZoomLayoutTests {
     @Test(arguments: [CGFloat(-40), CGFloat(40)], [CGFloat(-300), CGFloat(300)]) @MainActor
     func horizontalScrollDoesNotReverseOutsideCurrentPage(delta: CGFloat, offset: CGFloat) throws {
         let (window, view, page) = try makeReader(narrow: true)
-        defer { view.cancelPendingRestore(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
+        defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         let scrollView = try #require(view.pdfScrollView)
         view.vimZoomToFit()
         view.applyZoomScale(try #require(view.animationState.zoomTargetScale) * 1.5)
@@ -246,7 +246,7 @@ struct PDFZoomLayoutTests {
     @Test(arguments: [CGFloat(-40), CGFloat(40)]) @MainActor
     func horizontalScrollCanReachWiderVisibleAdjacentPage(delta: CGFloat) throws {
         let (window, view, page) = try makeReader(narrow: true)
-        defer { view.cancelPendingRestore(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
+        defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         let scrollView = try #require(view.pdfScrollView)
         let documentView = try #require(scrollView.documentView)
         let previousPage = try #require(view.document?.page(at: 0))
@@ -299,7 +299,7 @@ struct PDFZoomLayoutTests {
         let view = try #require(appState.activeReaderController as? VellumPDFView)
         defer {
             view.saveBeforeDismantle = nil
-            view.cancelPendingRestore()
+            view.invalidatePendingViewportNavigation()
             view.stopZoomState()
             view.readerStateSaveWorkItem?.cancel()
         }
@@ -317,7 +317,7 @@ struct PDFZoomLayoutTests {
     @Test @MainActor
     func unchangedZoomKeepsExistingPageViews() throws {
         let (window, view, _) = try makeReader()
-        defer { view.cancelPendingRestore(); view.stopZoomState(); window.close() }
+        defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); window.close() }
         let documentView = try #require(view.pdfScrollView?.documentView)
         let pageViews = documentView.subviews.map { ObjectIdentifier($0) }
         #expect(!pageViews.isEmpty)
@@ -330,7 +330,7 @@ struct PDFZoomLayoutTests {
     @Test(arguments: [0, 90, 180, 270]) @MainActor
     func zoomKeepsAnchorStableOnCroppedRotatedPages(rotation: Int) throws {
         let (window, view, page) = try makeReader(rotation: rotation)
-        defer { view.cancelPendingRestore(); view.stopZoomState(); window.close() }
+        defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); window.close() }
         let anchor = try #require(view.centerDestination())
         view.animationState.zoomAnchor = anchor
         #expect(anchor.page === page)
@@ -358,7 +358,7 @@ struct PDFZoomLayoutTests {
     @Test(arguments: [0, 90], [false, true]) @MainActor
     func fittingNarrowPageClearsHorizontalPan(rotation: Int, fitPage: Bool) throws {
         let (window, view, page) = try makeReader(rotation: rotation, narrow: true)
-        defer { view.cancelPendingRestore(); view.stopZoomState(); window.close() }
+        defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); window.close() }
         let scrollView = try #require(view.pdfScrollView)
         let clipView = scrollView.contentView
         clipView.scroll(to: NSPoint(x: 900, y: clipView.bounds.origin.y))
@@ -413,7 +413,7 @@ struct PDFZoomLayoutTests {
         window.isReleasedWhenClosed = false
         let view = VellumPDFView(frame: window.contentView!.bounds)
         window.contentView = view
-        defer { view.cancelPendingRestore(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
+        defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         view.displayMode = .singlePageContinuous
         view.document = document
         let scrollView = try #require(view.pdfScrollView)
@@ -474,10 +474,10 @@ struct PDFZoomLayoutTests {
     @Test @MainActor
     func zoomCompletesPendingSnapshotBeforeChoosingBaseScale() throws {
         let (window, view, page) = try makeReader()
-        defer { view.cancelPendingRestore(); view.stopZoomState(); window.close() }
+        defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); window.close() }
         let snapshot = ReaderSnapshot(pageIndex: 1, pointOnPage: view.pageCenterDestination(for: page).point,
                                       scrollOrigin: nil, scaleFactor: 2, autoScales: false)
-        view.pendingRestoreAction = .snapshot(snapshot: snapshot, page: page, generation: view.restoreGeneration)
+        view.pendingRestoreAction = .snapshot(snapshot: snapshot, page: page, generation: view.viewportNavigationGeneration)
 
         view.vimZoom(by: 1.1)
 

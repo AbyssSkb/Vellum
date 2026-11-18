@@ -189,9 +189,7 @@ struct TabSwitcherInteractionTests {
             state.activeReaderController = nil
             state.readerWindow = nil
             for reader in window.contentView?.subviews.compactMap({ $0 as? VellumPDFView }) ?? [] {
-                reader.cancelPendingRestore()
-                reader.stopScrollAnimation()
-                reader.stopZoomState()
+                reader.stopViewportMovement()
                 reader.readerStateSaveWorkItem?.cancel()
                 reader.readingPositionReportWorkItem?.cancel()
                 reader.appState = nil
