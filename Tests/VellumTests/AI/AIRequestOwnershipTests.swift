@@ -53,7 +53,7 @@ struct AIRequestOwnershipTests {
     func replacedExplanationIgnoresLateChunksSuccessAndCleanup() async throws {
         let fixture = try Fixture()
         let window = fixture.attachWindow()
-        defer { fixture.view.hideAIExplanationPopover(); window.close() }
+        defer { fixture.view.endAIInteraction(); window.close() }
         let firstAnnotation = fixture.highlight(for: fixture.first, contents: "first note", author: "First")
         let secondAnnotation = fixture.highlight(for: fixture.second, contents: "second note", author: "Second")
         let firstClient = ControlledAIClient()
@@ -62,12 +62,11 @@ struct AIRequestOwnershipTests {
 
         fixture.view.startAIExplanation(for: fixture.first, context: Self.context(), configuration: configuration, annotations: [firstAnnotation], using: firstClient)
         try await firstClient.waitUntilStarted()
-        let firstTask = try #require(fixture.view.aiInteraction.explanationTask)
+        let firstTask = try #require(fixture.view.aiInteraction.requestTask)
         let firstModel = try #require(fixture.view.aiInteraction.activeExplanationModel)
         fixture.view.startAIExplanation(for: fixture.second, context: Self.context(), configuration: configuration, annotations: [secondAnnotation], using: secondClient)
         try await secondClient.waitUntilStarted()
-        let secondTask = try #require(fixture.view.aiInteraction.explanationTask)
-        let secondID = fixture.view.aiInteraction.explanationRequestID
+        let secondTask = try #require(fixture.view.aiInteraction.requestTask)
         let secondModel = try #require(fixture.view.aiInteraction.activeExplanationModel)
 
         firstClient.emit("late chunk")
@@ -76,8 +75,7 @@ struct AIRequestOwnershipTests {
         #expect(firstModel.text.isEmpty)
         #expect(firstAnnotation.contents == "first note")
         #expect(secondAnnotation.contents == "second note")
-        #expect(fixture.view.aiInteraction.explanationRequestID == secondID)
-        #expect(fixture.view.aiInteraction.explanationTask != nil)
+        #expect(fixture.view.aiInteraction.requestTask == secondTask)
 
         // Shared selection state can change without changing this request's immutable target.
         fixture.view.aiInteraction.activeSelection = fixture.first
@@ -87,14 +85,14 @@ struct AIRequestOwnershipTests {
         #expect(secondModel.requestStatus == .completed)
         #expect(firstAnnotation.contents == "first note")
         #expect(secondAnnotation.contents == AIExplanationAnnotation.encode("new answer"))
-        #expect(fixture.view.aiInteraction.explanationTask == nil)
+        #expect(fixture.view.aiInteraction.requestTask == nil)
     }
 
     @Test
     func replacedConversationIgnoresLateFailureAndKeepsItsMessageTarget() async throws {
         let fixture = try Fixture()
         let window = fixture.attachWindow()
-        defer { fixture.view.hideAIExplanationPopover(); window.close() }
+        defer { fixture.view.endAIInteraction(); window.close() }
         let firstModel = AIConversationPopoverModel(context: Self.context())
         let secondModel = AIConversationPopoverModel(context: Self.context())
         let firstClient = ControlledAIClient()
@@ -103,12 +101,11 @@ struct AIRequestOwnershipTests {
         fixture.view.showAIConversationPopover(model: firstModel)
         fixture.view.startAIConversationMessage("old question", model: firstModel, configuration: configuration, using: firstClient)
         try await firstClient.waitUntilStarted()
-        let firstTask = try #require(fixture.view.aiInteraction.conversationTask)
+        let firstTask = try #require(fixture.view.aiInteraction.requestTask)
         fixture.view.showAIConversationPopover(model: secondModel)
         fixture.view.startAIConversationMessage("new question", model: secondModel, configuration: configuration, using: secondClient)
         try await secondClient.waitUntilStarted()
-        let secondTask = try #require(fixture.view.aiInteraction.conversationTask)
-        let secondID = fixture.view.aiInteraction.conversationRequestID
+        let secondTask = try #require(fixture.view.aiInteraction.requestTask)
         let assistantID = try #require(secondModel.messages.last?.id)
 
         firstClient.emit("late chunk")
@@ -117,8 +114,7 @@ struct AIRequestOwnershipTests {
         #expect(firstModel.messages.last?.content.isEmpty == true)
         #expect(secondModel.isSending)
         #expect(secondModel.errorMessage == nil)
-        #expect(fixture.view.aiInteraction.conversationRequestID == secondID)
-        #expect(fixture.view.aiInteraction.conversationTask != nil)
+        #expect(fixture.view.aiInteraction.requestTask == secondTask)
 
         secondModel.messages.append(AIConversationMessage(role: .assistant, content: "another message"))
         secondClient.emit("new chunk")
@@ -127,7 +123,37 @@ struct AIRequestOwnershipTests {
         #expect(secondModel.messages.first { $0.id == assistantID }?.content == "new answer")
         #expect(secondModel.messages.last?.content == "another message")
         #expect(secondModel.requestStatus == .completed)
-        #expect(fixture.view.aiInteraction.conversationTask == nil)
+        #expect(fixture.view.aiInteraction.requestTask == nil)
+    }
+
+    @Test
+    func conversationReplacesStreamingExplanationWithoutWritingLateAnswer() async throws {
+        let fixture = try Fixture()
+        let window = fixture.attachWindow()
+        defer { fixture.view.endAIInteraction(); window.close() }
+        let annotation = fixture.highlight(for: fixture.first, contents: "Original note", author: "Reader")
+        let explanation = ControlledAIClient()
+        let conversation = ControlledAIClient()
+        let configuration = try Self.configuration()
+        fixture.view.startAIExplanation(for: fixture.first, context: Self.context(), configuration: configuration,
+                                        annotations: [annotation], using: explanation)
+        try await explanation.waitUntilStarted()
+        let oldTask = try #require(fixture.view.aiInteraction.requestTask)
+
+        let model = AIConversationPopoverModel(context: Self.context())
+        fixture.view.showAIConversationPopover(model: model)
+        fixture.view.startAIConversationMessage("Question", model: model, configuration: configuration, using: conversation)
+        try await conversation.waitUntilStarted()
+        let newTask = try #require(fixture.view.aiInteraction.requestTask)
+        explanation.complete(.success("Late answer"))
+        await oldTask.value
+
+        #expect(oldTask.isCancelled)
+        #expect(annotation.contents == "Original note")
+        #expect(fixture.view.aiInteraction.requestTask == newTask)
+        conversation.complete(.success("Current answer"))
+        await newTask.value
+        #expect(model.messages.last?.content == "Current answer")
     }
 
     @Test(arguments: [false, true])
@@ -186,8 +212,7 @@ struct AIRequestOwnershipTests {
             mountedReader.startAIExplanation(for: selection, context: Self.context(), configuration: try Self.configuration(), annotations: [annotation], using: client)
         }
         try await client.waitUntilStarted()
-        let task = try #require(conversation
-            ? mountedReader.aiInteraction.conversationTask : mountedReader.aiInteraction.explanationTask)
+        let task = try #require(mountedReader.aiInteraction.requestTask)
         let explanations = appState.aiExplanationHistory.map(\.id)
         let conversations = appState.aiConversationHistory.map(\.updatedAt)
 
@@ -195,10 +220,8 @@ struct AIRequestOwnershipTests {
 
         #expect(!appState.tabs.contains { $0.id == closingTab.id })
         #expect(mountedReader.superview != nil)
-        #expect(mountedReader.aiInteraction.explanationRequestID == nil)
-        #expect(mountedReader.aiInteraction.conversationRequestID == nil)
-        #expect(mountedReader.aiInteraction.explanationTask == nil)
-        #expect(mountedReader.aiInteraction.conversationTask == nil)
+        #expect(mountedReader.aiInteraction.requestTask == nil)
+        #expect(task.isCancelled)
         client.emit("Late chunk")
         client.complete(.success("Late answer"))
         await task.value

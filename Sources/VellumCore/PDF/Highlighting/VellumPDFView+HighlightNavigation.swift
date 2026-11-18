@@ -60,7 +60,7 @@ extension VellumPDFView {
 
         finishPendingPositionRestore()
         cancelWordJump()
-        hideAIExplanationPopover()
+        endAIInteraction()
         searchController?.markReaderNavigated()
         invalidatePendingViewportNavigation()
         recordJumpSource()

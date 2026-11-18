@@ -1759,7 +1759,7 @@ private final class RecordingKeyboardReaderController: ReaderController {
 
     func vimHighlightSelection(color: NSColor) {}
 
-    func vimExplainSelectedHighlight() {}
+    func explainSelection() {}
 
     func vimStartAIConversation() {}
 

@@ -380,7 +380,7 @@ final class VellumPDFView: PDFView {
         didDragDuringCurrentMouseSequence = false
         searchController?.markReaderNavigated()
         textSelectionNavigationState = nil
-        hideAIExplanationPopover()
+        endAIInteraction()
         let navigationLink = linkAnnotation(at: convert(event.locationInWindow, from: nil))
         let clickedInternalLink = recordJumpSourceIfNeededForLinkClick(with: event)
         if clickedInternalLink {
@@ -412,7 +412,7 @@ final class VellumPDFView: PDFView {
         pendingClickHorizontalOrigin = nil
         invalidatePendingViewportNavigation()
         searchController?.markReaderNavigated()
-        hideAIExplanationPopover()
+        endAIInteraction()
         super.mouseDragged(with: event)
     }
 
@@ -745,7 +745,7 @@ final class VellumPDFView: PDFView {
         pendingClickHorizontalOrigin = nil
         invalidatePendingViewportNavigation(cancelNativeScroll: cancelNativeScroll)
         searchController?.markReaderNavigated()
-        hideAIExplanationPopover()
+        endAIInteraction()
     }
 
     @discardableResult
@@ -1085,7 +1085,7 @@ final class VellumPDFView: PDFView {
         case .dictionary:
             vimLookupDictionary()
         case .ai:
-            vimExplainSelectedHighlight()
+            explainSelection()
         case .none:
             break
         }
@@ -1109,7 +1109,7 @@ final class VellumPDFView: PDFView {
         }
 
         focus()
-        vimExplainSelectedHighlight()
+        explainSelection()
         return true
     }
 

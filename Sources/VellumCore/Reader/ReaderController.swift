@@ -52,7 +52,7 @@ protocol ReaderController: AnyObject {
     func highlightListItems() -> [HighlightListItem]
     func vimSelectHighlight(_ item: HighlightListItem)
     func vimNavigateHighlight(_ direction: Int)
-    func vimExplainSelectedHighlight()
+    func explainSelection()
     func vimStartAIConversation()
     func vimLookupDictionary()
     func aiExplanationHistoryItems() -> [AIExplanationHistoryItem]

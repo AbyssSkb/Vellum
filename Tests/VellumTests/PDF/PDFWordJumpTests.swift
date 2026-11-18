@@ -714,7 +714,7 @@ struct PDFWordJumpTests {
     @Test @MainActor
     func hoveringAnAIHighlightDoesNotInterruptWordJump() async throws {
         let (window, view) = try await makeReader(pages: [[("alpha", NSPoint(x: 72, y: 650))]])
-        defer { view.hideAIExplanationPopover(); window.close() }
+        defer { view.endAIInteraction(); window.close() }
         let page = try #require(view.document?.page(at: 0))
         let range = (try #require(page.string) as NSString).range(of: "alpha")
         let bounds = try #require(page.selection(for: range)).bounds(for: page)

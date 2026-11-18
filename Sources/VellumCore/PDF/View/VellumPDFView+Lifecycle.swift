@@ -13,7 +13,7 @@ extension VellumPDFView {
         if document != nil {
             clearPDFReferences()
             cancelWordJump()
-            hideAIExplanationPopover()
+            endAIInteraction()
             clearSuppressedHoverExplanation()
             cancelPageOverview()
             searchController?.clear()
@@ -56,7 +56,7 @@ extension VellumPDFView {
 
     private func prepareForDocumentClose() {
         clearPDFReferences()
-        hideAIExplanationPopover()
+        endAIInteraction()
         dismissDictionaryPopover(restoreFocus: false)
     }
 

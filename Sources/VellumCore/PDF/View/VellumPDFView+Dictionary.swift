@@ -29,7 +29,7 @@ extension VellumPDFView {
         cancelLinkPreview()
         stopScrollAnimation()
         stopZoomState()
-        hideAIExplanationPopover()
+        endAIInteraction()
 
         dictionaryAccessTask?.cancel()
         dictionaryAccessCompletion = nil

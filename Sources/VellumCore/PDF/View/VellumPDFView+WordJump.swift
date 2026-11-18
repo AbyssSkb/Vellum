@@ -170,7 +170,7 @@ final class PDFWordJumpController {
         pdfView.beginInteractionAtReadingPosition()
         pdfView.stopScrollAnimation()
         pdfView.stopZoomState()
-        pdfView.hideAIExplanationPopover()
+        pdfView.endAIInteraction()
         _ = pdfView.searchController?.handleEscape()
         pdfView.focus()
         self.document = document

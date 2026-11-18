@@ -605,7 +605,7 @@ private final class RecordingReaderController: ReaderController {
         actions.append(.highlightSelection)
     }
 
-    func vimExplainSelectedHighlight() {
+    func explainSelection() {
         actions.append(.explainSelection)
     }
 

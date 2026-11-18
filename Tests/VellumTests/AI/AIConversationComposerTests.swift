@@ -193,7 +193,7 @@ struct AIConversationComposerTests {
             view.showAIConversationPopover(model: AIConversationPopoverModel(context: Self.context()))
             overlay = view.aiInteraction.conversationOverlay
             #expect(overlay != nil)
-            view.dismissActiveAIInteraction(clearSelection: true)
+            view.dismissAIInteractionAndReturnToReader()
         }
         #expect(overlay == nil)
     }

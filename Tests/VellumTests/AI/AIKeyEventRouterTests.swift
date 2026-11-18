@@ -40,11 +40,10 @@ struct AIKeyEventRouterTests {
         window.isReleasedWhenClosed = false
         let view = VellumPDFView(frame: window.contentView!.bounds)
         window.contentView = view
-        defer { view.hideAIExplanationPopover(); window.contentView = nil; window.close() }
+        defer { view.endAIInteraction(); window.contentView = nil; window.close() }
         view.showPopover(model: AIExplanationPopoverModel(title: "test", isStreaming: true), kind: .streaming)
-        let request = Task<Void, Never> {}
-        view.aiInteraction.explanationTask = request
-        view.aiInteraction.explanationRequestID = UUID()
+        view.aiInteraction.startRequest { _ in }
+        let request = try #require(view.aiInteraction.requestTask)
         let event = try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
             windowNumber: window.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
@@ -55,8 +54,7 @@ struct AIKeyEventRouterTests {
         #expect(view.handleAIKeyEvent(event))
         #expect(view.aiInteraction.activeExplanationModel == nil)
         #expect(view.aiInteraction.explanationOverlay == nil)
-        #expect(view.aiInteraction.explanationRequestID == nil)
-        #expect(view.aiInteraction.explanationTask == nil)
+        #expect(view.aiInteraction.requestTask == nil)
         #expect(request.isCancelled)
     }
 
@@ -68,7 +66,7 @@ struct AIKeyEventRouterTests {
         let model = AIExplanationPopoverModel(title: "test")
         view.aiInteraction.activeExplanationModel = model
         let webView = AIExplanationWebView()
-        defer { view.hideAIExplanationPopover(); webView.stopLoading() }
+        defer { view.endAIInteraction(); webView.stopLoading() }
         var dismissals = 0
         webView.onDismiss = { dismissals += 1 }
         view.aiInteraction.activeWebView = webView
@@ -100,7 +98,7 @@ struct AIKeyEventRouterTests {
         let webView = AIExplanationWebView()
         let probe = AIKeyEventNavigationProbe()
         webView.navigationDelegate = probe
-        defer { view.hideAIExplanationPopover(); webView.stopLoading(); webView.navigationDelegate = nil }
+        defer { view.endAIInteraction(); webView.stopLoading(); webView.navigationDelegate = nil }
         try await probe.load(AIExplanationHTML.document.replacingOccurrences(
             of: #"<script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>"#,
             with: ""
@@ -146,7 +144,7 @@ struct AIKeyEventRouterTests {
         window.isReleasedWhenClosed = false
         let view = VellumPDFView(frame: window.contentView!.bounds)
         window.contentView = view
-        defer { view.hideAIExplanationPopover(); window.contentView = nil; window.close() }
+        defer { view.endAIInteraction(); window.contentView = nil; window.close() }
         let overlay = NSView(frame: view.bounds)
         view.addSubview(overlay)
         view.aiInteraction.explanationOverlay = overlay
@@ -183,7 +181,7 @@ struct AIKeyEventRouterTests {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         let view = VellumPDFView(frame: window.contentView!.bounds)
-        defer { view.hideAIExplanationPopover(); window.contentView = nil; window.close() }
+        defer { view.endAIInteraction(); window.contentView = nil; window.close() }
         window.contentView = view
         view.showPopover(model: AIExplanationPopoverModel(title: "test"), kind: .hover)
         view.startAIContinuousScroll("j", keyCode: 38)
@@ -191,7 +189,7 @@ struct AIKeyEventRouterTests {
         #expect(view.aiInteraction.continuousScrollKey == nil)
         view.startAIContinuousScroll("j", keyCode: 38)
         #expect(view.aiInteraction.continuousScrollKey == "j")
-        view.hideAIExplanationPopover()
+        view.endAIInteraction()
         #expect(view.aiInteraction.continuousScrollKey == nil)
     }
 }

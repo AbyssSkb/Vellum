@@ -97,7 +97,7 @@ extension AppState {
         case .cycleHighlightColor:
             cycleHighlightColor()
         case .explainSelection:
-            activeReaderController?.vimExplainSelectedHighlight()
+            activeReaderController?.explainSelection()
         case .startAIConversation:
             activeReaderController?.vimStartAIConversation()
         case .lookupDictionary:

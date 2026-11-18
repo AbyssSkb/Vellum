@@ -347,7 +347,7 @@ final class PDFSearchController {
 
         pdfView.stopScrollAnimation()
         pdfView.stopZoomState()
-        pdfView.hideAIExplanationPopover()
+        pdfView.endAIInteraction()
 
         if !hasVisibleHighlights {
             resetSearchStateForNewCommand()
@@ -391,7 +391,7 @@ final class PDFSearchController {
         pdfView.appState?.recordReadingFocusIntent(outline: false)
         pdfView.stopScrollAnimation()
         pdfView.stopZoomState()
-        pdfView.hideAIExplanationPopover()
+        pdfView.endAIInteraction()
         dismissOverlay(returnFocus: false)
         pdfView.textSelectionNavigationState = nil
         pdfView.clearSelection()

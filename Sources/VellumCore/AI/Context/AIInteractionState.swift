@@ -8,10 +8,8 @@ final class AIInteractionState {
     var conversationOverlay: NSView?
     var activeConversationModel: AIConversationPopoverModel?
     var activeSelection: PDFSelection?
-    var explanationTask: Task<Void, Never>?
-    var conversationTask: Task<Void, Never>?
-    var explanationRequestID: UUID?
-    var conversationRequestID: UUID?
+    private(set) var requestTask: Task<Void, Never>?
+    private var requestID: UUID?
     weak var activeWebView: AIExplanationWebView?
     var continuousScrollKey: String?
     var continuousScrollKeyCode: UInt16?
@@ -34,26 +32,31 @@ final class AIInteractionState {
             || activeConversationModel != nil
     }
 
-    func clearActiveRequest() {
-        cancelExplanationRequest()
-        cancelConversationRequest()
-        activeSelection = nil
+    func startRequest(_ perform: @escaping @MainActor (UUID) async -> Void) {
+        requestTask?.cancel()
+        let id = UUID()
+        requestID = id
+        requestTask = Task { [weak self] in
+            await perform(id)
+            guard let self, ownsRequest(id) else { return }
+            requestID = nil
+            requestTask = nil
+        }
     }
 
-    func cancelExplanationRequest() {
-        explanationRequestID = nil
-        explanationTask?.cancel()
-        explanationTask = nil
+    func ownsRequest(_ id: UUID) -> Bool {
+        requestID == id
     }
 
-    func cancelConversationRequest() {
-        conversationRequestID = nil
-        conversationTask?.cancel()
-        conversationTask = nil
+    func cancelRequest() {
+        requestID = nil
+        requestTask?.cancel()
+        requestTask = nil
         activeConversationModel?.isSending = false
     }
 
     func clearPopoverState() {
+        activeSelection = nil
         popoverHeightUpdateWorkItem?.cancel()
         popoverHeightUpdateWorkItem = nil
         pendingPopoverContentHeight = nil

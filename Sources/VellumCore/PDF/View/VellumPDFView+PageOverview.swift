@@ -11,7 +11,7 @@ extension VellumPDFView {
 
         stopScrollAnimation()
         stopZoomState()
-        hideAIExplanationPopover()
+        endAIInteraction()
         cancelPageOverview()
 
         let pageIndex = currentVisiblePageIndex(in: document)

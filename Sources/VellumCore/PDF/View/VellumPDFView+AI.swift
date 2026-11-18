@@ -11,7 +11,7 @@ extension VellumPDFView {
         }
 
         if isWordJumpActive || isMouseSelectingText || currentSelection != nil || NSEvent.pressedMouseButtons != 0 {
-            hideAIExplanationPopover()
+            endAIInteraction()
             return
         }
 
@@ -21,7 +21,7 @@ extension VellumPDFView {
             if let suppressedHoverAnnotation = aiInteraction.suppressedHoverAnnotation,
                let suppressedHoverText = aiInteraction.suppressedHoverText,
                isPoint(point, insideExplanationGroupFor: suppressedHoverAnnotation, explanation: suppressedHoverText) {
-                hideAIExplanationPopover()
+                endAIInteraction()
                 return
             }
 
@@ -39,7 +39,7 @@ extension VellumPDFView {
         let hoverKey = hoverExplanationKey(for: annotation, explanation: explanation)
 
         if aiInteraction.suppressedHoverKey == hoverKey {
-            hideAIExplanationPopover()
+            endAIInteraction()
             return
         }
         clearSuppressedHoverExplanation()
@@ -93,7 +93,7 @@ extension VellumPDFView {
     func showStreamingAIExplanationPopover(
         title: String,
         pronunciationSpeechText: String?
-    ) -> AIExplanationPopoverModel? {
+    ) -> AIExplanationPopoverModel {
         let model = AIExplanationPopoverModel(
             title: title,
             isStreaming: true,
@@ -113,8 +113,7 @@ extension VellumPDFView {
         kind: AIExplanationPopoverKind
     ) {
         guard window != nil else { return }
-        cancelPendingHoverPopoverHide()
-        hideAIExplanationPopover()
+        endAIInteraction()
 
         showAIExplanationOverlay(model: model, kind: kind)
     }
@@ -134,7 +133,7 @@ extension VellumPDFView {
                     case .hover:
                         self.dismissHoverAIExplanation(suppressCurrent: true)
                     case .message, .streaming:
-                        self.dismissActiveAIInteraction(clearSelection: true)
+                        self.dismissAIInteractionAndReturnToReader()
                     }
                 },
                 onHighlight: { [weak self, weak model] in
@@ -197,8 +196,7 @@ extension VellumPDFView {
         model: AIConversationPopoverModel
     ) {
         guard window != nil else { return }
-        cancelPendingHoverPopoverHide()
-        hideAIExplanationPopover()
+        endAIInteraction()
 
         showAIConversationOverlay(model: model)
     }
@@ -211,7 +209,7 @@ extension VellumPDFView {
                 model: model,
                 onDismiss: { [weak self, weak model] in
                     guard let self, let model, self.aiInteraction.activeConversationModel === model else { return }
-                    self.dismissActiveAIInteraction(clearSelection: true)
+                    self.dismissAIInteractionAndReturnToReader()
                 },
                 onSend: { [weak self, weak model] prompt in
                     self?.sendAIConversationMessage(prompt, model: model) ?? false
@@ -251,7 +249,7 @@ extension VellumPDFView {
                 return event
             }
 
-            self.dismissActiveAIInteraction(clearSelection: true)
+            self.dismissAIInteractionAndReturnToReader()
             return event
         }
     }
@@ -468,22 +466,13 @@ extension VellumPDFView {
         }
     }
 
-    func hideAIExplanationPopover() {
-        cancelPendingHoverPopoverHide()
-        stopAIContinuousScroll()
-        aiInteraction.activeWebView?.stopPronunciation()
-        aiInteraction.clearActiveRequest()
-        aiInteraction.clearPopoverState()
-        updateSelectionEndpointOverlay()
-    }
-
     func dismissHoverAIExplanation(suppressCurrent: Bool) {
         if suppressCurrent, let hoveredKey = aiInteraction.hoveredKey {
             aiInteraction.suppressedHoverKey = hoveredKey
             aiInteraction.suppressedHoverAnnotation = aiInteraction.hoveredAnnotation
             aiInteraction.suppressedHoverText = aiInteraction.hoveredText
         }
-        hideAIExplanationPopover()
+        endAIInteraction()
         focus()
     }
 
@@ -554,7 +543,7 @@ extension VellumPDFView {
             return
         }
 
-        hideAIExplanationPopover()
+        endAIInteraction()
     }
 
     func cancelPendingHoverPopoverHide() {
@@ -624,7 +613,7 @@ extension VellumPDFView {
 
         if aiInteraction.activeConversationModel != nil {
             if key == "\u{1b}", event.type == .keyDown {
-                dismissActiveAIInteraction(clearSelection: true)
+                dismissAIInteractionAndReturnToReader()
                 return true
             }
             return false
@@ -653,7 +642,7 @@ extension VellumPDFView {
             }
             switch key {
             case "\u{1b}":
-                dismissActiveAIInteraction(clearSelection: true)
+                dismissAIInteractionAndReturnToReader()
             case "m":
                 highlightActiveAISelection()
             case "c":
@@ -679,42 +668,11 @@ extension VellumPDFView {
         aiInteraction.activeWebView?.stopContinuousScroll()
     }
 
-    func dismissActiveAIInteraction(clearSelection shouldClearSelection: Bool) {
-        aiInteraction.clearActiveRequest()
-        if shouldClearSelection {
-            clearSelection()
-            textSelectionNavigationState = nil
-        }
-        hideAIExplanationPopover()
+    func dismissAIInteractionAndReturnToReader() {
+        clearSelection()
+        textSelectionNavigationState = nil
+        endAIInteraction()
         focus()
-    }
-
-    func highlightActiveAISelection() {
-        guard let selection = aiInteraction.activeSelection ?? currentSelection else {
-            dismissActiveAIInteraction(clearSelection: true)
-            return
-        }
-
-        aiInteraction.cancelExplanationRequest()
-
-        let color = appState?.selectedHighlightColor.annotationColor ?? HighlightColor.yellow.annotationColor
-        let annotations = addHighlightAnnotations(for: selection, color: color)
-        let model = aiInteraction.activeExplanationModel
-        let successfulText = model?.requestStatus == .failed ? nil : model?.text
-        let explanation = successfulText?.trimmingCharacters(in: .whitespacesAndNewlines)
-            .nilIfEmpty
-
-        if let explanation {
-            for annotation in annotations {
-                annotation.contents = AIExplanationAnnotation.encode(explanation)
-                annotation.userName = "Vellum AI"
-                annotation.modificationDate = Date()
-            }
-        }
-
-        needsDisplay = true
-        persistAnnotationsIfPossible()
-        dismissActiveAIInteraction(clearSelection: true)
     }
 
     func aiExplanationHistoryItems() -> [AIExplanationHistoryItem] {

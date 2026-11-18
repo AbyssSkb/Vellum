@@ -15,7 +15,7 @@ struct AIExplanationFocusTests {
         window.contentView = reader
         let outline = PDFOutlineKeyView(frame: .zero)
         reader.addSubview(outline)
-        defer { reader.hideAIExplanationPopover(); window.contentView = nil; window.close() }
+        defer { reader.endAIInteraction(); window.contentView = nil; window.close() }
         func registeredWebView() async throws -> AIExplanationWebView {
             try await waitForTestCondition("The explanation web view is registered") {
                 reader.layoutSubtreeIfNeeded()
@@ -68,7 +68,7 @@ struct AIExplanationFocusTests {
         #expect(retainedCurrentWebView)
         expectFocus(outline)
 
-        reader.hideAIExplanationPopover()
+        reader.endAIInteraction()
         oldContent.onWebViewReady(webView)
         _ = webView.onInitialFocus?()
         await nextTestMainQueueTurn()
@@ -101,7 +101,7 @@ struct AIExplanationFocusTests {
         window.ownsKeyFocus = true
         window.contentView = reader
         defer {
-            reader.hideAIExplanationPopover()
+            reader.endAIInteraction()
             window.contentView = nil
             otherWindow.contentView = nil
             otherWindow.close()
@@ -154,7 +154,7 @@ struct AIExplanationFocusTests {
         NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
         let preservedOutlineFocus = window.firstResponder === outline
         #expect(preservedOutlineFocus)
-        reader.hideAIExplanationPopover()
+        reader.endAIInteraction()
         waitingWebView.requestInitialFocus()
         let removedOverlayStayedUnfocused = window.firstResponder === outline
         #expect(removedOverlayStayedUnfocused)
