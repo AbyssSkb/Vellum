@@ -106,6 +106,8 @@ open dist/Vellum.app
 
 The packaging script builds a universal macOS app in `dist/Vellum.app`.
 
+For changes to tabs, navigation, or keyboard focus, start with [reader state and ownership](docs/READER_ARCHITECTURE.md).
+
 ## Feedback
 
 Report bugs or suggest improvements through [GitHub Issues](https://github.com/AbyssSkb/Vellum/issues). For rendering or navigation problems, include the macOS version, steps to reproduce, and a sample PDF you can share.

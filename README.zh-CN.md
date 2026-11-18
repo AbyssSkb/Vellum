@@ -106,6 +106,8 @@ open dist/Vellum.app
 
 打包脚本会在 `dist/Vellum.app` 生成通用 macOS 应用。
 
+修改标签、页面导航或键盘焦点前，可以先看[阅读器状态与职责说明](docs/READER_ARCHITECTURE.md)。
+
 ## 反馈
 
 欢迎通过 [GitHub Issues](https://github.com/AbyssSkb/Vellum/issues) 报告问题或提出建议。遇到渲染、导航问题时，请附上 macOS 版本、复现步骤，以及可以公开分享的示例 PDF。
