@@ -158,8 +158,7 @@ struct PDFQuickOpenInteractionTests {
             }
             let paths = [pdfURL] + (1..<candidateCount).map { [directory] in directory.appendingPathComponent("Paper \($0).pdf") }
             state = AppState(sessionDefaults: preferences.defaults, keyboardController: KeyboardController(
-                installsKeyMonitor: false, installsOpenURLObserver: false,
-                notificationCenter: NotificationCenter(), openURLRelay: OpenURLRelay()
+                installsKeyMonitor: false, notificationCenter: NotificationCenter()
             ), pdfQuickOpenSearch: PDFQuickOpenSearch(executableURL: executableURL, initialPaths: paths))
             window = FocusWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 650),
                                  styleMask: .borderless, backing: .buffered, defer: false)

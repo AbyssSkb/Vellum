@@ -9,7 +9,6 @@ protocol KeyboardControllerDelegate: AnyObject {
     func handleVimCommand(_ command: VimCommand)
     func switchReadingFocus()
     func focusReaderContent()
-    func open(urls: [URL])
 }
 
 extension KeyboardControllerDelegate {
@@ -20,18 +19,11 @@ extension KeyboardControllerDelegate {
 
 @MainActor
 final class KeyboardController {
-    weak var delegate: KeyboardControllerDelegate? {
-        didSet {
-            guard delegate != nil, installsOpenURLObserver else { return }
-            installOpenURLObserver()
-        }
-    }
+    weak var delegate: KeyboardControllerDelegate?
 
     private let tabPageOverviewDelay: TimeInterval
     private let installsKeyMonitor: Bool
-    private let installsOpenURLObserver: Bool
     private let notificationCenter: NotificationCenter
-    private let openURLRelay: OpenURLRelay
     nonisolated(unsafe) private var keyMonitor: Any?
     private var vimInput = VimInputController()
     private var completedSequenceKey: String?
@@ -50,15 +42,11 @@ final class KeyboardController {
     init(
         tabPageOverviewDelay: TimeInterval = 0.35,
         installsKeyMonitor: Bool = true,
-        installsOpenURLObserver: Bool = true,
-        notificationCenter: NotificationCenter = .default,
-        openURLRelay: OpenURLRelay = .shared
+        notificationCenter: NotificationCenter = .default
     ) {
         self.tabPageOverviewDelay = tabPageOverviewDelay
         self.installsKeyMonitor = installsKeyMonitor
-        self.installsOpenURLObserver = installsOpenURLObserver
         self.notificationCenter = notificationCenter
-        self.openURLRelay = openURLRelay
         installLifecycleObservers()
         if installsKeyMonitor {
             installKeyMonitor()
@@ -222,12 +210,6 @@ final class KeyboardController {
                     self?.cancelInput()
                 }
             }
-        }
-    }
-
-    private func installOpenURLObserver() {
-        openURLRelay.activate { [weak self] urls in
-            self?.delegate?.open(urls: urls)
         }
     }
 

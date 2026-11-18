@@ -972,7 +972,6 @@ struct PDFOutlineKeyboardTests {
 
         init(appState: AppState) { self.appState = appState }
         func handleVimCommand(_ command: VimCommand) { commands.append(command) }
-        func open(urls: [URL]) {}
     }
 }
 

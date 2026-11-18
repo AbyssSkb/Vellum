@@ -10,7 +10,7 @@ struct KeyboardControllerTests {
 
     @Test
     func restoreSelectionSequenceDoesNotMaterializeSearchOnRepeat() {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "g", keyCode: 5)))
@@ -24,7 +24,7 @@ struct KeyboardControllerTests {
 
     @Test
     func selectionEndpointSwapRunsOnceAndClearsPendingCounts() {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         delegate.reader.hasNavigableTextSelection = true
         controller.delegate = delegate
@@ -43,7 +43,7 @@ struct KeyboardControllerTests {
 
     @Test
     func openShortcutsKeepTheirBehaviorOutsideSelectionSwap() {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
 
@@ -58,7 +58,7 @@ struct KeyboardControllerTests {
 
     @Test
     func selectedTextSearchRunsOnceAndLeavesNextMatchNavigationAvailable() {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         delegate.reader.hasNavigableTextSelection = true
         controller.delegate = delegate
@@ -77,7 +77,7 @@ struct KeyboardControllerTests {
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 100, height: 24))
         window.contentView = field
         #expect(window.makeFirstResponder(field))
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         delegate.reader.hasNavigableTextSelection = true
         delegate.readerWindow = window
@@ -94,7 +94,7 @@ struct KeyboardControllerTests {
 
     @Test
     func dictionaryLookupPrecedesSelectionMovementAndConsumesCountAndRepeat() {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         delegate.reader.hasNavigableTextSelection = true
@@ -115,7 +115,7 @@ struct KeyboardControllerTests {
 
     @Test
     func dictionaryLookupStopsHeldReaderScrolling() async throws {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "j", keyCode: 38)))
@@ -126,7 +126,7 @@ struct KeyboardControllerTests {
 
     @Test(arguments: [false, true])
     func lowercaseKStillNavigatesReaderAndSelection(hasSelection: Bool) {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         delegate.reader.hasNavigableTextSelection = hasSelection
@@ -145,7 +145,7 @@ struct KeyboardControllerTests {
         let editor = NSTextView()
         window.contentView?.addSubview(editor)
         #expect(window.makeFirstResponder(editor))
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         delegate.readerWindow = window
@@ -176,7 +176,7 @@ struct KeyboardControllerTests {
     func unhandledDictionaryKeysStayNativeAndTabDoesNotStartGallery() {
         let window = makeWindow()
         defer { window.close() }
-        let controller = KeyboardController(tabPageOverviewDelay: 0, installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(tabPageOverviewDelay: 0, installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         delegate.readerWindow = window
@@ -206,7 +206,7 @@ struct KeyboardControllerTests {
 
     @Test
     func linkJumpOwnsLabelKeysAndEscapeBeforeReaderCommands() {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "F", keyCode: 3)))
@@ -220,7 +220,7 @@ struct KeyboardControllerTests {
 
     @Test
     func choosingAPreviewLabelKeepsThePreviewOpenForTheNextKey() {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         delegate.reader.onWordJumpKey = { [weak reader = delegate.reader] in
@@ -240,7 +240,7 @@ struct KeyboardControllerTests {
 
     @Test(arguments: ["j", "\t", "\u{1b}"])
     func temporaryPreviewHandlesKeysBeforeTheSelectionAndGallery(key: String) {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         delegate.reader.isReferencePreviewActive = true
         delegate.reader.hasNavigableTextSelection = true
@@ -258,7 +258,7 @@ struct KeyboardControllerTests {
 
     @Test(arguments: ["p", "\u{1b}", "\r", "x"])
     func finishingAPreviewConsumesItsHeldRepeatAndRelease(key: String) {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         delegate.reader.isReferencePreviewActive = true
         if key == "x" {
@@ -278,7 +278,7 @@ struct KeyboardControllerTests {
 
     @Test
     func uppercasePDoesNotStartAReaderCommand() {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
 
@@ -290,7 +290,7 @@ struct KeyboardControllerTests {
 
     @Test(arguments: [NSEvent.ModifierFlags.command, .control, .option])
     func modifiedKeysCancelOnlyTheTemporaryPreview(flags: NSEvent.ModifierFlags) {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         delegate.reader.isReferencePreviewActive = true
         controller.delegate = delegate
@@ -306,7 +306,7 @@ struct KeyboardControllerTests {
                       ("k", 40), ("\u{b}", 40), ("", 40),
                       ("l", 37), ("\u{c}", 37), ("", 37)])
     func directionalControlKeysReachTheReferenceOnPressAndRelease(key: String, keyCode: UInt16) {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "3", keyCode: 20)))
@@ -324,7 +324,7 @@ struct KeyboardControllerTests {
 
     @Test(arguments: [NSEvent.ModifierFlags.command, .option])
     func directionalControlKeysWithOtherModifiersKeepTheNormalCancellation(flags: NSEvent.ModifierFlags) {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         delegate.reader.isReferencePreviewActive = true
         controller.delegate = delegate
@@ -336,7 +336,7 @@ struct KeyboardControllerTests {
 
     @Test
     func controlWDoesNotStartTheRemovedReferenceFocusChord() {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         delegate.reader.isReferencePreviewActive = true
         controller.delegate = delegate
@@ -348,7 +348,7 @@ struct KeyboardControllerTests {
 
     @Test
     func xStillClosesTheMainTabWhenNoReferenceHasKeyboardFocus() {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
 
@@ -358,7 +358,7 @@ struct KeyboardControllerTests {
 
     @Test(arguments: [NSApplication.willResignActiveNotification, NSWindow.didResignKeyNotification])
     func losingFocusCancelsOnlyTheTemporaryPreview(name: Notification.Name) {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         delegate.reader.isReferencePreviewActive = true
         controller.delegate = delegate
@@ -372,7 +372,7 @@ struct KeyboardControllerTests {
 
     @Test(arguments: ["h", "j", "k", "l", "w", "b", "e", "^", "$"])
     func selectionMotionsConsumeTheCountInOneReaderCall(key: String) {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         delegate.reader.hasNavigableTextSelection = true
         controller.delegate = delegate
@@ -391,7 +391,7 @@ struct KeyboardControllerTests {
 
     @Test(arguments: [NSApplication.willResignActiveNotification, NSWindow.didResignKeyNotification])
     func deactivationDiscardsTheCountBeforeSearchNavigation(name: Notification.Name) {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "3", keyCode: 20)))
@@ -402,7 +402,7 @@ struct KeyboardControllerTests {
 
     @Test(arguments: [("j", VimCommand.scrollDown), ("n", .searchNext), ("f", .pageDown)])
     func countedMovementExecutesOnceUntilKeyRelease(key: String, command: VimCommand) async throws {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "3", keyCode: 20)))
@@ -418,7 +418,7 @@ struct KeyboardControllerTests {
 
     @Test(arguments: [("n", VimCommand.nextHighlight, VimCommand.searchNext), ("N", .previousHighlight, .searchPrevious)])
     func heldHighlightNavigationNeverFallsThroughToSearch(key: String, highlight: VimCommand, search: VimCommand) {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "g", keyCode: 5)))
@@ -432,7 +432,7 @@ struct KeyboardControllerTests {
 
     @Test
     func wordJumpOwnsQueryKeysBeforeSelectionNavigationAndVimCommands() {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         delegate.reader.hasNavigableTextSelection = true
         controller.delegate = delegate
@@ -454,7 +454,7 @@ struct KeyboardControllerTests {
 
     @Test
     func escapeCancelsWordJumpWithoutReachingTheOldSelection() {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         delegate.reader.hasNavigableTextSelection = true
         controller.delegate = delegate
@@ -473,7 +473,7 @@ struct KeyboardControllerTests {
     func tabCancelsWordJumpAndRetainsTapAndHoldBehavior(holdsTab: Bool) async throws {
         let controller = KeyboardController(
             tabPageOverviewDelay: holdsTab ? 0.001 : 10,
-            installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter
+            installsKeyMonitor: false, notificationCenter: notificationCenter
         )
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
@@ -491,7 +491,7 @@ struct KeyboardControllerTests {
 
     @Test(arguments: [NSApplication.willResignActiveNotification, NSWindow.didResignKeyNotification])
     func deactivationCancelsWordJump(name: Notification.Name) {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "s", keyCode: 1)))
@@ -509,7 +509,7 @@ struct KeyboardControllerTests {
         window.contentView?.addSubview(responder)
         window.contentView?.addSubview(outline)
         #expect(window.makeFirstResponder(responder))
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         delegate.readerWindow = window
         controller.delegate = delegate
@@ -532,7 +532,7 @@ struct KeyboardControllerTests {
 
     @Test
     func systemShortcutCancelsWordJumpAndKeepsItsNativeRouting() {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "s", keyCode: 1)))
@@ -549,7 +549,7 @@ struct KeyboardControllerTests {
         let readerView = KeyboardFocusView(frame: window.contentView!.bounds)
         window.contentView?.addSubview(readerView)
         #expect(window.makeFirstResponder(nil))
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         delegate.readerWindow = window
         delegate.reader.onBeginWordJump = { #expect(window.makeFirstResponder(readerView)) }
@@ -573,7 +573,7 @@ struct KeyboardControllerTests {
         window.contentView?.addSubview(readerView)
         window.contentView?.addSubview(outline)
         #expect(window.makeFirstResponder(fromOutline ? outline : nil))
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         delegate.readerWindow = window
         delegate.onLookupDictionary = { delegate.reader.beginWordJumpCommand() }
@@ -606,7 +606,6 @@ struct KeyboardControllerTests {
         let controller = KeyboardController(
             tabPageOverviewDelay: 10,
             installsKeyMonitor: false,
-            installsOpenURLObserver: false,
             notificationCenter: notificationCenter
         )
         let delegate = RecordingKeyboardDelegate()
@@ -626,7 +625,6 @@ struct KeyboardControllerTests {
         let controller = KeyboardController(
             tabPageOverviewDelay: 0.001,
             installsKeyMonitor: false,
-            installsOpenURLObserver: false,
             notificationCenter: notificationCenter
         )
         let delegate = RecordingKeyboardDelegate()
@@ -657,7 +655,7 @@ struct KeyboardControllerTests {
         #expect(window.makeFirstResponder(outline))
         let controller = KeyboardController(
             tabPageOverviewDelay: holdsTab ? 0.001 : 10,
-            installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter
+            installsKeyMonitor: false, notificationCenter: notificationCenter
         )
         let delegate = RecordingKeyboardDelegate()
         delegate.readerWindow = window
@@ -697,7 +695,7 @@ struct KeyboardControllerTests {
         #expect(window.makeFirstResponder(responder))
         let controller = KeyboardController(
             tabPageOverviewDelay: 10,
-            installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter
+            installsKeyMonitor: false, notificationCenter: notificationCenter
         )
         let delegate = RecordingKeyboardDelegate()
         delegate.readerWindow = window
@@ -736,7 +734,7 @@ struct KeyboardControllerTests {
         #expect(window.makeFirstResponder(responder))
         let controller = KeyboardController(
             tabPageOverviewDelay: 10,
-            installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter
+            installsKeyMonitor: false, notificationCenter: notificationCenter
         )
         let delegate = RecordingKeyboardDelegate()
         delegate.readerWindow = window
@@ -770,7 +768,7 @@ struct KeyboardControllerTests {
         #expect(window.makeFirstResponder(outline))
         let controller = KeyboardController(
             tabPageOverviewDelay: active ? 0.001 : 10,
-            installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter
+            installsKeyMonitor: false, notificationCenter: notificationCenter
         )
         let delegate = RecordingKeyboardDelegate()
         delegate.readerWindow = window
@@ -811,7 +809,7 @@ struct KeyboardControllerTests {
         #expect(window.makeFirstResponder(outline))
         let controller = KeyboardController(
             tabPageOverviewDelay: 0.001,
-            installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter
+            installsKeyMonitor: false, notificationCenter: notificationCenter
         )
         let delegate = RecordingKeyboardDelegate()
         delegate.readerWindow = window
@@ -843,7 +841,7 @@ struct KeyboardControllerTests {
         let editor = NSTextView()
         window.contentView?.addSubview(editor)
         #expect(window.makeFirstResponder(editor))
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         delegate.readerWindow = window
         controller.delegate = delegate
@@ -869,7 +867,7 @@ struct KeyboardControllerTests {
 
     @Test(arguments: ["g", "2"])
     func escapeClearsReaderPrefixesBeforeTextActions(prefix: String) {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: prefix, keyCode: 0)))
@@ -884,7 +882,6 @@ struct KeyboardControllerTests {
     func repeatedNSearchKeyRoutesEveryEvent() {
         let controller = KeyboardController(
             installsKeyMonitor: false,
-            installsOpenURLObserver: false,
             notificationCenter: notificationCenter
         )
         let delegate = RecordingKeyboardDelegate()
@@ -902,7 +899,6 @@ struct KeyboardControllerTests {
     func dScrollsWhenOnlySearchTargetExists() {
         let controller = KeyboardController(
             installsKeyMonitor: false,
-            installsOpenURLObserver: false,
             notificationCenter: notificationCenter
         )
         let delegate = RecordingKeyboardDelegate()
@@ -920,7 +916,6 @@ struct KeyboardControllerTests {
     func dDeletesHighlightOnceWhileHeldWhenTextSelectionExists() {
         let controller = KeyboardController(
             installsKeyMonitor: false,
-            installsOpenURLObserver: false,
             notificationCenter: notificationCenter
         )
         let delegate = RecordingKeyboardDelegate()
@@ -940,7 +935,6 @@ struct KeyboardControllerTests {
     func uppercaseDScrollsEvenWhenTextSelectionExists() {
         let controller = KeyboardController(
             installsKeyMonitor: false,
-            installsOpenURLObserver: false,
             notificationCenter: notificationCenter
         )
         let delegate = RecordingKeyboardDelegate()
@@ -958,7 +952,6 @@ struct KeyboardControllerTests {
     func commandShortcutsPassThroughToAppMenus() {
         let controller = KeyboardController(
             installsKeyMonitor: false,
-            installsOpenURLObserver: false,
             notificationCenter: notificationCenter
         )
         let delegate = RecordingKeyboardDelegate()
@@ -972,7 +965,7 @@ struct KeyboardControllerTests {
 
     @Test(arguments: [NSEvent.ModifierFlags.command, .control, .option])
     func modifiedKeyReleaseStopsContinuousScrolling(modifier: NSEvent.ModifierFlags) async throws {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
 
@@ -990,7 +983,7 @@ struct KeyboardControllerTests {
 
     @Test
     func modifierShortcutStopsContinuousScrollingWithoutBeingConsumed() async throws {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
 
@@ -1007,7 +1000,6 @@ struct KeyboardControllerTests {
         let controller = KeyboardController(
             tabPageOverviewDelay: 0.001,
             installsKeyMonitor: false,
-            installsOpenURLObserver: false,
             notificationCenter: notificationCenter
         )
         let delegate = RecordingKeyboardDelegate()
@@ -1033,7 +1025,6 @@ struct KeyboardControllerTests {
         let controller = KeyboardController(
             tabPageOverviewDelay: 0.001,
             installsKeyMonitor: false,
-            installsOpenURLObserver: false,
             notificationCenter: notificationCenter
         )
         let delegate = RecordingKeyboardDelegate()
@@ -1055,7 +1046,7 @@ struct KeyboardControllerTests {
         window.contentView?.addSubview(first)
         window.contentView?.addSubview(second)
         #expect(window.makeFirstResponder(first))
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
 
@@ -1079,7 +1070,7 @@ struct KeyboardControllerTests {
         window.contentView?.addSubview(first)
         window.contentView?.addSubview(second)
         #expect(window.makeFirstResponder(first))
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         let event = WindowKeyboardEvent()
@@ -1102,7 +1093,7 @@ struct KeyboardControllerTests {
 
     @Test
     func numericSequenceRetainsItsStartingContextUntilConsumed() {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "1", keyCode: 18)))
@@ -1113,7 +1104,7 @@ struct KeyboardControllerTests {
 
     @Test(arguments: ["g", "1", "/", "T", "H", "L", "Z"])
     func startingAnotherCommandStopsHeldScrolling(key: String) async throws {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "j", keyCode: 38)))
@@ -1128,7 +1119,7 @@ struct KeyboardControllerTests {
 
     @Test
     func changingReaderStopsHeldScrollingBeforeItsNextTick() async throws {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "j", keyCode: 38)))
@@ -1144,7 +1135,7 @@ struct KeyboardControllerTests {
     func blockingPresentationCancelsInputBeforeItsEditorTakesFocus(key: String) async throws {
         let window = makeWindow()
         defer { window.close() }
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         delegate.readerWindow = window
@@ -1175,7 +1166,7 @@ struct KeyboardControllerTests {
     func hidingInputWindowStopsHeldScrolling() async throws {
         let window = makeWindow()
         defer { window.close() }
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         delegate.readerWindow = window
@@ -1205,7 +1196,7 @@ struct KeyboardControllerTests {
             sheet.close()
             window.close()
         }
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         delegate.readerWindow = window
@@ -1231,7 +1222,7 @@ struct KeyboardControllerTests {
 
     @Test(arguments: [("H", VimCommand.previousTab), ("L", .nextTab)])
     func uppercaseTabCommandsTakePrecedenceOverTextSelection(key: String, command: VimCommand) {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         delegate.reader.textSelectionKeyResult = true
         controller.delegate = delegate
@@ -1255,7 +1246,7 @@ struct KeyboardControllerTests {
         let outline = PDFOutlineKeyView(frame: window.contentView!.bounds)
         window.contentView?.addSubview(outline)
         #expect(window.makeFirstResponder(outline))
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         delegate.readerWindow = window
@@ -1275,7 +1266,7 @@ struct KeyboardControllerTests {
 
     @Test(arguments: [false, true])
     func controlTabPreservesItsNativeShortcut(shifted: Bool) {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         let flags: NSEvent.ModifierFlags = shifted ? [.control, .shift] : [.control]
@@ -1289,7 +1280,7 @@ struct KeyboardControllerTests {
 
     @Test(arguments: ["p", "щ", "ы", "\u{0010}", "\u{0003}"])
     func controlHistoryDoesNotOverrideOtherLayoutCharacters(key: String) {
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         #expect(!controller.handleKeyEvent(keyEvent(.keyDown, key: key, keyCode: 31, modifierFlags: [.control])))
@@ -1305,7 +1296,7 @@ struct KeyboardControllerTests {
         let editor = NSTextView()
         window.contentView?.addSubview(editor)
         #expect(window.makeFirstResponder(editor))
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         delegate.readerWindow = window
@@ -1334,7 +1325,7 @@ struct KeyboardControllerTests {
         let outline = PDFOutlineKeyView(frame: window.contentView!.bounds)
         window.contentView?.addSubview(outline)
         #expect(window.makeFirstResponder(outline))
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         delegate.readerWindow = window
@@ -1365,7 +1356,7 @@ struct KeyboardControllerTests {
         let outline = PDFOutlineKeyView(frame: window.contentView!.bounds)
         window.contentView?.addSubview(outline)
         #expect(window.makeFirstResponder(outline))
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         delegate.readerWindow = window
@@ -1384,7 +1375,6 @@ struct KeyboardControllerTests {
         let controller = KeyboardController(
             tabPageOverviewDelay: active ? 0.001 : 10,
             installsKeyMonitor: false,
-            installsOpenURLObserver: false,
             notificationCenter: notificationCenter
         )
         let delegate = RecordingKeyboardDelegate()
@@ -1408,7 +1398,7 @@ struct KeyboardControllerTests {
         let readerWindow = makeWindow()
         let updateWindow = makeWindow()
         defer { readerWindow.close(); updateWindow.close() }
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         delegate.readerWindow = readerWindow
@@ -1433,7 +1423,7 @@ struct KeyboardControllerTests {
         let readerWindow = makeWindow()
         let settingsWindow = makeWindow()
         defer { readerWindow.close(); settingsWindow.close() }
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         delegate.readerWindow = readerWindow
@@ -1461,7 +1451,7 @@ struct KeyboardControllerTests {
     func emptyReaderStillRoutesOpenKeys(key: String, command: VimCommand) {
         let window = makeWindow()
         defer { window.close() }
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         delegate.readerWindow = window
@@ -1490,7 +1480,7 @@ struct KeyboardControllerTests {
             selectedText: "test", currentParagraph: nil, nearbyText: "test", fileName: "test.pdf", pageNumbers: [1]
         ))
         #expect(window.makeFirstResponder(editor))
-        let controller = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false, notificationCenter: notificationCenter)
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
         let delegate = RecordingKeyboardDelegate()
         controller.delegate = delegate
         delegate.readerWindow = window
@@ -1586,7 +1576,6 @@ private final class RecordingKeyboardDelegate: KeyboardControllerDelegate {
     private(set) var focusSwitches = 0
     private(set) var readerFocusRequests = 0
     private(set) var commands: [VimCommand] = []
-    private(set) var openedURLs: [URL] = []
 
     var activeReaderController: ReaderController? {
         hasActiveReader ? overrideReader ?? reader : nil
@@ -1608,10 +1597,6 @@ private final class RecordingKeyboardDelegate: KeyboardControllerDelegate {
     func switchReadingFocus() { focusSwitches += 1 }
 
     func focusReaderContent() { readerFocusRequests += 1 }
-
-    func open(urls: [URL]) {
-        openedURLs.append(contentsOf: urls)
-    }
 }
 
 @MainActor

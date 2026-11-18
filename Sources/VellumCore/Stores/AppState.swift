@@ -23,7 +23,7 @@ public final class AppState: ObservableObject {
 
     private var allAIConversationHistory: [AIConversationHistoryItem] = []
     private var allAIExplanationHistory: [AIExplanationHistoryItem] = []
-    let pdfCoordinator: PDFCoordinator
+    let tabLoader: any PDFTabLoading
     let keyboardController: KeyboardController
     let pdfQuickOpenSearch: PDFQuickOpenSearch
     let sessionDefaults: UserDefaults
@@ -53,17 +53,18 @@ public final class AppState: ObservableObject {
     var tabBeforeSwitcher: PDFTab.ID?
 
     public convenience init() {
-        self.init(sessionDefaults: .standard)
+        self.init(sessionDefaults: .standard, openURLRelay: .shared)
     }
 
     init(
         sessionDefaults: UserDefaults,
-        pdfCoordinator: PDFCoordinator = PDFCoordinator(),
+        tabLoader: any PDFTabLoading = PDFDocumentLoader(),
         keyboardController: KeyboardController = KeyboardController(),
-        pdfQuickOpenSearch: PDFQuickOpenSearch = PDFQuickOpenSearch()
+        pdfQuickOpenSearch: PDFQuickOpenSearch = PDFQuickOpenSearch(),
+        openURLRelay: OpenURLRelay? = nil
     ) {
         self.sessionDefaults = sessionDefaults
-        self.pdfCoordinator = pdfCoordinator
+        self.tabLoader = tabLoader
         self.keyboardController = keyboardController
         self.pdfQuickOpenSearch = pdfQuickOpenSearch
         let rawHighlightColor = UserDefaults.standard.string(forKey: AppPreferenceKeys.defaultHighlightColor)
@@ -88,6 +89,9 @@ public final class AppState: ObservableObject {
             MainActor.assumeIsolated {
                 self?.saveActiveReaderState()
             }
+        }
+        openURLRelay?.activate { [weak self] urls in
+            self?.openInNewTabs(urls: urls)
         }
     }
 

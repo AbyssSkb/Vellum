@@ -6,6 +6,33 @@ import Testing
 @MainActor
 @Suite("App state session")
 struct AppStateSessionTests {
+    @Test(arguments: [true, false])
+    func externalOpenLoadsReadableFilesInOrderOnce(queuedBeforeLaunch: Bool) throws {
+        let preferences = try TestPreferences()
+        defer { preferences.cleanup() }
+        let relay = OpenURLRelay(currentTime: { 100 })
+        let first = URL(fileURLWithPath: "/tmp/first.pdf").standardizedFileURL
+        let second = URL(fileURLWithPath: "/tmp/second.pdf").standardizedFileURL
+        let missing = URL(fileURLWithPath: "/tmp/missing.pdf").standardizedFileURL
+        let urls = [first, missing, second]
+        let loader = SessionPDFTabLoader(loadableURLs: [first, second])
+
+        if queuedBeforeLaunch { relay.open(urls) }
+        let state = AppState(
+            sessionDefaults: preferences.defaults,
+            tabLoader: loader,
+            keyboardController: KeyboardController(installsKeyMonitor: false),
+            openURLRelay: relay
+        )
+        if !queuedBeforeLaunch { relay.open(urls) }
+        relay.open(urls)
+
+        #expect(loader.requestedURLs == urls)
+        #expect(state.tabs.map(\.url) == [first, second])
+        #expect(state.tabs.allSatisfy { $0.snapshot == .initial })
+        #expect(state.selectedTab?.url == second)
+    }
+
     @Test
     func failedRestoreEntriesKeepSnapshotsAndSelectionAfterEmptySave() throws {
         let first = URL(fileURLWithPath: "/tmp/vellum-session-first.pdf")
@@ -221,12 +248,10 @@ struct AppStateSessionTests {
     private func appState(defaults: UserDefaults, loader: SessionPDFTabLoader) -> AppState {
         AppState(
             sessionDefaults: defaults,
-            pdfCoordinator: PDFCoordinator(loader: loader),
+            tabLoader: loader,
             keyboardController: KeyboardController(
                 installsKeyMonitor: false,
-                installsOpenURLObserver: false,
-                notificationCenter: NotificationCenter(),
-                openURLRelay: OpenURLRelay()
+                notificationCenter: NotificationCenter()
             )
         )
     }

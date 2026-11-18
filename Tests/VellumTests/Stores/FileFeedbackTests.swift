@@ -351,9 +351,7 @@ struct FileFeedbackTests {
             window.isReleasedWhenClosed = false
             suiteName = "Vellum.FileFeedbackTests.\(UUID().uuidString)"
             defaults = try #require(UserDefaults(suiteName: suiteName))
-            state = AppState(sessionDefaults: defaults, keyboardController: KeyboardController(
-                installsKeyMonitor: false, installsOpenURLObserver: false,
-                notificationCenter: NotificationCenter(), openURLRelay: OpenURLRelay()))
+            state = makeTestAppState(defaults: defaults)
             state.readerWindow = window
         }
 

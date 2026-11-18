@@ -77,8 +77,7 @@ private func checkPhases(_ phases: [[String: Any]], completed: Bool, limit: Doub
         let defaults = UserDefaults(suiteName: suite)!
         defaults.set(AppUILanguage.english.rawValue, forKey: AppPreferenceKeys.appLanguage)
         state = AppState(sessionDefaults: defaults, keyboardController: KeyboardController(
-            installsKeyMonitor: false, installsOpenURLObserver: false,
-            notificationCenter: NotificationCenter(), openURLRelay: OpenURLRelay()
+            installsKeyMonitor: false, notificationCenter: NotificationCenter()
         ))
         state.didRestorePreviousTabs = true
         NSApp.appearance = NSAppearance(named: .darkAqua)

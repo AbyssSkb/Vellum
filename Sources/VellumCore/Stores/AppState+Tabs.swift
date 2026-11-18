@@ -27,10 +27,6 @@ extension AppState {
         }
     }
 
-    func open(urls: [URL]) {
-        openInNewTabs(urls: urls)
-    }
-
     func openInCurrentTab(url: URL) {
         saveActiveReaderState()
         if let existingTab = tabStore.tab(for: url) {
@@ -97,7 +93,7 @@ extension AppState {
     }
 
     private func openTabRestoringSession(for url: URL) -> PDFTab? {
-        guard var tab = pdfCoordinator.openTab(for: url) else { return nil }
+        guard var tab = tabLoader.tab(for: url) else { return nil }
         let canonicalURL = url.standardizedFileURL.resolvingSymlinksInPath()
         guard var snapshot = unresolvedSession?.tabs.first(where: {
             URL(fileURLWithPath: $0.path).standardizedFileURL.resolvingSymlinksInPath() == canonicalURL
@@ -116,7 +112,7 @@ extension AppState {
               let persistence = PDFAnnotationPersistence.existing(for: document),
               persistence.hasFileChanged(at: url),
               canCloseTab(tab.id) else { return false }
-        guard let reloadedDocument = pdfCoordinator.openTab(for: url)?.document else {
+        guard let reloadedDocument = tabLoader.tab(for: url)?.document else {
             failures.append(AppUILanguage.saved().text(.fileReloadFailed(
                 name: url.lastPathComponent, reason: fileFailureReason(for: url)
             )))
@@ -155,7 +151,7 @@ extension AppState {
         let previousSelectedTabID = selectedTabID
         saveActiveReaderState()
 
-        guard tabStore.restoreClosedPDFTab(loader: pdfCoordinator.openTab(for:)) else {
+        guard tabStore.restoreClosedPDFTab(loader: tabLoader.tab(for:)) else {
             showFileFailures([AppUILanguage.saved().text(.fileRestoreFailed(
                 name: url.lastPathComponent, reason: fileFailureReason(for: url)
             ))])
@@ -197,7 +193,7 @@ extension AppState {
         let tabs = session.tabs.compactMap { persistedTab -> PDFTab? in
             let url = URL(fileURLWithPath: persistedTab.path)
             guard openedURLs.insert(url.standardizedFileURL.resolvingSymlinksInPath()).inserted else { return nil }
-            guard var tab = pdfCoordinator.openTab(for: url) else {
+            guard var tab = tabLoader.tab(for: url) else {
                 unreadableTabs.append(persistedTab)
                 failures.append(AppUILanguage.saved().text(.fileRestoreFailed(
                     name: url.lastPathComponent, reason: fileFailureReason(for: url)

@@ -200,15 +200,15 @@ struct TabStoreTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let fileURL = directory.appendingPathComponent("changing.pdf")
         try writePDF(pageCount: 1, to: fileURL)
-        let coordinator = PDFCoordinator()
-        var original = try #require(coordinator.openTab(for: fileURL))
+        let loader = PDFDocumentLoader()
+        var original = try #require(loader.tab(for: fileURL))
         original.snapshot = readingSnapshot
         var store = TabStore()
         store.openInCurrentTab(original)
         _ = store.closeSelectedTab()
         try writePDF(pageCount: 2, to: fileURL)
 
-        let restored = store.restoreClosedPDFTab(loader: coordinator.openTab(for:))
+        let restored = store.restoreClosedPDFTab(loader: loader.tab(for:))
 
         #expect(restored)
         #expect(store.selectedTab?.document !== original.document)
@@ -222,21 +222,21 @@ struct TabStoreTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let fileURL = directory.appendingPathComponent("removed.pdf")
         try writePDF(pageCount: 1, to: fileURL)
-        let coordinator = PDFCoordinator()
-        let original = try #require(coordinator.openTab(for: fileURL))
+        let loader = PDFDocumentLoader()
+        let original = try #require(loader.tab(for: fileURL))
         var store = TabStore()
         store.openInCurrentTab(original)
         _ = store.closeSelectedTab()
         try FileManager.default.removeItem(at: fileURL)
 
-        let restored = store.restoreClosedPDFTab(loader: coordinator.openTab(for:))
+        let restored = store.restoreClosedPDFTab(loader: loader.tab(for:))
 
         #expect(!restored)
         #expect(store.tabs.isEmpty)
         #expect(store.nextClosedPDFTabURL == fileURL)
 
         try writePDF(pageCount: 2, to: fileURL)
-        let didRestore = store.restoreClosedPDFTab(loader: coordinator.openTab(for:))
+        let didRestore = store.restoreClosedPDFTab(loader: loader.tab(for:))
         #expect(didRestore)
         #expect(store.selectedTab?.document?.pageCount == 2)
         #expect(store.nextClosedPDFTabURL == nil)

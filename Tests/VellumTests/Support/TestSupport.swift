@@ -19,8 +19,7 @@ struct TestPreferences {
 @MainActor
 func makeTestAppState(defaults: UserDefaults) -> AppState {
     AppState(sessionDefaults: defaults, keyboardController: KeyboardController(
-        installsKeyMonitor: false, installsOpenURLObserver: false,
-        notificationCenter: NotificationCenter(), openURLRelay: OpenURLRelay()
+        installsKeyMonitor: false, notificationCenter: NotificationCenter()
     ))
 }
 

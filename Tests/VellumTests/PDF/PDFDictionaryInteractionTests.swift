@@ -62,7 +62,7 @@ struct PDFDictionaryInteractionTests {
             try MDictFixture(entries: [("world", Data("<p id='definition'>Chosen word definition</p>".utf8))]).data.write(to: mdx)
             UserDefaults.standard.set(mdx.path, forKey: AppPreferenceKeys.dictionaryPath)
             view.clearTextSelectionForVimNavigation()
-            let keyboard = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false)
+            let keyboard = KeyboardController(installsKeyMonitor: false)
             let delegate = DictionaryKeyboardDelegate(reader: view)
             keyboard.delegate = delegate
             defer { keyboard.cancelInput() }
@@ -93,7 +93,7 @@ struct PDFDictionaryInteractionTests {
         try await withReader { window, view, _ in
             UserDefaults.standard.removeObject(forKey: AppPreferenceKeys.dictionaryPath)
             if !hasSelection { view.clearTextSelectionForVimNavigation() }
-            let keyboard = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false)
+            let keyboard = KeyboardController(installsKeyMonitor: false)
             let delegate = DictionaryKeyboardDelegate(reader: view)
             keyboard.delegate = delegate
             defer { keyboard.cancelInput() }
@@ -152,7 +152,7 @@ struct PDFDictionaryInteractionTests {
             try MDictFixture(entries: [("another", Data("<p>Another definition</p>".utf8))]).data.write(to: mdx)
             UserDefaults.standard.set(mdx.path, forKey: AppPreferenceKeys.dictionaryPath)
             if selectWithDictionaryKey { view.clearTextSelectionForVimNavigation() }
-            let keyboard = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false)
+            let keyboard = KeyboardController(installsKeyMonitor: false)
             let delegate = DictionaryKeyboardDelegate(reader: view)
             keyboard.delegate = delegate
             defer { keyboard.cancelInput() }
@@ -320,7 +320,7 @@ struct PDFDictionaryInteractionTests {
     func cancellingDictionaryWordJumpDoesNotTurnOrdinarySelectionIntoALookup(cancellation: String) async throws {
         try await withReader { window, view, _ in
             view.clearTextSelectionForVimNavigation()
-            let keyboard = KeyboardController(installsKeyMonitor: false, installsOpenURLObserver: false)
+            let keyboard = KeyboardController(installsKeyMonitor: false)
             let delegate = DictionaryKeyboardDelegate(reader: view)
             keyboard.delegate = delegate
             defer { keyboard.cancelInput() }
@@ -799,8 +799,6 @@ private final class DictionaryKeyboardDelegate: KeyboardControllerDelegate {
         if command == .lookupDictionary { reader.vimLookupDictionary() }
         if command == .beginWordJump { reader.beginWordJumpCommand() }
     }
-
-    func open(urls: [URL]) {}
 }
 
 private final class DictionaryReaderTestWindow: NSWindow {
