@@ -47,10 +47,10 @@ struct ReaderFocusTests {
             #expect(fixture.window.makeFirstResponder(fixture.field))
             expected = try #require(fixture.field.currentEditor())
         case .conversationHistory:
-            fixture.state.isAIConversationHistoryPresented = true
+            fixture.state.presentReaderList(.conversationHistory)
             expected = outline
         case .explanationHistory:
-            fixture.state.isAIExplanationHistoryPresented = true
+            fixture.state.presentReaderList(.explanationHistory)
             expected = outline
         case .document:
             fixture.state.tabStore.replaceDocument(for: fixture.tab.id, with: Fixture.document())
@@ -110,7 +110,7 @@ struct ReaderFocusTests {
             #expect(fixture.window.makeFirstResponder(origin))
             fixture.state.showTabSwitcher()
             #expect(fixture.window.makeFirstResponder(fixture.field))
-            fixture.state.hideTabSwitcher()
+            fixture.state.dismissReaderList(.tabs)
             try await fixture.waitForFocus(origin)
             fixture.expectFocus(origin)
         }
@@ -118,7 +118,7 @@ struct ReaderFocusTests {
         #expect(fixture.window.makeFirstResponder(fixture.reader))
         fixture.state.showTabSwitcher()
         #expect(fixture.window.makeFirstResponder(fixture.field))
-        fixture.state.hideTabSwitcher()
+        fixture.state.dismissReaderList(.tabs)
         #expect(fixture.window.makeFirstResponder(fixture.editor))
         try await fixture.drainQueuedFocus()
         fixture.expectFocus(fixture.editor)
@@ -129,7 +129,8 @@ struct ReaderFocusTests {
         #expect(fixture.window.makeFirstResponder(fixture.reader))
         fixture.state.showTabSwitcher()
         #expect(fixture.window.makeFirstResponder(fixture.field))
-        fixture.state.selectTabFromSwitcher(secondTab.id)
+        fixture.state.selectTab(secondTab.id, keepingTabSwitcherOpen: true)
+        fixture.state.dismissReaderList(.tabs)
         fixture.host.rootView = AnyView(OutlineSidebar(tab: secondTab).environmentObject(fixture.state))
         let newReader = VellumPDFView(frame: fixture.reader.frame)
         newReader.appState = fixture.state
@@ -378,7 +379,7 @@ struct ReaderFocusTests {
             host.layoutSubtreeIfNeeded()
             try await waitForTestCondition("The outline did not receive the latest focus intent") {
                 (state.activeOutlineView?.delegate as? PDFOutlineView.Coordinator)?.lastFocusGeneration
-                    == state.outlineFocusGeneration
+                    == state.readingFocusGeneration
             }
             // Active-pane restoration can enqueue a second reader-focus request.
             await nextTestMainQueueTurn()

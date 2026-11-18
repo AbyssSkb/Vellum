@@ -18,7 +18,7 @@ struct PDFQuickOpenInteractionTests {
 
         #expect(field.delegate?.control?(field, textView: editor, doCommandBy: #selector(NSResponder.cancelOperation(_:))) == true)
         try await waitForTestCondition("Escape did not restore the empty window focus") {
-            !fixture.state.isPDFQuickOpenPresented && fixture.window.firstResponder === fixture.originalFocus
+            fixture.state.presentedReaderList != .quickOpen && fixture.window.firstResponder === fixture.originalFocus
         }
         #expect(!fixture.state.hasBlockingReaderPresentation)
         #expect(fixture.state.pdfQuickOpenSearch.results.isEmpty)
@@ -33,7 +33,7 @@ struct PDFQuickOpenInteractionTests {
             let editor = try #require(field.currentEditor() as? NSTextView)
             #expect(field.delegate?.control?(field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))) == true)
             try await waitForTestCondition("Return did not open the chosen PDF") {
-                !fixture.state.isPDFQuickOpenPresented && fixture.state.selectedTab?.url == fixture.pdfURL
+                fixture.state.presentedReaderList != .quickOpen && fixture.state.selectedTab?.url == fixture.pdfURL
             }
             #expect(fixture.state.tabs.count == 1)
             #expect(fixture.state.selectedTab?.document?.pageCount == 1)
@@ -54,7 +54,7 @@ struct PDFQuickOpenInteractionTests {
         #expect(fixture.state.pdfQuickOpenSearch.results.isEmpty)
         #expect(field.delegate?.control?(field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))) == true)
         await nextTestMainQueueTurn()
-        #expect(fixture.state.isPDFQuickOpenPresented)
+        #expect(fixture.state.presentedReaderList == .quickOpen)
         #expect(!fixture.state.hasOpenTabs)
     }
 
@@ -104,14 +104,14 @@ struct PDFQuickOpenInteractionTests {
         for selector in [#selector(NSResponder.insertNewline(_:)), #selector(NSResponder.cancelOperation(_:))] {
             #expect(field.delegate?.control?(field, textView: editor, doCommandBy: selector) == false)
         }
-        #expect(fixture.state.isPDFQuickOpenPresented)
+        #expect(fixture.state.presentedReaderList == .quickOpen)
         editor.unmarkText()
     }
 
     private struct Presentation: View {
         @ObservedObject var state: AppState
         var body: some View {
-            if state.isPDFQuickOpenPresented {
+            if state.presentedReaderList == .quickOpen {
                 PDFQuickOpenOverlay(search: state.pdfQuickOpenSearch).environmentObject(state)
             } else {
                 Color.clear
@@ -195,7 +195,7 @@ struct PDFQuickOpenInteractionTests {
         }
 
         func close() {
-            state.hidePDFQuickOpen()
+            state.dismissReaderList(.quickOpen)
             state.keyboardController.cancelInput()
             state.readerWindow = nil
             host.rootView = AnyView(EmptyView())

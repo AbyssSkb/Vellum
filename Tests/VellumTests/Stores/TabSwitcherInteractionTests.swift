@@ -19,14 +19,14 @@ struct TabSwitcherInteractionTests {
         #expect(field.delegate?.control?(field, textView: editor, doCommandBy: #selector(NSResponder.moveDown(_:))) == true)
         await fixture.drainUpdates()
         #expect(fixture.state.selectedTabID == fixture.tabs[0].id)
-        #expect(fixture.state.isTabSwitcherPresented)
+        #expect(fixture.state.presentedReaderList == .tabs)
 
         #expect(field.delegate?.control?(field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))) == true)
         try await waitForTestCondition("Return did not commit and dismiss the switcher") {
-            fixture.state.selectedTabID == fixture.tabs[1].id && !fixture.state.isTabSwitcherPresented
+            fixture.state.selectedTabID == fixture.tabs[1].id && fixture.state.presentedReaderList != .tabs
         }
         #expect(fixture.state.selectedTabID == fixture.tabs[1].id)
-        #expect(!fixture.state.isTabSwitcherPresented)
+        #expect(fixture.state.presentedReaderList != .tabs)
     }
 
     @Test
@@ -43,14 +43,14 @@ struct TabSwitcherInteractionTests {
         // Observe beyond the 150 ms dismissal so Escape cannot mask an erroneous Return close.
         try await Task.sleep(for: .milliseconds(180))
         await fixture.drainUpdates()
-        #expect(fixture.state.isTabSwitcherPresented)
+        #expect(fixture.state.presentedReaderList == .tabs)
         #expect(fixture.state.selectedTabID == fixture.tabs[0].id)
 
         #expect(field.delegate?.control?(field, textView: editor, doCommandBy: #selector(NSResponder.cancelOperation(_:))) == true)
         try await waitForTestCondition("Escape did not dismiss the switcher and restore focus") {
-            !fixture.state.isTabSwitcherPresented && fixture.window.firstResponder === fixture.originalFocus
+            fixture.state.presentedReaderList != .tabs && fixture.window.firstResponder === fixture.originalFocus
         }
-        #expect(!fixture.state.isTabSwitcherPresented)
+        #expect(fixture.state.presentedReaderList != .tabs)
         #expect(fixture.state.selectedTabID == fixture.tabs[0].id)
         let restoredFocus = fixture.window.firstResponder === fixture.originalFocus
         #expect(restoredFocus)
@@ -71,12 +71,12 @@ struct TabSwitcherInteractionTests {
         fixture.state.setActiveReaderController(nextReader, for: nextTab.id)
         await fixture.drainUpdates()
         try await waitForTestCondition("External selection did not release the field and focus the new reader") {
-            !fixture.state.isTabSwitcherPresented && field.window == nil
+            fixture.state.presentedReaderList != .tabs && field.window == nil
                 && fixture.window.firstResponder === nextReader
         }
 
         #expect(fixture.state.selectedTabID == nextTab.id)
-        #expect(!fixture.state.isTabSwitcherPresented)
+        #expect(fixture.state.presentedReaderList != .tabs)
         #expect(fixture.state.responderBeforeSwitcher == nil)
         #expect(field.window == nil)
         let newReaderHasFocus = fixture.window.firstResponder === nextReader
@@ -91,17 +91,17 @@ struct TabSwitcherInteractionTests {
         fixture.state.closeTab(fixture.tabs[1].id)
         let field = try await fixture.readySearchField()
         let editor = try #require(field.currentEditor())
-        #expect(fixture.state.isTabSwitcherPresented)
+        #expect(fixture.state.presentedReaderList == .tabs)
 
         fixture.state.closeSelectedTab()
         await fixture.drainUpdates()
         try await waitForTestCondition("Closing the last file did not release the switcher editor") {
-            !fixture.state.isTabSwitcherPresented && field.window == nil
+            fixture.state.presentedReaderList != .tabs && field.window == nil
                 && fixture.window.firstResponder !== editor
         }
 
         #expect(!fixture.state.hasOpenTabs)
-        #expect(!fixture.state.isTabSwitcherPresented)
+        #expect(fixture.state.presentedReaderList != .tabs)
         #expect(fixture.state.responderBeforeSwitcher == nil)
         #expect(field.window == nil)
         let releasedFocus = fixture.window.firstResponder !== editor
@@ -111,7 +111,7 @@ struct TabSwitcherInteractionTests {
     private struct Presentation: View {
         @ObservedObject var state: AppState
         var body: some View {
-            if state.isTabSwitcherPresented {
+            if state.presentedReaderList == .tabs {
                 TabSwitcherOverlay().environmentObject(state)
             } else {
                 Color.clear

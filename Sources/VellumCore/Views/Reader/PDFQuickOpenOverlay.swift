@@ -25,7 +25,7 @@ struct PDFQuickOpenOverlay: View {
             ZStack {
                 VellumColors.backgroundDeepColor.opacity(0.48)
                     .contentShape(Rectangle())
-                    .onTapGesture { appState.hidePDFQuickOpen() }
+                    .onTapGesture { appState.dismissReaderList(.quickOpen) }
 
                 VStack(spacing: 0) {
                     header
@@ -64,18 +64,18 @@ struct PDFQuickOpenOverlay: View {
                 text: $search.query,
                 placeholder: language.text(.searchPDFFiles),
                 font: .systemFont(ofSize: 15, weight: .regular),
-                canFocus: { [weak appState] in appState?.isPDFQuickOpenPresented == true },
+                canFocus: { [weak appState] in appState?.presentedReaderList == .quickOpen },
                 onMoveUp: { moveSelection(-1) },
                 onMoveDown: { moveSelection(1) },
                 onCommit: { if let selection { open(selection) } },
-                onCancel: { appState.hidePDFQuickOpen() }
+                onCancel: { appState.dismissReaderList(.quickOpen) }
             )
             .frame(height: 32)
             Text("\(search.results.count)")
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(VellumColors.mutedColor)
                 .frame(width: 40, alignment: .trailing)
-            ListCloseButton { appState.hidePDFQuickOpen() }
+            ListCloseButton { appState.dismissReaderList(.quickOpen) }
         }
         .padding(.horizontal, 16)
         .frame(height: 58)

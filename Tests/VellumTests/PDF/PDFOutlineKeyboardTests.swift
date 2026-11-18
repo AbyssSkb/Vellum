@@ -89,7 +89,7 @@ struct PDFOutlineKeyboardTests {
         fixture.send("G", modifiers: .capsLock)
         #expect(fixture.outline.selectedRow == fixture.outline.numberOfRows - 1)
         fixture.send("T", modifiers: .capsLock)
-        #expect(fixture.appState.isTabSwitcherPresented)
+        #expect(fixture.appState.presentedReaderList == .tabs)
         #expect(fixture.appState.isOutlineVisible)
     }
 

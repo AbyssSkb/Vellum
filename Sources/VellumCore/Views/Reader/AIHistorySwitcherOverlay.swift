@@ -8,7 +8,6 @@ struct AIConversationHistorySwitcherOverlay: View {
         AIHistorySwitcherOverlay(
             mode: .conversation,
             items: appState.aiConversationHistory.map(AIHistorySwitcherItem.init),
-            onDismiss: appState.hideAIConversationHistory,
             onOpen: { item in
                 guard let historyItem = appState.aiConversationHistory.first(where: { $0.id == item.id }) else { return }
                 appState.restoreAIConversation(historyItem)
@@ -24,7 +23,6 @@ struct AIExplanationHistorySwitcherOverlay: View {
         AIHistorySwitcherOverlay(
             mode: .explanation,
             items: appState.aiExplanationHistory.map(AIHistorySwitcherItem.init),
-            onDismiss: appState.hideAIExplanationHistory,
             onOpen: { item in
                 guard let historyItem = appState.aiExplanationHistory.first(where: { $0.id == item.id }) else { return }
                 appState.restoreAIExplanation(historyItem)
@@ -41,7 +39,6 @@ struct HighlightSwitcherOverlay: View {
         AIHistorySwitcherOverlay(
             mode: .highlights,
             items: appState.highlightItems.map { AIHistorySwitcherItem($0, language: language) },
-            onDismiss: appState.hideHighlights,
             onOpen: { item in
                 guard let highlight = appState.highlightItems.first(where: { $0.id == item.id }) else { return }
                 appState.openHighlight(highlight)
@@ -55,6 +52,14 @@ private struct AIHistorySwitcherOverlay: View {
         case conversation
         case explanation
         case highlights
+
+        var readerList: ReaderList {
+            switch self {
+            case .conversation: .conversationHistory
+            case .explanation: .explanationHistory
+            case .highlights: .highlights
+            }
+        }
 
         var systemImage: String {
             switch self {
@@ -93,7 +98,6 @@ private struct AIHistorySwitcherOverlay: View {
     @EnvironmentObject private var appState: AppState
     let mode: Mode
     let items: [AIHistorySwitcherItem]
-    let onDismiss: () -> Void
     let onOpen: (AIHistorySwitcherItem) -> Void
     @State private var query = ""
     @State private var selectedIndex = 0
@@ -118,7 +122,7 @@ private struct AIHistorySwitcherOverlay: View {
                 .fill(VellumColors.backgroundDeepColor.opacity(0.48))
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
-                .onTapGesture(perform: onDismiss)
+                .onTapGesture(perform: dismiss)
 
             VStack(spacing: 0) {
                 searchHeader
@@ -169,19 +173,16 @@ private struct AIHistorySwitcherOverlay: View {
                 text: $query,
                 placeholder: mode.placeholder(in: language),
                 font: .systemFont(ofSize: 14, weight: .medium),
-                canFocus: { [weak appState] in
-                    appState?.isAIConversationHistoryPresented == true || appState?.isAIExplanationHistoryPresented == true
-                        || appState?.isHighlightsPresented == true
-                },
+                canFocus: { [weak appState, list = mode.readerList] in appState?.presentedReaderList == list },
                 onMoveUp: { moveSelection(.up) },
                 onMoveDown: { moveSelection(.down) },
                 onCommit: openSelectedMatch,
-                onCancel: onDismiss
+                onCancel: dismiss
             )
             .frame(height: 30)
 
             matchCount
-            ListCloseButton(action: onDismiss)
+            ListCloseButton(action: dismiss)
         }
         .padding(.horizontal, 16)
         .frame(height: 52)
@@ -267,6 +268,10 @@ private struct AIHistorySwitcherOverlay: View {
     private func openSelectedMatch() {
         guard matches.indices.contains(selectedIndex) else { return }
         onOpen(matches[selectedIndex])
+    }
+
+    private func dismiss() {
+        appState.dismissReaderList(mode.readerList)
     }
 }
 

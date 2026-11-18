@@ -15,7 +15,7 @@ struct HighlightSwitcherTests {
         fixture.state.handleVimCommand(.showHighlights)
 
         #expect(fixture.state.highlightItems.isEmpty)
-        #expect(!fixture.state.isHighlightsPresented)
+        #expect(fixture.state.presentedReaderList != .highlights)
         #expect(!fixture.state.hasBlockingReaderPresentation)
         #expect(fixture.window.firstResponder === fixture.reader)
         let toast = fixture.window.contentView?.superview?.subviews.compactMap { $0 as? ToastView }.first
@@ -35,9 +35,28 @@ struct HighlightSwitcherTests {
         #expect(fixture.state.hasBlockingReaderPresentation)
 
         #expect(field.performCommand(#selector(NSResponder.cancelOperation(_:))))
-        #expect(!fixture.state.isHighlightsPresented)
+        #expect(fixture.state.presentedReaderList != .highlights)
         #expect(!fixture.state.hasBlockingReaderPresentation)
         try await waitForTestCondition("Escape did not restore the original responder") {
+            fixture.window.firstResponder === fixture.editor
+        }
+    }
+
+    @Test
+    func replacingTheHighlightListKeepsItsOriginalFocusForTheNextList() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        let selection = try #require(fixture.reader.document?.findString("Alpha", withOptions: []).first)
+        _ = fixture.reader.addHighlightAnnotations(for: selection, color: .yellow)
+        #expect(fixture.window.makeFirstResponder(fixture.editor))
+        _ = try await fixture.show()
+
+        fixture.state.showTabSwitcher()
+        #expect(fixture.state.highlightItems.isEmpty)
+        fixture.state.dismissReaderList(.highlights)
+        #expect(fixture.state.presentedReaderList == .tabs)
+        fixture.state.dismissReaderList(.tabs)
+        try await waitForTestCondition("Closing the replacement list did not restore the original focus") {
             fixture.window.firstResponder === fixture.editor
         }
     }
@@ -59,7 +78,7 @@ struct HighlightSwitcherTests {
         await nextTestMainQueueTurn()
 
         #expect(field.performCommand(#selector(NSResponder.insertNewline(_:))))
-        #expect(!fixture.state.isHighlightsPresented)
+        #expect(fixture.state.presentedReaderList != .highlights)
         #expect(fixture.state.highlightItems.isEmpty)
         #expect(fixture.reader.currentSelection?.string?.trimmingCharacters(in: .whitespacesAndNewlines) == "Beta")
         try await waitForTestCondition("Opening a highlight did not focus the reader") {
@@ -77,7 +96,7 @@ struct HighlightSwitcherTests {
         let item = try #require(fixture.state.highlightItems.first)
 
         fixture.state.prepareForSelectedReaderChange()
-        #expect(!fixture.state.isHighlightsPresented)
+        #expect(fixture.state.presentedReaderList != .highlights)
         #expect(fixture.state.highlightItems.isEmpty)
         fixture.state.openHighlight(item)
         #expect(fixture.reader.currentSelection == nil)

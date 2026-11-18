@@ -12,8 +12,7 @@ struct SwitcherFieldFocusTests {
         let preferences = try TestPreferences()
         defer { preferences.cleanup() }
         let appState = makeTestAppState(defaults: preferences.defaults)
-        appState.isTabSwitcherPresented = !history
-        appState.isAIConversationHistoryPresented = history
+        appState.presentReaderList(history ? .conversationHistory : .tabs)
         let content = history ? AnyView(AIConversationHistorySwitcherOverlay()) : AnyView(TabSwitcherOverlay())
         let host = NSHostingView(rootView: AnyView(content.environmentObject(appState)))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: .borderless, backing: .buffered, defer: false)

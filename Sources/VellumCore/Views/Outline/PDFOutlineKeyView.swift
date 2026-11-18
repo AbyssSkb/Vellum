@@ -190,7 +190,7 @@ final class PDFOutlineKeyView: NSOutlineView {
         guard appState.isOutlineVisible,
               appState.selectedTabID == request.tabID,
               appState.selectedTab?.document.map(ObjectIdentifier.init) == request.documentID,
-              appState.outlineFocusGeneration == request.generation,
+              appState.readingFocusGeneration == request.generation,
               !appState.hasBlockingReaderPresentation else {
             cancelPendingFocus()
             return

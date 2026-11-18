@@ -231,7 +231,7 @@ struct AppStateReaderControllerTests {
 
         appState.handleVimCommand(.showTabSwitcher)
 
-        #expect(appState.isTabSwitcherPresented)
+        #expect(appState.presentedReaderList == .tabs)
         #expect(appState.snapshotForSelectedTab() == snapshot)
         #expect(appState.tabs.first?.snapshot == .initial)
         #expect(appState.selectedTabID == currentTab.id)
@@ -287,7 +287,7 @@ struct AppStateReaderControllerTests {
 
         appState.handleVimCommand(.showAIConversationHistory)
 
-        #expect(appState.isAIConversationHistoryPresented)
+        #expect(appState.presentedReaderList == .conversationHistory)
         #expect(appState.aiConversationHistory.map(\.selectedText) == ["current"])
     }
 
@@ -335,7 +335,7 @@ struct AppStateReaderControllerTests {
 
         appState.handleVimCommand(.showAIExplanationHistory)
 
-        #expect(appState.isAIExplanationHistoryPresented)
+        #expect(appState.presentedReaderList == .explanationHistory)
         #expect(appState.aiExplanationHistory.map(\.selectedText) == ["transient", "saved"])
     }
 
@@ -374,16 +374,15 @@ struct AppStateReaderControllerTests {
             appState.selectTab(nextTab.id)
         }
 
-        #expect(!appState.isAIConversationHistoryPresented)
-        #expect(!appState.isAIExplanationHistoryPresented)
+        #expect(appState.presentedReaderList == nil)
         #expect(!appState.hasBlockingReaderPresentation)
         #expect(appState.responderBeforeSwitcher == nil)
         #expect(appState.tabBeforeSwitcher == nil)
         #expect(appState.selectedTabID == (closesLastFile ? nil : nextTab.id))
     }
 
-    @Test
-    func changingDocumentsKeepsTabSwitcherFocusSnapshot() throws {
+    @Test(arguments: [false, true])
+    func tabSwitcherKeepsFocusSnapshotDuringCommitOrInPlaceReload(commitsSelection: Bool) throws {
         _ = NSApplication.shared
         let preferences = try TestPreferences()
         defer { preferences.cleanup() }
@@ -396,9 +395,14 @@ struct AppStateReaderControllerTests {
         let originalResponder = NSView()
         appState.responderBeforeSwitcher = originalResponder
 
-        appState.selectTab(nextTab.id)
+        if commitsSelection {
+            appState.selectTab(nextTab.id, keepingTabSwitcherOpen: true)
+        } else {
+            appState.tabStore.replaceDocument(for: tab.id, with: PDFDocument())
+            appState.prepareForSelectedReaderChange()
+        }
 
-        #expect(appState.isTabSwitcherPresented)
+        #expect(appState.presentedReaderList == .tabs)
         let retainedOriginalResponder = appState.responderBeforeSwitcher === originalResponder
         #expect(retainedOriginalResponder)
         #expect(appState.tabBeforeSwitcher == tab.id)
@@ -416,12 +420,12 @@ struct AppStateReaderControllerTests {
         appState.setActiveReaderController(reader, for: tab.id)
 
         appState.showAIExplanationHistory()
-        #expect(!appState.isAIExplanationHistoryPresented)
+        #expect(appState.presentedReaderList != .explanationHistory)
         #expect(appState.pendingNotification?.text == AppUILanguage.saved().text(.noAIExplanationsInFile))
         #expect(appState.pendingNotification?.kind == .warning)
 
         appState.showAIConversationHistory()
-        #expect(!appState.isAIConversationHistoryPresented)
+        #expect(appState.presentedReaderList != .conversationHistory)
         #expect(appState.pendingNotification?.text == AppUILanguage.saved().text(.noAIConversationsInFile))
         #expect(appState.pendingNotification?.kind == .warning)
     }

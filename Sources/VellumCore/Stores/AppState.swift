@@ -2,19 +2,26 @@
 import PDFKit
 import SwiftUI
 
+enum ReaderList {
+    case tabs, quickOpen, highlights, conversationHistory, explanationHistory
+
+    var blocksBackgroundInteraction: Bool {
+        switch self {
+        case .tabs, .quickOpen, .highlights: true
+        case .conversationHistory, .explanationHistory: false
+        }
+    }
+}
+
 @MainActor
 public final class AppState: ObservableObject {
     @Published var tabStore = TabStore()
     @Published var isOutlineVisible = false
-    @Published var isTabSwitcherPresented = false
-    @Published var isPDFQuickOpenPresented = false
-    @Published var isAIConversationHistoryPresented = false
-    @Published var isAIExplanationHistoryPresented = false
-    @Published var isHighlightsPresented = false
+    @Published private(set) var presentedReaderList: ReaderList?
     @Published var aiConversationHistory: [AIConversationHistoryItem] = []
     @Published var aiExplanationHistory: [AIExplanationHistoryItem] = []
     @Published var highlightItems: [HighlightListItem] = []
-    @Published var outlineFocusGeneration = 0
+    @Published var readingFocusGeneration = 0
     var outlineReadingDestination: PDFDestination?
     @Published var outlineReadingItemID: String?
     @Published private(set) var selectedHighlightColor: HighlightColor
@@ -169,7 +176,7 @@ public final class AppState: ObservableObject {
 
     func recordReadingFocusIntent(outline: Bool) {
         requestsOutlineFocus = outline
-        outlineFocusGeneration += 1
+        readingFocusGeneration += 1
         activeOutlineView?.cancelPendingFocus()
     }
 
@@ -201,16 +208,44 @@ public final class AppState: ObservableObject {
         }
     }
 
+    func presentReaderList(_ list: ReaderList) {
+        guard presentedReaderList != list else { return }
+        keyboardController.cancelInput()
+        if presentedReaderList == nil {
+            let responder = readerWindow?.firstResponder
+            if let editor = responder as? NSTextView, editor.isFieldEditor,
+               let field = editor.delegate as? NSTextField {
+                responderBeforeSwitcher = field
+            } else {
+                responderBeforeSwitcher = responder
+            }
+            tabBeforeSwitcher = selectedTabID
+        }
+        setPresentedReaderList(list)
+    }
+
+    func dismissReaderList(_ list: ReaderList, restoreFocus: Bool = true, action: () -> Void = {}) {
+        guard presentedReaderList == list else { return }
+        let responder = responderBeforeSwitcher
+        let tab = tabBeforeSwitcher
+        responderBeforeSwitcher = nil
+        tabBeforeSwitcher = nil
+        setPresentedReaderList(nil)
+        action()
+        if restoreFocus { focusActiveReaderSoon(restoring: responder, from: tab) }
+    }
+
+    private func setPresentedReaderList(_ list: ReaderList?) {
+        if presentedReaderList == .quickOpen { pdfQuickOpenSearch.endSearching() }
+        if presentedReaderList == .highlights { highlightItems = [] }
+        presentedReaderList = list
+        if list == .quickOpen { pdfQuickOpenSearch.beginSearching() }
+    }
+
     func showTabSwitcher() {
         guard hasOpenTabs else { return }
         saveActiveReaderState()
-        rememberFocusBeforeSwitcher()
-        isTabSwitcherPresented = true
-    }
-
-    func hideTabSwitcher() {
-        isTabSwitcherPresented = false
-        restoreFocusAfterSwitcher()
+        presentReaderList(.tabs)
     }
 
     func showAIConversationHistory() {
@@ -219,21 +254,14 @@ public final class AppState: ObservableObject {
             showNotification(AppUILanguage.saved().text(.noAIConversationsInFile), kind: .warning)
             return
         }
-        rememberFocusBeforeSwitcher()
-        isAIConversationHistoryPresented = true
-    }
-
-    func hideAIConversationHistory() {
-        isAIConversationHistoryPresented = false
-        restoreFocusAfterSwitcher()
+        presentReaderList(.conversationHistory)
     }
 
     func restoreAIConversation(_ item: AIConversationHistoryItem) {
-        isAIConversationHistoryPresented = false
-        responderBeforeSwitcher = nil
-        tabBeforeSwitcher = nil
-        activeReaderController?.focus()
-        activeReaderController?.restoreAIConversation(item)
+        dismissReaderList(.conversationHistory, restoreFocus: false) {
+            activeReaderController?.focus()
+            activeReaderController?.restoreAIConversation(item)
+        }
     }
 
     func upsertAIConversationHistory(_ item: AIConversationHistoryItem) {
@@ -252,21 +280,14 @@ public final class AppState: ObservableObject {
             showNotification(AppUILanguage.saved().text(.noAIExplanationsInFile), kind: .warning)
             return
         }
-        rememberFocusBeforeSwitcher()
-        isAIExplanationHistoryPresented = true
-    }
-
-    func hideAIExplanationHistory() {
-        isAIExplanationHistoryPresented = false
-        restoreFocusAfterSwitcher()
+        presentReaderList(.explanationHistory)
     }
 
     func restoreAIExplanation(_ item: AIExplanationHistoryItem) {
-        isAIExplanationHistoryPresented = false
-        responderBeforeSwitcher = nil
-        tabBeforeSwitcher = nil
-        activeReaderController?.focus()
-        activeReaderController?.restoreAIExplanation(item)
+        dismissReaderList(.explanationHistory, restoreFocus: false) {
+            activeReaderController?.focus()
+            activeReaderController?.restoreAIExplanation(item)
+        }
     }
 
     func upsertAIExplanationHistory(_ item: AIExplanationHistoryItem) {

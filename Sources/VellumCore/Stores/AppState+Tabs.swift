@@ -1,18 +1,12 @@
 import AppKit
 
 extension AppState {
-    func selectTab(_ id: PDFTab.ID) {
+    func selectTab(_ id: PDFTab.ID, keepingTabSwitcherOpen: Bool = false) {
         guard selectedTabID != id else { return }
         saveActiveReaderState()
         guard tabStore.selectTab(id) else { return }
         saveCurrentSession()
-        prepareForSelectedReaderChange()
-    }
-
-    func selectTabFromSwitcher(_ id: PDFTab.ID) {
-        isTabSwitcherPresented = false
-        selectTab(id)
-        restoreFocusAfterSwitcher()
+        prepareForSelectedReaderChange(keepingTabSwitcherOpen: keepingTabSwitcherOpen)
     }
 
     public func openPanel(mode: PDFOpenMode = .currentTab) {

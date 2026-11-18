@@ -60,9 +60,6 @@ struct TabSwitcherOverlay: View {
                 if !isClosing { updatePreviews(layout: layout) }
             }
             .onChange(of: selectedIndex) { _, _ in updatePreviews(layout: layout) }
-            .onChange(of: appState.selectedTabID) { _, _ in
-                if !isClosing { appState.hideTabSwitcher() }
-            }
             .onChange(of: geometry.size) { _, _ in
                 if !isClosing { updatePreviews(layout: layout) }
             }
@@ -83,7 +80,7 @@ struct TabSwitcherOverlay: View {
                 text: $query,
                 placeholder: language.text(.searchOpenTabs),
                 font: .systemFont(ofSize: 18, weight: .regular),
-                canFocus: { [weak appState] in appState?.isTabSwitcherPresented == true },
+                canFocus: { [weak appState] in appState?.presentedReaderList == .tabs },
                 onMoveUp: { select(selectedIndex - 1) },
                 onMoveDown: { select(selectedIndex + 1) },
                 onCommit: { if let tab = selectedTab { dismiss(committing: tab) } },
@@ -195,14 +192,14 @@ struct TabSwitcherOverlay: View {
     }
 
     private func dismiss(committing tab: PDFTab?) {
-        guard !isClosing else { return }
+        guard !isClosing, appState.presentedReaderList == .tabs else { return }
         isClosing = true
-        if let tab { appState.selectTab(tab.id) }
+        if let tab { appState.selectTab(tab.id, keepingTabSwitcherOpen: true) }
         withAnimation(.easeOut(duration: 0.15)) { isVisible = false }
         transitionTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled else { return }
-            appState.hideTabSwitcher()
+            appState.dismissReaderList(.tabs)
         }
     }
 }

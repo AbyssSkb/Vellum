@@ -339,7 +339,7 @@ final class PDFSearchController {
         guard let pdfView, pdfView.document != nil else { return }
         initialSearchAnchor = nil
         pdfView.appState?.recordReadingFocusIntent(outline: false)
-        let focusGeneration = pdfView.appState?.outlineFocusGeneration
+        let focusGeneration = pdfView.appState?.readingFocusGeneration
 
         if overlay?.ownsFocus != true {
             returnFocusView = pdfView.window?.firstResponder as? NSView
@@ -369,7 +369,7 @@ final class PDFSearchController {
         overlay.canFocus = { [weak self, weak pdfView, weak overlay] in
             guard let self, let pdfView, let overlay,
                   self.overlay === overlay, overlay.superview === pdfView,
-                  pdfView.appState?.outlineFocusGeneration == focusGeneration,
+                  pdfView.appState?.readingFocusGeneration == focusGeneration,
                   pdfView.appState?.canFocusReaderContent != false,
                   pdfView.appState == nil || pdfView.appState?.activeReaderController === pdfView else { return false }
             return true

@@ -24,7 +24,7 @@ extension AppState {
         saveSnapshot(snapshot, for: selectedTabID)
     }
 
-    func prepareForSelectedReaderChange() {
+    func prepareForSelectedReaderChange(keepingTabSwitcherOpen: Bool = false) {
         if let document = selectedTab?.document {
             let hasContents = (document.outlineRoot?.numberOfChildren ?? 0) > 0
             if isOutlineVisible && !hasContents {
@@ -43,14 +43,9 @@ extension AppState {
         outlineReadingDestination = nil
         outlineReadingItemID = nil
         keyboardController.cancelInput()
-        if isAIConversationHistoryPresented || isAIExplanationHistoryPresented || isHighlightsPresented || isPDFQuickOpenPresented {
-            isAIConversationHistoryPresented = false
-            isAIExplanationHistoryPresented = false
-            isHighlightsPresented = false
-            isPDFQuickOpenPresented = false
-            pdfQuickOpenSearch.endSearching()
-            highlightItems = []
-            restoreFocusAfterSwitcher()
+        if let list = presentedReaderList {
+            if list == .tabs, keepingTabSwitcherOpen || tabBeforeSwitcher == selectedTabID { return }
+            dismissReaderList(list)
         } else {
             focusActiveReaderSoon()
         }
@@ -79,32 +74,11 @@ extension AppState {
     }
 
     var hasBlockingReaderPresentation: Bool {
-        isTabSwitcherPresented || isAIConversationHistoryPresented || isAIExplanationHistoryPresented || isHighlightsPresented || isPDFQuickOpenPresented
-            || NSApp?.modalWindow != nil || readerWindow?.attachedSheet != nil
+        presentedReaderList != nil || NSApp?.modalWindow != nil || readerWindow?.attachedSheet != nil
     }
 
     var canFocusReaderContent: Bool {
         !hasBlockingReaderPresentation && readerWindow?.isKeyWindow != false
-    }
-
-    func rememberFocusBeforeSwitcher() {
-        keyboardController.cancelInput()
-        if !isTabSwitcherPresented && !isAIConversationHistoryPresented && !isAIExplanationHistoryPresented && !isHighlightsPresented && !isPDFQuickOpenPresented {
-            let responder = readerWindow?.firstResponder
-            if let editor = responder as? NSTextView, editor.isFieldEditor,
-               let field = editor.delegate as? NSTextField {
-                responderBeforeSwitcher = field
-            } else {
-                responderBeforeSwitcher = responder
-            }
-            tabBeforeSwitcher = selectedTabID
-        }
-    }
-
-    func restoreFocusAfterSwitcher() {
-        focusActiveReaderSoon(restoring: responderBeforeSwitcher, from: tabBeforeSwitcher)
-        responderBeforeSwitcher = nil
-        tabBeforeSwitcher = nil
     }
 
     func focusActiveReaderSoon(restoring responder: NSResponder? = nil, from sourceTabID: PDFTab.ID? = nil) {
@@ -146,7 +120,7 @@ extension AppState {
     ) {
         let tabID = selectedTabID
         let documentID = selectedTab?.document.map(ObjectIdentifier.init)
-        let generation = outlineFocusGeneration
+        let generation = readingFocusGeneration
         let sourceReaderWindow = readerWindow
         let sourceWindow = window ?? sourceReaderWindow
         let initiatingResponder = sourceWindow?.firstResponder
@@ -154,7 +128,7 @@ extension AppState {
             guard let self, self.selectedTabID == tabID,
                   self.selectedTab?.document.map(ObjectIdentifier.init) == documentID,
                   self.readerWindow === sourceReaderWindow,
-                  self.outlineFocusGeneration == generation,
+                  self.readingFocusGeneration == generation,
                   self.canFocusReaderContent || (allowsInactiveWindow && !self.hasBlockingReaderPresentation),
                   allowsInactiveWindow || sourceWindow?.isKeyWindow != false,
                   sourceWindow?.attachedSheet == nil else { return }

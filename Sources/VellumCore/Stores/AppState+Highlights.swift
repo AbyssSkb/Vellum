@@ -6,31 +6,14 @@ extension AppState {
             showNotification(AppUILanguage.saved().text(.noHighlightsInFile), kind: .warning)
             return
         }
-        rememberFocusBeforeSwitcher()
-        isHighlightsPresented = true
-    }
-
-    func hideHighlights() {
-        isHighlightsPresented = false
-        highlightItems = []
-        restoreFocusAfterSwitcher()
+        presentReaderList(.highlights)
     }
 
     func openHighlight(_ item: HighlightListItem) {
-        guard isHighlightsPresented, highlightItems.contains(where: { $0.id == item.id }) else { return }
-        isHighlightsPresented = false
-        highlightItems = []
-        responderBeforeSwitcher = nil
-        tabBeforeSwitcher = nil
-        focusReaderContent()
-        activeReaderController?.vimSelectHighlight(item)
-    }
-
-    func nextHighlight() {
-        activeReaderController?.vimNavigateHighlight(1)
-    }
-
-    func previousHighlight() {
-        activeReaderController?.vimNavigateHighlight(-1)
+        guard highlightItems.contains(where: { $0.id == item.id }) else { return }
+        dismissReaderList(.highlights, restoreFocus: false) {
+            focusReaderContent()
+            activeReaderController?.vimSelectHighlight(item)
+        }
     }
 }

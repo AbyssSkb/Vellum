@@ -457,7 +457,7 @@ struct PDFOutlineCoordinatorTests {
         let tab = PDFTab(url: nil, document: document)
         _ = appState.tabStore.openInNewTabs([tab])
         appState.isOutlineVisible = true
-        appState.outlineFocusGeneration = 1
+        appState.readingFocusGeneration = 1
         let outline = PDFOutlineKeyView(frame: NSRect(x: 0, y: 0, width: 256, height: 320))
         outline.appState = appState
         let field = NSTextField(frame: NSRect(x: 270, y: 20, width: 200, height: 24))
@@ -518,7 +518,7 @@ struct PDFOutlineCoordinatorTests {
         let tab = PDFTab(url: nil, document: document)
         _ = appState.tabStore.openInNewTabs([tab])
         appState.isOutlineVisible = true
-        appState.outlineFocusGeneration = 1
+        appState.readingFocusGeneration = 1
         let outline = PDFOutlineKeyView(frame: NSRect(x: 0, y: 0, width: 256, height: 320))
         outline.appState = appState
         let field = NSTextField(frame: NSRect(x: 270, y: 20, width: 200, height: 24))
@@ -555,10 +555,10 @@ struct PDFOutlineCoordinatorTests {
         case .close: appState.isOutlineVisible = false
         case .tab: _ = appState.tabStore.openInNewTabs([PDFTab(url: nil, document: document)])
         case .document: appState.tabStore.replaceDocument(for: tab.id, with: PDFDocument())
-        case .generation: appState.outlineFocusGeneration += 1
-        case .tabSwitcher: appState.isTabSwitcherPresented = true
-        case .conversationHistory: appState.isAIConversationHistoryPresented = true
-        case .explanationHistory: appState.isAIExplanationHistoryPresented = true
+        case .generation: appState.readingFocusGeneration += 1
+        case .tabSwitcher: appState.presentReaderList(.tabs)
+        case .conversationHistory: appState.presentReaderList(.conversationHistory)
+        case .explanationHistory: appState.presentReaderList(.explanationHistory)
         case .sheet: window.beginSheet(otherWindow, completionHandler: nil)
         case .otherWindow:
             window.setKeyForTesting(false)
@@ -593,7 +593,7 @@ struct PDFOutlineCoordinatorTests {
         let tab = PDFTab(url: nil, document: document)
         _ = appState.tabStore.openInNewTabs([tab])
         appState.isOutlineVisible = true
-        appState.outlineFocusGeneration = 1
+        appState.readingFocusGeneration = 1
         let host = NSHostingView(rootView: OutlineSidebar(tab: tab).environmentObject(appState))
         host.frame = NSRect(x: 0, y: 0, width: 256, height: 320)
         let reader = VellumPDFView(frame: NSRect(x: 256, y: 0, width: 400, height: 320))

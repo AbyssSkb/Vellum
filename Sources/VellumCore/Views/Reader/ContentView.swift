@@ -60,29 +60,24 @@ public struct ContentView: View {
                     .background(VellumColors.backgroundDeepColor)
                 }
 
-                .allowsHitTesting(!appState.isTabSwitcherPresented && !appState.isHighlightsPresented && !appState.isPDFQuickOpenPresented)
-                .accessibilityHidden(appState.isTabSwitcherPresented || appState.isHighlightsPresented || appState.isPDFQuickOpenPresented)
+                .allowsHitTesting(appState.presentedReaderList?.blocksBackgroundInteraction != true)
+                .accessibilityHidden(appState.presentedReaderList?.blocksBackgroundInteraction == true)
 
-                if appState.isTabSwitcherPresented {
+                switch appState.presentedReaderList {
+                case .tabs:
                     TabSwitcherOverlay()
                         .clipShape(readerShape)
                         .padding(.top, 46)
-                }
-
-                if appState.isAIConversationHistoryPresented {
+                case .conversationHistory:
                     AIConversationHistorySwitcherOverlay()
-                }
-
-                if appState.isAIExplanationHistoryPresented {
+                case .explanationHistory:
                     AIExplanationHistorySwitcherOverlay()
-                }
-
-                if appState.isHighlightsPresented {
+                case .highlights:
                     HighlightSwitcherOverlay()
-                }
-
-                if appState.isPDFQuickOpenPresented {
+                case .quickOpen:
                     PDFQuickOpenOverlay(search: appState.pdfQuickOpenSearch)
+                case nil:
+                    EmptyView()
                 }
             }
             .overlay(alignment: .top) {

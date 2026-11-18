@@ -18,7 +18,7 @@ struct OutlineSidebar: View {
                         items: items,
                         tabID: tab.id,
                         documentID: ObjectIdentifier(document),
-                        focusGeneration: appState.outlineFocusGeneration,
+                        focusGeneration: appState.readingFocusGeneration,
                         appState: appState,
                         language: language
                     )
