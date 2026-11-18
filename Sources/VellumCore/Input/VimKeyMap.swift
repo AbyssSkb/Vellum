@@ -110,7 +110,7 @@ enum VimKeyMap {
         case "l":
             return .scrollRight
         case "a":
-            return .explainHighlightSelection
+            return .explainSelection
         case "i":
             return .startAIConversation
         case "K":

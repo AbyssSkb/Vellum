@@ -201,10 +201,6 @@ public final class AppState: ObservableObject {
         }
     }
 
-    func handleVimCommand(_ command: VimCommand) {
-        vimCommandDispatcher.perform(command, on: self)
-    }
-
     func showTabSwitcher() {
         guard hasOpenTabs else { return }
         saveActiveReaderState()
@@ -308,8 +304,6 @@ public final class AppState: ObservableObject {
             }
             .sorted { $0.updatedAt > $1.updatedAt }
     }
-
-    private let vimCommandDispatcher = VimCommandDispatcher()
 }
 
 extension AppState: KeyboardControllerDelegate {}

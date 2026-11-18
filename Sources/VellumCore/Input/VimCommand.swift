@@ -39,7 +39,7 @@ enum VimCommand: Equatable, Sendable {
     case nextHighlight
     case previousHighlight
     case cycleHighlightColor
-    case explainHighlightSelection
+    case explainSelection
     case startAIConversation
     case lookupDictionary
     case showAIExplanationHistory

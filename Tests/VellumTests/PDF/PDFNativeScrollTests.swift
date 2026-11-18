@@ -72,7 +72,7 @@ struct PDFNativeScrollTests {
         let scrollView = try #require(view.pdfScrollView)
         let before = try #require(view.currentPageState()).pointOnPage.y
 
-        VimCommandDispatcher().perform(try #require(VimKeyMap.command(for: key)), on: appState)
+        appState.handleVimCommand(try #require(VimKeyMap.command(for: key)))
         view.animationState.scrollTimer?.invalidate()
         for _ in 0..<60 {
             view.animationState.lastScrollTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0

@@ -84,57 +84,71 @@ struct AppStateReaderControllerTests {
         _ = appState.tabStore.openInNewTabs([tab])
         appState.setActiveReaderController(reader, for: tab.id)
 
-        appState.scrollBy(x: 3, y: -7)
-        appState.moveByPage(2)
-        appState.goToFirstPage()
-        appState.goToLastPage()
-        appState.goToPage(12)
-        appState.jumpBack()
-        appState.jumpForward()
-        appState.beginSearch()
-        appState.searchSelectedText()
-        appState.beginWordJump()
-        appState.beginLinkJump()
-        appState.beginLinkPreview()
-        appState.searchNext()
-        appState.searchPrevious()
-        appState.searchBy(3)
-        appState.restoreTextSelection()
-        appState.materializeSearchSelection()
-        appState.copySelection()
-        appState.highlightSelection()
-        appState.explainHighlightSelection()
-        appState.startAIConversation()
-        appState.zoom(by: 1.25)
-        appState.zoomToPageFit()
-        appState.zoomToFit()
+        let routes: [(VimCommand, RecordingReaderController.Action)] = [
+            (.scrollDown, .scroll(x: 0, y: -VimCommandMetrics.lineScrollDelta)),
+            (.scrollUp, .scroll(x: 0, y: VimCommandMetrics.lineScrollDelta)),
+            (.largeScrollDown, .scroll(x: 0, y: -VimCommandMetrics.largeScrollDelta)),
+            (.largeScrollUp, .scroll(x: 0, y: VimCommandMetrics.largeScrollDelta)),
+            (.extraLargeScrollDown, .scroll(x: 0, y: -VimCommandMetrics.extraLargeScrollDelta)),
+            (.extraLargeScrollUp, .scroll(x: 0, y: VimCommandMetrics.extraLargeScrollDelta)),
+            (.scrollLeft, .scroll(x: -VimCommandMetrics.horizontalScrollDelta, y: 0)),
+            (.scrollRight, .scroll(x: VimCommandMetrics.horizontalScrollDelta, y: 0)),
+            (.pageDown, .moveByPage(1)), (.pageUp, .moveByPage(-1)),
+            (.firstPage, .firstPage), (.lastPage, .lastPage), (.jumpToPage(12), .goToPage(12)),
+            (.jumpBack, .jumpBack), (.jumpForward, .jumpForward),
+            (.beginSearch, .beginSearch), (.searchSelectedText, .searchSelectedText),
+            (.beginWordJump, .beginWordJump), (.beginLinkJump, .beginLinkJump), (.beginLinkPreview, .beginLinkPreview),
+            (.searchNext, .searchNext), (.searchPrevious, .searchPrevious),
+            (.restoreTextSelection, .restoreTextSelection), (.materializeSearchSelection, .materializeSearchSelection),
+            (.copySelection, .copySelection), (.highlightSelection, .highlightSelection),
+            (.nextHighlight, .navigateHighlight(1)), (.previousHighlight, .navigateHighlight(-1)),
+            (.explainSelection, .explainSelection), (.startAIConversation, .startAIConversation),
+            (.lookupDictionary, .lookupDictionary),
+            (.zoomIn, .zoom(VimCommandMetrics.zoomStepFactor)), (.zoomOut, .zoom(1 / VimCommandMetrics.zoomStepFactor)),
+            (.zoomPageFit, .zoomPageFit), (.zoomFit, .zoomFit)
+        ]
+        for (command, _) in routes {
+            appState.handleVimCommand(command)
+        }
+        #expect(reader.actions == routes.map(\.1))
+    }
 
+    @Test
+    func countedCommandsCombineNavigationAndLeaveSingleActionsUnrepeated() throws {
+        let preferences = try TestPreferences()
+        defer { preferences.cleanup() }
+        let state = makeTestAppState(defaults: preferences.defaults)
+        let first = PDFTab(url: nil, document: nil)
+        let second = PDFTab(url: nil, document: nil)
+        let reader = RecordingReaderController()
+        _ = state.tabStore.openInNewTabs([first, second])
+        state.setActiveReaderController(reader, for: second.id)
+
+        state.handleVimCommand(.counted(.pageDown, Int.max))
+        state.handleVimCommand(.counted(.pageUp, 4))
+        state.handleVimCommand(.counted(.scrollDown, 10))
+        state.handleVimCommand(.counted(.searchNext, 3))
+        state.handleVimCommand(.counted(.searchPrevious, 2))
+        state.handleVimCommand(.counted(.copySelection, 5))
         #expect(reader.actions == [
-            .scroll(x: 3, y: -7),
-            .moveByPage(2),
-            .firstPage,
-            .lastPage,
-            .goToPage(12),
-            .jumpBack,
-            .jumpForward,
-            .beginSearch,
-            .searchSelectedText,
-            .beginWordJump,
-            .beginLinkJump,
-            .beginLinkPreview,
-            .searchNext,
-            .searchPrevious,
-            .searchBy(3),
-            .restoreTextSelection,
-            .materializeSearchSelection,
-            .copySelection,
-            .highlightSelection,
-            .explainHighlightSelection,
-            .startAIConversation,
-            .zoom(1.25),
-            .zoomPageFit,
-            .zoomFit
+            .moveByPage(VimInputController.maximumRepeatCount), .moveByPage(-4),
+            .scroll(x: 0, y: -VimCommandMetrics.lineScrollDelta * 10),
+            .searchBy(3), .searchBy(-2), .copySelection
         ])
+
+        state.handleVimCommand(.previousTab)
+        #expect(state.selectedTabID == first.id)
+        state.handleVimCommand(.nextTab)
+        #expect(state.selectedTabID == second.id)
+        state.handleVimCommand(.counted(.closeTab, 5))
+        #expect(state.tabs.map(\.id) == [first.id])
+
+        let colorKey = AppPreferenceKeys.defaultHighlightColor
+        let savedColor = UserDefaults.standard.object(forKey: colorKey)
+        defer { UserDefaults.standard.set(savedColor, forKey: colorKey) }
+        let color = state.selectedHighlightColor
+        state.handleVimCommand(.counted(.cycleHighlightColor, 5))
+        #expect(state.selectedHighlightColor == color.next)
     }
 
     @Test
@@ -151,7 +165,7 @@ struct AppStateReaderControllerTests {
         appState.setActiveReaderController(selectedReader, for: selectedTab.id)
         appState.setActiveReaderController(otherReader, for: otherTab.id)
 
-        appState.goToPage(5)
+        appState.handleVimCommand(.jumpToPage(5))
 
         #expect(selectedReader.actions == [.goToPage(5)])
         #expect(otherReader.actions == [])
@@ -169,7 +183,7 @@ struct AppStateReaderControllerTests {
         _ = appState.tabStore.openInNewTabs([firstTab, secondTab])
         appState.setActiveReaderController(reader, for: secondTab.id)
         appState.selectPreviousTab()
-        appState.goToPage(7)
+        appState.handleVimCommand(.jumpToPage(7))
 
         #expect(appState.activeReaderController == nil)
         #expect(reader.actions == [])
@@ -215,7 +229,7 @@ struct AppStateReaderControllerTests {
         _ = appState.tabStore.openInNewTabs([otherTab, currentTab])
         appState.setActiveReaderController(reader, for: currentTab.id)
 
-        appState.showTabSwitcher()
+        appState.handleVimCommand(.showTabSwitcher)
 
         #expect(appState.isTabSwitcherPresented)
         #expect(appState.snapshotForSelectedTab() == snapshot)
@@ -271,7 +285,7 @@ struct AppStateReaderControllerTests {
             documentKey: "/tmp/other.pdf"
         ))
 
-        appState.showAIConversationHistory()
+        appState.handleVimCommand(.showAIConversationHistory)
 
         #expect(appState.isAIConversationHistoryPresented)
         #expect(appState.aiConversationHistory.map(\.selectedText) == ["current"])
@@ -319,7 +333,7 @@ struct AppStateReaderControllerTests {
             updatedAt: Date(timeIntervalSince1970: 4)
         ))
 
-        appState.showAIExplanationHistory()
+        appState.handleVimCommand(.showAIExplanationHistory)
 
         #expect(appState.isAIExplanationHistoryPresented)
         #expect(appState.aiExplanationHistory.map(\.selectedText) == ["transient", "saved"])
@@ -592,7 +606,15 @@ private final class RecordingReaderController: ReaderController {
     }
 
     func vimExplainSelectedHighlight() {
-        actions.append(.explainHighlightSelection)
+        actions.append(.explainSelection)
+    }
+
+    func vimNavigateHighlight(_ direction: Int) {
+        actions.append(.navigateHighlight(direction))
+    }
+
+    func vimLookupDictionary() {
+        actions.append(.lookupDictionary)
     }
 
     func vimStartAIConversation() {
@@ -636,7 +658,9 @@ private final class RecordingReaderController: ReaderController {
         case materializeSearchSelection
         case copySelection
         case highlightSelection
-        case explainHighlightSelection
+        case navigateHighlight(Int)
+        case lookupDictionary
+        case explainSelection
         case startAIConversation
         case zoom(CGFloat)
         case zoomPageFit

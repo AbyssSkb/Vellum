@@ -89,7 +89,7 @@ struct FileFeedbackTests {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }
         let language = AppUILanguage.saved()
-        fixture.state.restoreClosedPDFTab()
+        fixture.state.handleVimCommand(.restoreClosedTab)
         #expect(fixture.toasts.first?.message == language.text(.noClosedTabs))
         let url = fixture.url("closed.pdf")
         try fixture.writePDF(to: url)

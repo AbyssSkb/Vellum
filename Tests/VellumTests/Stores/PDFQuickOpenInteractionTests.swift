@@ -169,7 +169,7 @@ struct PDFQuickOpenInteractionTests {
             host = NSHostingView(rootView: AnyView(Presentation(state: state)))
             host.frame = window.contentView?.bounds ?? .zero
             window.contentView?.addSubview(host)
-            state.showPDFQuickOpen()
+            state.handleVimCommand(.showPDFQuickOpen)
             host.layoutSubtreeIfNeeded()
         }
 
