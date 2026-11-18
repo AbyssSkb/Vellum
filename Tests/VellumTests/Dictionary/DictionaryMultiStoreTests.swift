@@ -31,7 +31,7 @@ struct DictionaryMultiStoreTests {
         )
         #expect(try await store.lookup("hello", at: urls[0])?.html == "first")
         #expect(try await store.resource("style.css", at: urls[0]) == Data("first".utf8))
-        await store.invalidateCache(at: urls[0])
+        await store.discardCachedArchive(at: urls[0])
         #expect(try await store.lookup("hello", at: urls[0])?.html == "updated")
         #expect(try await store.resource("style.css", at: urls[0]) == Data("updated".utf8))
         #expect(try await store.lookup("hello", at: urls[1])?.html == "second")
@@ -54,9 +54,9 @@ struct DictionaryMultiStoreTests {
         try await store.setPasscode(registrationCode: code, userID: "user@example.com", at: second)
         #expect(try await store.lookup("你好", at: first)?.html == "世界")
         #expect(try await store.lookup("你好", at: second)?.html == "世界")
-        await store.invalidateCache(at: first)
+        await store.discardCachedArchive(at: first)
         #expect(try await store.lookup("你好", at: first)?.html == "世界")
-        await store.invalidate(at: first)
+        await store.forgetDictionary(at: first)
         await #expect(throws: DictionaryError.dictionaryPasscodeRequired) { try await store.lookup("你好", at: first) }
         #expect(try await store.lookup("你好", at: second)?.html == "世界")
     }
@@ -78,7 +78,7 @@ struct DictionaryMultiStoreTests {
         #expect(try await store.lookup("word", at: urls[1])?.html == "old")
         #expect(try await store.lookup("word", at: urls[4])?.html == "old")
         #expect(try await store.lookup("word", at: urls[0])?.html == "old")
-        await store.invalidate(at: urls[0])
+        await store.forgetDictionary(at: urls[0])
         #expect(try await store.lookup("word", at: urls[0])?.html == "new")
     }
 }

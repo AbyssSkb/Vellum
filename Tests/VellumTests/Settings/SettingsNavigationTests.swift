@@ -555,7 +555,7 @@ struct SettingsNavigationTests {
             window = NSWindow(contentRect: NSRect(x: 60, y: 60, width: 900, height: 640),
                 styleMask: [.titled, .closable], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
-            host = NSHostingView(rootView: AnyView(AISettingsView(navigation: navigation)
+            host = NSHostingView(rootView: AnyView(SettingsRootView(navigation: navigation)
                 .defaultAppStorage(preferences.defaults)))
             window.contentView = host
             window.makeKeyAndOrderFront(nil)

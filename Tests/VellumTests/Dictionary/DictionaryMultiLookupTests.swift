@@ -215,9 +215,9 @@ struct DictionaryMultiLookupTests {
             for (key, value) in zip(keys, saved) {
                 if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
             }
-            Task { await DictionaryStore.shared.invalidate() }
+            Task { await DictionaryStore.shared.forgetAllDictionaries() }
         }
-        await DictionaryStore.shared.invalidate()
+        await DictionaryStore.shared.forgetAllDictionaries()
         let view = DictionaryResultsView()
         view.frame = NSRect(x: 0, y: 0, width: 600, height: 620)
         let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)

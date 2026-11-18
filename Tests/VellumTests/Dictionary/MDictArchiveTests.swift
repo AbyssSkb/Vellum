@@ -231,7 +231,7 @@ struct MDictArchiveTests {
         #expect(try await store.lookup("world", at: files.mdx) == nil)
         #expect(try await store.resource("new.mp3", at: files.mdx) == nil)
 
-        await store.invalidate()
+        await store.forgetAllDictionaries()
 
         #expect(try await store.lookup("hello", at: files.mdx)?.html == "replacement")
         #expect(try await store.lookup("world", at: files.mdx)?.html == "new word")

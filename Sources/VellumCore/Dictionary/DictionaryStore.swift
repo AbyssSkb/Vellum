@@ -20,20 +20,29 @@ public actor DictionaryStore {
 
     public init() {}
 
-    public func invalidate() {
+    public func forgetAllDictionaries() {
         dictionaries.removeAll()
         passcodes.removeAll()
     }
 
-    public func invalidate(at location: URL) {
+    public func forgetDictionary(at location: URL) {
         let location = location.standardizedFileURL
         dictionaries.removeValue(forKey: location)
         passcodes.removeValue(forKey: location)
     }
 
-    public func invalidateCache(at location: URL) {
+    public func discardCachedArchive(at location: URL) {
         dictionaries.removeValue(forKey: location.standardizedFileURL)
     }
+
+    @available(*, deprecated, renamed: "forgetAllDictionaries()")
+    public func invalidate() { forgetAllDictionaries() }
+
+    @available(*, deprecated, renamed: "forgetDictionary(at:)")
+    public func invalidate(at location: URL) { forgetDictionary(at: location) }
+
+    @available(*, deprecated, renamed: "discardCachedArchive(at:)")
+    public func invalidateCache(at location: URL) { discardCachedArchive(at: location) }
 
     public func setPasscode(registrationCode: String, userID: String, at location: URL) throws {
         guard let value = MDictPasscode(registrationCode: registrationCode, userID: userID) else {

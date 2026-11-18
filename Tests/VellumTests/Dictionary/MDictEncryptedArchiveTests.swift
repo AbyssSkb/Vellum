@@ -41,7 +41,7 @@ struct MDictEncryptedArchiveTests {
             try await store.resource("missing.css", at: directory.appendingPathComponent("missing.mdx"))
         }
         #expect(try await store.lookup("你好", at: mdx)?.html == "世界")
-        await store.invalidate()
+        await store.forgetAllDictionaries()
         await #expect(throws: DictionaryError.dictionaryPasscodeRequired) {
             try await store.lookup("你好", at: mdx)
         }

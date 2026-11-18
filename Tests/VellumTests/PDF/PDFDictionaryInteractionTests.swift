@@ -225,7 +225,7 @@ struct PDFDictionaryInteractionTests {
             popover.lookup("another")
             if cancel {
                 view.dismissDictionaryPopover()
-                await DictionaryStore.shared.invalidate()
+                await DictionaryStore.shared.forgetAllDictionaries()
                 await nextTestMainQueueTurn()
                 #expect(currentToast(in: window) == nil)
                 #expect(!view.isDictionaryInteractionActive)
@@ -269,7 +269,7 @@ struct PDFDictionaryInteractionTests {
             UserDefaults.standard.set(location.path, forKey: AppPreferenceKeys.dictionaryPath)
             popover.lookup("hello")
             try await waitForTestCondition("The replacement entry is ready", dispatchAppKitEvents: true) { !popover.isLoading }
-            await DictionaryStore.shared.invalidate()
+            await DictionaryStore.shared.forgetAllDictionaries()
             await nextTestMainQueueTurn()
             #expect(currentToast(in: window) == nil)
             #expect(view.dictionaryPopover === popover)
@@ -305,7 +305,7 @@ struct PDFDictionaryInteractionTests {
                 window.close()
             }
             await nextTestMainQueueTurn()
-            await DictionaryStore.shared.invalidate()
+            await DictionaryStore.shared.forgetAllDictionaries()
             await nextTestMainQueueTurn()
 
             #expect(currentToast(in: window) == nil)

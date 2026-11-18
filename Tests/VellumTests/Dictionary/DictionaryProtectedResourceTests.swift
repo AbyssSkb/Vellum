@@ -16,8 +16,8 @@ struct DictionaryProtectedResourceTests {
         let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures")
         try FileManager.default.copyItem(at: fixtures.appendingPathComponent("v2-header-1.mdd"),
                                          to: directory.appendingPathComponent("sample.mdd"))
-        await DictionaryStore.shared.invalidate()
-        defer { Task { await DictionaryStore.shared.invalidate() } }
+        await DictionaryStore.shared.forgetAllDictionaries()
+        defer { Task { await DictionaryStore.shared.forgetAllDictionaries() } }
 
         let handler = DictionaryResourceHandler()
         let webView = WKWebView(frame: .zero)
@@ -48,7 +48,7 @@ struct DictionaryProtectedResourceTests {
         try await Task.sleep(for: .milliseconds(50))
         #expect(reports.count == 2, "Canceled requests from the previous document must not report errors")
         handler.stop()
-        await DictionaryStore.shared.invalidate()
+        await DictionaryStore.shared.forgetAllDictionaries()
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -58,8 +58,8 @@ struct DictionaryProtectedResourceTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let mdx = directory.appendingPathComponent("sample.mdx")
         try MDictFixture(entries: [("hello", Data("hello".utf8))]).data.write(to: mdx)
-        await DictionaryStore.shared.invalidate()
-        defer { Task { await DictionaryStore.shared.invalidate() } }
+        await DictionaryStore.shared.forgetAllDictionaries()
+        defer { Task { await DictionaryStore.shared.forgetAllDictionaries() } }
         let handler = DictionaryResourceHandler()
         let webView = WKWebView(frame: .zero)
         handler.setDocument("hello", at: DictionaryPage.entryURL(id: UUID()), location: mdx)
@@ -71,7 +71,7 @@ struct DictionaryProtectedResourceTests {
         #expect((task.error as? URLError)?.code == .fileDoesNotExist)
         #expect(reports == 0)
         handler.stop()
-        await DictionaryStore.shared.invalidate()
+        await DictionaryStore.shared.forgetAllDictionaries()
     }
 }
 

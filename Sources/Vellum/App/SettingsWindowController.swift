@@ -27,7 +27,7 @@ final class SettingsWindowController: NSWindowController {
         window.contentMinSize = Self.minimumContentSize
         window.standardWindowButton(.zoomButton)?.isEnabled = true
 
-        let hostingView = NSHostingView(rootView: AISettingsView(navigation: navigation))
+        let hostingView = NSHostingView(rootView: SettingsRootView(navigation: navigation))
         hostingView.frame = NSRect(origin: .zero, size: Self.contentSize)
         hostingView.autoresizingMask = [.width, .height]
         window.contentView = hostingView

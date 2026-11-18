@@ -257,7 +257,7 @@ struct GeneralSettingsView: View {
 
     private func removeDictionary(_ location: URL) {
         saveDictionaries(dictionaryLocations.filter { $0 != location })
-        Task { await DictionaryStore.shared.invalidate(at: location) }
+        Task { await DictionaryStore.shared.forgetDictionary(at: location) }
     }
 
     private func chooseDictionaryFile() {
@@ -273,7 +273,7 @@ struct GeneralSettingsView: View {
                 var locations = dictionaryLocations
                 for url in panel.urls.map(\.standardizedFileURL) {
                     if locations.contains(url) {
-                        await DictionaryStore.shared.invalidateCache(at: url)
+                        await DictionaryStore.shared.discardCachedArchive(at: url)
                     } else {
                         locations.append(url)
                     }

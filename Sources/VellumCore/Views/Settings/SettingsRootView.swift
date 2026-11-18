@@ -1,6 +1,6 @@
 import SwiftUI
 
-public struct AISettingsView: View {
+public struct SettingsRootView: View {
     @AppStorage(AppPreferenceKeys.appLanguage) private var appLanguage = AppUILanguage.systemDefault().rawValue
     @ObservedObject private var navigation: SettingsNavigation
 
@@ -111,6 +111,9 @@ public struct AISettingsView: View {
     }
 
 }
+
+@available(*, deprecated, renamed: "SettingsRootView")
+public typealias AISettingsView = SettingsRootView
 
 public enum SettingsPage: String, CaseIterable, Identifiable {
     case general
