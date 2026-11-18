@@ -30,8 +30,23 @@ struct VisualLineGeometryTests {
         ])
 
         #expect(segments.count == 2)
-        #expect(segments[0].map(\VimTextLineCharacter.globalOffset) == [0, 1])
-        #expect(segments[1].map(\VimTextLineCharacter.globalOffset) == [2])
+        #expect(segments[0].map(\VisualLineCharacter.sourceIndex) == [0, 1])
+        #expect(segments[1].map(\VisualLineCharacter.sourceIndex) == [2])
+    }
+
+    @Test
+    func selectionLinesPreserveSourceIndicesAcrossRowsAndColumns() {
+        let lines = VisualLineGeometry.lines(for: [
+            character(offset: 81, minX: 0, maxX: 10, centerY: 60),
+            character(offset: 73, minX: 125, maxX: 135),
+            character(offset: 42, minX: 11, maxX: 21),
+            character(offset: 40, minX: 0, maxX: 10)
+        ], onPageAt: 2)
+
+        #expect(lines.map { $0.characters.map(\.sourceIndex) } == [[40, 42], [73], [81]])
+        #expect(lines.map(\.startOffset) == [40, 73, 81])
+        #expect(lines.map(\.endOffset) == [43, 74, 82])
+        #expect(lines.allSatisfy { $0.pageIndex == 2 })
     }
 
     @Test
@@ -115,9 +130,9 @@ struct VisualLineGeometryTests {
         maxX: CGFloat,
         centerY: CGFloat = 100,
         height: CGFloat = 10
-    ) -> VimTextLineCharacter {
-        VimTextLineCharacter(
-            globalOffset: offset,
+    ) -> VisualLineCharacter {
+        VisualLineCharacter(
+            sourceIndex: offset,
             minX: minX,
             centerX: (minX + maxX) / 2,
             maxX: maxX,
@@ -132,7 +147,7 @@ struct VisualLineGeometryTests {
         y: CGFloat,
         minX: CGFloat,
         maxX: CGFloat
-    ) -> VimTextLine {
+    ) -> VisualLine {
         let width = (maxX - minX) / 3
         let characters = (0..<3).map { index in
             character(
@@ -143,7 +158,7 @@ struct VisualLineGeometryTests {
             )
         }
 
-        return VimTextLine(
+        return VisualLine(
             pageIndex: page,
             startOffset: start,
             endOffset: start + characters.count,

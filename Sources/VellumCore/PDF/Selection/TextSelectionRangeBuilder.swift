@@ -2,7 +2,7 @@ import Foundation
 
 enum TextSelectionRangeBuilder {
     static func pageRanges(
-        for line: VimTextLine,
+        for line: VisualLine,
         startSlot rawStartSlot: Int,
         endSlot rawEndSlot: Int,
         pageStart: Int
@@ -12,7 +12,7 @@ enum TextSelectionRangeBuilder {
         guard endSlot > startSlot else { return [] }
 
         let offsets = line.characters[startSlot..<endSlot]
-            .map { $0.globalOffset - pageStart }
+            .map { $0.sourceIndex - pageStart }
             .sorted()
 
         return contiguousRanges(from: offsets)

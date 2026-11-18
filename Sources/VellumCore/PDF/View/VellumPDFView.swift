@@ -39,9 +39,9 @@ struct MouseTextSelectionEndpoint {
 private final class MouseTextSelectionCachedLines {
     weak var page: PDFPage?
     let characterCount: Int
-    let value: [VimTextLine]
+    let value: [VisualLine]
 
-    init(page: PDFPage, characterCount: Int, value: [VimTextLine]) {
+    init(page: PDFPage, characterCount: Int, value: [VisualLine]) {
         self.page = page
         self.characterCount = characterCount
         self.value = value
@@ -852,7 +852,7 @@ final class VellumPDFView: PDFView {
     private func mouseTextSelectionCharacterEndpoint(
         pointOnPage: NSPoint,
         requiresCharacterHit: Bool,
-        lines: [VimTextLine],
+        lines: [VisualLine],
         characterCount: Int
     ) -> MouseTextSelectionEndpoint? {
         guard let line = mouseTextSelectionLine(at: pointOnPage, in: lines) else { return nil }
@@ -864,7 +864,7 @@ final class VellumPDFView: PDFView {
             return nil
         }
 
-        let lowerOffset = min(max(character.globalOffset, 0), characterCount)
+        let lowerOffset = min(max(character.sourceIndex, 0), characterCount)
         let upperOffset = min(max(lowerOffset + 1, 0), characterCount)
         return MouseTextSelectionEndpoint(pageIndex: line.pageIndex, lowerOffset: lowerOffset, upperOffset: upperOffset)
     }
@@ -872,7 +872,7 @@ final class VellumPDFView: PDFView {
     private func mouseTextSelectionLines(
         on page: PDFPage,
         pageIndex: Int
-    ) -> [VimTextLine] {
+    ) -> [VisualLine] {
         if mouseTextSelectionCacheDocument !== document {
             mouseTextSelectionCacheDocument = document
             mouseTextSelectionLineCache.removeAllObjects()
@@ -886,10 +886,10 @@ final class VellumPDFView: PDFView {
         }
 
         let pageText = page.string as NSString?
-        var characters: [VimTextLineCharacter] = []
-        for characterIndex in 0..<page.numberOfCharacters {
-            guard !isNewlineCharacter(at: characterIndex, in: pageText),
-                  let characterSelection = page.selection(for: NSRange(location: characterIndex, length: 1)),
+        var characters: [VisualLineCharacter] = []
+        for pageCharacterIndex in 0..<page.numberOfCharacters {
+            guard !isNewlineCharacter(at: pageCharacterIndex, in: pageText),
+                  let characterSelection = page.selection(for: NSRange(location: pageCharacterIndex, length: 1)),
                   characterSelection.string?.isEmpty == false else {
                 continue
             }
@@ -898,8 +898,8 @@ final class VellumPDFView: PDFView {
             guard bounds.width > 0, bounds.height > 0 else { continue }
 
             characters.append(
-                VimTextLineCharacter(
-                    globalOffset: characterIndex,
+                VisualLineCharacter(
+                    sourceIndex: pageCharacterIndex,
                     minX: bounds.minX,
                     centerX: bounds.midX,
                     maxX: bounds.maxX,
@@ -909,41 +909,7 @@ final class VellumPDFView: PDFView {
             )
         }
 
-        let sortedCharacters = characters.sorted {
-            if abs($0.centerY - $1.centerY) > 2 {
-                return $0.centerY > $1.centerY
-            }
-            return $0.centerX < $1.centerX
-        }
-
-        var grouped: [[VimTextLineCharacter]] = []
-        for character in sortedCharacters {
-            if let last = grouped.indices.last,
-               let reference = grouped[last].first {
-                let threshold = max(2.0, max(reference.height, character.height) * 0.65)
-                if abs(reference.centerY - character.centerY) <= threshold {
-                    grouped[last].append(character)
-                    continue
-                }
-            }
-            grouped.append([character])
-        }
-
-        let lines = grouped.flatMap { group in
-            splitVisualLineSegments(group.sorted { $0.centerX < $1.centerX }).map { lineCharacters in
-                let start = lineCharacters.map(\.globalOffset).min() ?? 0
-                let end = lineCharacters.map(\.globalOffset).max().map { $0 + 1 } ?? start
-
-                let midY = lineCharacters.reduce(CGFloat(0)) { $0 + $1.centerY } / CGFloat(lineCharacters.count)
-                return VimTextLine(
-                    pageIndex: pageIndex,
-                    startOffset: start,
-                    endOffset: end,
-                    midY: midY,
-                    characters: lineCharacters
-                )
-            }
-        }
+        let lines = VisualLineGeometry.lines(for: characters, onPageAt: pageIndex)
         mouseTextSelectionLineCache.setObject(
             MouseTextSelectionCachedLines(page: page, characterCount: characterCount, value: lines),
             forKey: cacheKey,
@@ -954,8 +920,8 @@ final class VellumPDFView: PDFView {
 
     private func mouseTextSelectionCharacter(
         at point: NSPoint,
-        in line: VimTextLine
-    ) -> VimTextLineCharacter? {
+        in line: VisualLine
+    ) -> VisualLineCharacter? {
         let candidates = line.characters.filter { character in
             let rect = NSRect(
                 x: character.minX,
@@ -973,14 +939,14 @@ final class VellumPDFView: PDFView {
                 return lhsDistance < rhsDistance
             }
 
-            return lhs.globalOffset < rhs.globalOffset
+            return lhs.sourceIndex < rhs.sourceIndex
         }
     }
 
     private func mouseTextSelectionLine(
         at point: NSPoint,
-        in lines: [VimTextLine]
-    ) -> VimTextLine? {
+        in lines: [VisualLine]
+    ) -> VisualLine? {
         lines.min { lhs, rhs in
             let lhsVerticalDistance = abs(lhs.midY - point.y)
             let rhsVerticalDistance = abs(rhs.midY - point.y)
@@ -1001,7 +967,7 @@ final class VellumPDFView: PDFView {
     }
 
     private func mouseTextSelectionLine(
-        _ line: VimTextLine,
+        _ line: VisualLine,
         contains point: NSPoint
     ) -> Bool {
         guard let first = line.characters.first,

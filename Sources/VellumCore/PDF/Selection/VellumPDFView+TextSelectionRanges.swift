@@ -225,7 +225,7 @@ extension VellumPDFView {
     }
 
     func addVisualLineSelection(
-        line: VimTextLine,
+        line: VisualLine,
         startSlot rawStartSlot: Int,
         endSlot rawEndSlot: Int,
         page: PDFPage,
@@ -301,7 +301,7 @@ extension VellumPDFView {
 
         let lines = textLines(onPageAt: character.pageIndex, pageStarts: pageStarts)
         guard let lineIndex = lines.firstIndex(where: { line in
-            line.characters.contains { $0.globalOffset == character.globalOffset }
+            line.characters.contains { $0.sourceIndex == character.globalOffset }
         }) else { return nil }
 
         let line = lines[lineIndex]

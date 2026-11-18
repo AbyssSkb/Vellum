@@ -13,7 +13,7 @@ struct TextSelectionRangeBuilderTests {
 
     @Test
     func visualLineSlotsAreClampedAndConvertedToPageLocalRanges() {
-        let line = VimTextLine(
+        let line = VisualLine(
             pageIndex: 0,
             startOffset: 100,
             endOffset: 110,
@@ -38,7 +38,7 @@ struct TextSelectionRangeBuilderTests {
 
     @Test
     func emptyOrReversedSlotsProduceNoRanges() {
-        let line = VimTextLine(
+        let line = VisualLine(
             pageIndex: 0,
             startOffset: 0,
             endOffset: 2,
@@ -50,9 +50,9 @@ struct TextSelectionRangeBuilderTests {
         #expect(TextSelectionRangeBuilder.pageRanges(for: line, startSlot: 2, endSlot: 0, pageStart: 0).isEmpty)
     }
 
-    private func character(offset: Int) -> VimTextLineCharacter {
-        VimTextLineCharacter(
-            globalOffset: offset,
+    private func character(offset: Int) -> VisualLineCharacter {
+        VisualLineCharacter(
+            sourceIndex: offset,
             minX: 0,
             centerX: 0,
             maxX: 0,

@@ -65,13 +65,13 @@ enum PDFReferenceTextLayout {
         }
 
         return rows.flatMap { row in
-            let characters = row.map { index in
-                let bounds = glyphs[index].bounds
-                return VimTextLineCharacter(globalOffset: index, minX: bounds.minX, centerX: bounds.midX,
-                                            maxX: bounds.maxX, centerY: bounds.midY, height: bounds.height)
+            let characters = row.map { glyphIndex in
+                let bounds = glyphs[glyphIndex].bounds
+                return VisualLineCharacter(sourceIndex: glyphIndex, minX: bounds.minX, centerX: bounds.midX,
+                                           maxX: bounds.maxX, centerY: bounds.midY, height: bounds.height)
             }.sorted {
                 if $0.centerX != $1.centerX { return $0.centerX < $1.centerX }
-                return glyphs[$0.globalOffset].range.location < glyphs[$1.globalOffset].range.location
+                return glyphs[$0.sourceIndex].range.location < glyphs[$1.sourceIndex].range.location
             }
             let heights = characters.map(\.height).sorted()
             let gap = max(12, heights[heights.count / 2] * 1.8)
@@ -80,7 +80,7 @@ enum PDFReferenceTextLayout {
                 var result = ""
                 var previous: (range: NSRange, bounds: CGRect)?
                 for character in segment {
-                    let glyph = glyphs[character.globalOffset]
+                    let glyph = glyphs[character.sourceIndex]
                     if let previous, glyph.range.location > NSMaxRange(previous.range) {
                         let gap = NSRange(location: NSMaxRange(previous.range), length: glyph.range.location - NSMaxRange(previous.range))
                         if glyph.bounds.minX - previous.bounds.maxX > 0.5,
@@ -92,7 +92,7 @@ enum PDFReferenceTextLayout {
                     bounds = bounds.union(glyph.bounds)
                     previous = (glyph.range, glyph.bounds)
                 }
-                let sizes = segment.map { glyphs[$0.globalOffset].fontSize }.filter { $0 > 0 }.sorted()
+                let sizes = segment.map { glyphs[$0.sourceIndex].fontSize }.filter { $0 > 0 }.sorted()
                 return Line(bounds: bounds, text: result, fontSize: sizes.isEmpty ? 0 : sizes[sizes.count / 2])
             }
         }.sorted {

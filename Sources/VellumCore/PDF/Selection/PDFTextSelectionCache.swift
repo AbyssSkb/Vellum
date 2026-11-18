@@ -51,8 +51,8 @@ final class PDFTextSelectionCache {
         pageIndex: Int,
         pageStart: Int,
         box: PDFDisplayBox,
-        build: () -> [VimTextLine]
-    ) -> [VimTextLine] {
+        build: () -> [VisualLine]
+    ) -> [VisualLine] {
         prepare(document)
         let key = NSNumber(value: pageIndex)
         let characterCount = page.numberOfCharacters
@@ -91,9 +91,9 @@ final class PDFTextSelectionCache {
         let rotation: Int
         let box: PDFDisplayBox
         let bounds: CGRect
-        let value: [VimTextLine]
+        let value: [VisualLine]
 
-        init(page: PDFPage, pageStart: Int, characterCount: Int, box: PDFDisplayBox, bounds: CGRect, value: [VimTextLine]) {
+        init(page: PDFPage, pageStart: Int, characterCount: Int, box: PDFDisplayBox, bounds: CGRect, value: [VisualLine]) {
             self.page = page
             self.pageStart = pageStart
             self.characterCount = characterCount

@@ -45,7 +45,7 @@ struct PDFTextSelectionCacheTests {
         #expect(pages.allSatisfy { $0.characterCountReads == 1 })
         #expect(view.wordForwardOffset(from: 0, in: document, pageStarts: starts) == 6)
         let firstLines = view.textLines(onPageAt: 0, pageStarts: starts)
-        let firstOffsets = firstLines.flatMap(\.characters).map(\.globalOffset).sorted()
+        let firstOffsets = firstLines.flatMap(\.characters).map(\.sourceIndex).sorted()
         #expect(firstOffsets == Array(0..<18) + Array(19..<31))
         #expect(pages[0].stringReads > 0 && pages[0].characterBoundsReads > 0)
         #expect(pages.dropFirst().allSatisfy { $0.stringReads == 0 })
@@ -57,7 +57,7 @@ struct PDFTextSelectionCacheTests {
             #expect(view.wordBackwardOffset(from: 12, in: document, pageStarts: starts) == 6)
             #expect(view.wordEndOffset(from: 0, in: document, pageStarts: starts) == 5)
             #expect(view.textLines(onPageAt: 0, pageStarts: starts)
-                .flatMap(\.characters).map(\.globalOffset).sorted() == firstOffsets)
+                .flatMap(\.characters).map(\.sourceIndex).sorted() == firstOffsets)
         }
 
         #expect(pages.dropFirst().allSatisfy { $0.characterCountReads == 0 && $0.stringReads == 0 })

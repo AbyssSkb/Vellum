@@ -16,23 +16,6 @@ struct VimTextCaret {
     let lineMidY: CGFloat
 }
 
-struct VimTextLineCharacter {
-    let globalOffset: Int
-    let minX: CGFloat
-    let centerX: CGFloat
-    let maxX: CGFloat
-    let centerY: CGFloat
-    let height: CGFloat
-}
-
-struct VimTextLine {
-    let pageIndex: Int
-    let startOffset: Int
-    let endOffset: Int
-    let midY: CGFloat
-    let characters: [VimTextLineCharacter]
-}
-
 struct VimTextCaretPosition {
     let pageIndex: Int
     let lineIndex: Int

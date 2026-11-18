@@ -26,17 +26,17 @@ extension VellumPDFView {
         let line = lines[lineIndex]
         guard let text = textSelectionCache.text(on: page, in: document) else { return nil }
         // PDFKit can insert a space whose bounds span the entire column gutter.
-        let segments = splitVisualLineSegments(line.characters.filter {
-            TextWordNavigator.characterClass(at: $0.globalOffset - pageStarts[pageIndex], in: text) != .whitespace
+        let segments = VisualLineGeometry.splitVisualLineSegments(line.characters.filter {
+            TextWordNavigator.characterClass(at: $0.sourceIndex - pageStarts[pageIndex], in: text) != .whitespace
         })
         let activeX = activeCaret?.point.x ?? characterCenterX(globalOffset: activeOffset, pageStarts: pageStarts)
-        let segment = segments.first(where: { $0.contains { $0.globalOffset == activeOffset } }) ?? segments.min {
+        let segment = segments.first(where: { $0.contains { $0.sourceIndex == activeOffset } }) ?? segments.min {
             max(($0.first?.minX ?? activeX) - activeX, activeX - ($0.last?.maxX ?? activeX), 0)
                 < max(($1.first?.minX ?? activeX) - activeX, activeX - ($1.last?.maxX ?? activeX), 0)
         }
         guard let first = segment?.first, let last = segment?.last,
-              let firstSlot = line.characters.firstIndex(where: { $0.globalOffset == first.globalOffset }),
-              let lastSlot = line.characters.lastIndex(where: { $0.globalOffset == last.globalOffset }) else { return nil }
+              let firstSlot = line.characters.firstIndex(where: { $0.sourceIndex == first.sourceIndex }),
+              let lastSlot = line.characters.lastIndex(where: { $0.sourceIndex == last.sourceIndex }) else { return nil }
         let slot: Int
         if moveToEnd {
             slot = segments.count > 1 ? lastSlot + 1 : line.characters.count
@@ -107,7 +107,7 @@ extension VellumPDFView {
         return (targetCaret, currentX)
     }
 
-    func lineIndex(for caret: VimTextCaret?, fallbackOffset: Int, in lines: [VimTextLine]) -> Int? {
+    func lineIndex(for caret: VimTextCaret?, fallbackOffset: Int, in lines: [VisualLine]) -> Int? {
         VisualLineGeometry.lineIndex(for: caret, fallbackOffset: fallbackOffset, in: lines)
     }
 
@@ -138,11 +138,11 @@ extension VellumPDFView {
         VisualLineGeometry.sameVisualCaret(lhs, rhs)
     }
 
-    func averageCharacterHeight(in line: VimTextLine) -> CGFloat {
+    func averageCharacterHeight(in line: VisualLine) -> CGFloat {
         VisualLineGeometry.averageCharacterHeight(in: line)
     }
 
-    func distance(from offset: Int, to line: VimTextLine) -> Int {
+    func distance(from offset: Int, to line: VisualLine) -> Int {
         VisualLineGeometry.distance(from: offset, to: line)
     }
 
@@ -158,7 +158,7 @@ extension VellumPDFView {
         VisualLineGeometry.pageIndex(containing: globalOffset, pageStarts: pageStarts)
     }
 
-    func textLines(onPageAt pageIndex: Int, pageStarts: [Int]) -> [VimTextLine] {
+    func textLines(onPageAt pageIndex: Int, pageStarts: [Int]) -> [VisualLine] {
         guard let document,
               let page = document.page(at: pageIndex),
               pageIndex + 1 < pageStarts.count else { return [] }
@@ -171,13 +171,13 @@ extension VellumPDFView {
         }
     }
 
-    private func buildTextLines(onPageAt pageIndex: Int, pageStarts: [Int]) -> [VimTextLine] {
+    private func buildTextLines(onPageAt pageIndex: Int, pageStarts: [Int]) -> [VisualLine] {
         guard let document,
               let page = document.page(at: pageIndex) else { return [] }
         let pageStart = pageStarts[pageIndex]
         let pageText = textSelectionCache.text(on: page, in: document)
         let geometry = PDFPageDisplayGeometry(page: page, box: displayBox)
-        var characters: [VimTextLineCharacter] = []
+        var characters: [VisualLineCharacter] = []
         for characterIndex in 0..<page.numberOfCharacters {
             guard !isNewlineCharacter(at: characterIndex, in: pageText) else { continue }
 
@@ -185,8 +185,8 @@ extension VellumPDFView {
             guard bounds.width > 0, bounds.height > 0 else { continue }
 
             characters.append(
-                VimTextLineCharacter(
-                    globalOffset: pageStart + characterIndex,
+                VisualLineCharacter(
+                    sourceIndex: pageStart + characterIndex,
                     minX: bounds.minX,
                     centerX: bounds.midX,
                     maxX: bounds.maxX,
@@ -196,56 +196,16 @@ extension VellumPDFView {
             )
         }
 
-        let sortedCharacters = characters.sorted {
-            if abs($0.centerY - $1.centerY) > 2 {
-                return $0.centerY > $1.centerY
-            }
-            return $0.centerX < $1.centerX
-        }
-
-        var grouped: [[VimTextLineCharacter]] = []
-        for character in sortedCharacters {
-            if let last = grouped.indices.last,
-               let reference = grouped[last].first {
-                let threshold = max(2.0, max(reference.height, character.height) * 0.65)
-                if abs(reference.centerY - character.centerY) <= threshold {
-                    grouped[last].append(character)
-                    continue
-                }
-            }
-            grouped.append([character])
-        }
-
-        return grouped.flatMap { group in
-            VisualLineGeometry.splitVisualLineSegments(group.sorted { $0.centerX < $1.centerX }).compactMap { lineCharacters in
-                guard let start = lineCharacters.map(\.globalOffset).min(),
-                      let end = lineCharacters.map(\.globalOffset).max().map({ $0 + 1 }) else {
-                    return nil
-                }
-
-                let midY = lineCharacters.reduce(CGFloat(0)) { $0 + $1.centerY } / CGFloat(lineCharacters.count)
-                return VimTextLine(
-                    pageIndex: pageIndex,
-                    startOffset: start,
-                    endOffset: end,
-                    midY: midY,
-                    characters: lineCharacters
-                )
-            }
-        }
-    }
-
-    func splitVisualLineSegments(_ characters: [VimTextLineCharacter]) -> [[VimTextLineCharacter]] {
-        VisualLineGeometry.splitVisualLineSegments(characters)
+        return VisualLineGeometry.lines(for: characters, onPageAt: pageIndex)
     }
 
     func targetLine(
-        from currentLine: VimTextLine,
+        from currentLine: VisualLine,
         direction: Int,
         document: PDFDocument,
         pageStarts: [Int],
         preferredX: CGFloat
-    ) -> VimTextLine? {
+    ) -> VisualLine? {
         let currentHeight = averageCharacterHeight(in: currentLine)
         let sameRowThreshold = max(2, currentHeight * 0.7)
         let currentPageLines = textLines(onPageAt: currentLine.pageIndex, pageStarts: pageStarts)
@@ -282,24 +242,24 @@ extension VellumPDFView {
     }
 
     func bestTargetLine(
-        from currentLine: VimTextLine,
-        candidates: [VimTextLine],
+        from currentLine: VisualLine,
+        candidates: [VisualLine],
         preferredX: CGFloat
-    ) -> VimTextLine? {
+    ) -> VisualLine? {
         VisualLineGeometry.bestTargetLine(from: currentLine, candidates: candidates, preferredX: preferredX)
     }
 
-    func edgeLine(in lines: [VimTextLine], edge: VisualLineGeometry.Edge, preferredX: CGFloat) -> VimTextLine? {
+    func edgeLine(in lines: [VisualLine], edge: VisualLineGeometry.Edge, preferredX: CGFloat) -> VisualLine? {
         VisualLineGeometry.edgeLine(in: lines, edge: edge, preferredX: preferredX)
     }
 
-    func lineDistanceToX(_ x: CGFloat, _ line: VimTextLine) -> CGFloat {
+    func lineDistanceToX(_ x: CGFloat, _ line: VisualLine) -> CGFloat {
         VisualLineGeometry.lineDistanceToX(x, line)
     }
 
     func caretX(
         near globalOffset: Int,
-        in line: VimTextLine,
+        in line: VisualLine,
         selectionIsForward: Bool,
         pageStarts: [Int]
     ) -> CGFloat {
@@ -311,7 +271,7 @@ extension VellumPDFView {
     }
 
     func targetCaret(
-        in line: VimTextLine,
+        in line: VisualLine,
         preferredX: CGFloat
     ) -> VimTextCaret? {
         guard document?.page(at: line.pageIndex) != nil else { return nil }
@@ -321,7 +281,7 @@ extension VellumPDFView {
 
     func adjustedTargetCaret(
         _ caret: VimTextCaret,
-        targetLine: VimTextLine,
+        targetLine: VisualLine,
         anchorCaret: VimTextCaret?,
         pageStarts: [Int]
     ) -> VimTextCaret {
@@ -352,14 +312,14 @@ extension VellumPDFView {
         )
     }
 
-    func closestSlotIndex(to x: CGFloat, in line: VimTextLine, fallbackSlot: Int) -> Int {
+    func closestSlotIndex(to x: CGFloat, in line: VisualLine, fallbackSlot: Int) -> Int {
         VisualLineGeometry.closestSlotIndex(to: x, in: line, fallbackSlot: fallbackSlot)
     }
 
     func slotIndex(
         forInsertionOffset insertionOffset: Int,
         preferTrailingEdge: Bool,
-        in line: VimTextLine
+        in line: VisualLine
     ) -> Int {
         VisualLineGeometry.slotIndex(
             forInsertionOffset: insertionOffset,
@@ -368,11 +328,11 @@ extension VellumPDFView {
         )
     }
 
-    func pointForSlot(_ slotIndex: Int, in line: VimTextLine) -> NSPoint {
+    func pointForSlot(_ slotIndex: Int, in line: VisualLine) -> NSPoint {
         VisualLineGeometry.pointForSlot(slotIndex, in: line)
     }
 
-    func offsetForSlot(_ slotIndex: Int, in line: VimTextLine) -> Int {
+    func offsetForSlot(_ slotIndex: Int, in line: VisualLine) -> Int {
         VisualLineGeometry.offsetForSlot(slotIndex, in: line)
     }
 

@@ -301,7 +301,7 @@ struct PDFSearchGeometryTests {
         let geometry = PDFPageDisplayGeometry(page: page, box: view.displayBox)
         #expect(!characters.isEmpty)
         for character in characters {
-            let selection = try #require(page.selection(for: NSRange(location: character.globalOffset, length: 1)))
+            let selection = try #require(page.selection(for: NSRange(location: character.sourceIndex, length: 1)))
             let bounds = geometry.rect(forPageRect: selection.bounds(for: page))
             #expect(character.minX == bounds.minX)
             #expect(character.centerX == bounds.midX)

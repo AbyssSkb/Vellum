@@ -27,7 +27,7 @@ extension VellumPDFView {
         )
         guard let lineIndex = lineIndex(for: caret, fallbackOffset: caret.offset, in: lines),
               let character = lines[lineIndex].characters.min(by: {
-                  abs($0.globalOffset - activeOffset) < abs($1.globalOffset - activeOffset)
+                  abs($0.sourceIndex - activeOffset) < abs($1.sourceIndex - activeOffset)
               }) else {
             selectionEndpointOverlay?.isHidden = true
             return

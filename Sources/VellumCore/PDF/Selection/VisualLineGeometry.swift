@@ -1,12 +1,29 @@
 import AppKit
 
+struct VisualLineCharacter {
+    let sourceIndex: Int
+    let minX: CGFloat
+    let centerX: CGFloat
+    let maxX: CGFloat
+    let centerY: CGFloat
+    let height: CGFloat
+}
+
+struct VisualLine {
+    let pageIndex: Int
+    let startOffset: Int
+    let endOffset: Int
+    let midY: CGFloat
+    let characters: [VisualLineCharacter]
+}
+
 enum VisualLineGeometry {
     enum Edge {
         case top
         case bottom
     }
 
-    static func lineIndex(for caret: VimTextCaret?, fallbackOffset: Int, in lines: [VimTextLine]) -> Int? {
+    static func lineIndex(for caret: VimTextCaret?, fallbackOffset: Int, in lines: [VisualLine]) -> Int? {
         guard !lines.isEmpty else { return nil }
 
         if let caret,
@@ -24,7 +41,7 @@ enum VisualLineGeometry {
         }
 
         if let exactOffsetLine = lines.firstIndex(where: { line in
-            line.characters.contains { $0.globalOffset == fallbackOffset }
+            line.characters.contains { $0.sourceIndex == fallbackOffset }
         }) {
             return exactOffsetLine
         }
@@ -58,12 +75,12 @@ enum VisualLineGeometry {
             && abs(lhs.lineMidY - rhs.lineMidY) < 0.5
     }
 
-    static func averageCharacterHeight(in line: VimTextLine) -> CGFloat {
+    static func averageCharacterHeight(in line: VisualLine) -> CGFloat {
         guard !line.characters.isEmpty else { return 0 }
         return line.characters.reduce(CGFloat(0)) { $0 + $1.height } / CGFloat(line.characters.count)
     }
 
-    static func distance(from offset: Int, to line: VimTextLine) -> Int {
+    static func distance(from offset: Int, to line: VisualLine) -> Int {
         if offset < line.startOffset {
             return line.startOffset - offset
         }
@@ -96,14 +113,54 @@ enum VisualLineGeometry {
         return min(lower, pageStarts.count - 2)
     }
 
-    static func splitVisualLineSegments(_ characters: [VimTextLineCharacter], gapThreshold: CGFloat? = nil) -> [[VimTextLineCharacter]] {
+    static func lines(for characters: [VisualLineCharacter], onPageAt pageIndex: Int) -> [VisualLine] {
+        let sortedCharacters = characters.sorted {
+            if abs($0.centerY - $1.centerY) > 2 {
+                return $0.centerY > $1.centerY
+            }
+            return $0.centerX < $1.centerX
+        }
+
+        var grouped: [[VisualLineCharacter]] = []
+        for character in sortedCharacters {
+            if let last = grouped.indices.last,
+               let reference = grouped[last].first {
+                let threshold = max(2.0, max(reference.height, character.height) * 0.65)
+                if abs(reference.centerY - character.centerY) <= threshold {
+                    grouped[last].append(character)
+                    continue
+                }
+            }
+            grouped.append([character])
+        }
+
+        return grouped.flatMap { group in
+            splitVisualLineSegments(group.sorted { $0.centerX < $1.centerX }).compactMap { lineCharacters in
+                guard let start = lineCharacters.map(\.sourceIndex).min(),
+                      let end = lineCharacters.map(\.sourceIndex).max().map({ $0 + 1 }) else {
+                    return nil
+                }
+
+                let midY = lineCharacters.reduce(CGFloat(0)) { $0 + $1.centerY } / CGFloat(lineCharacters.count)
+                return VisualLine(
+                    pageIndex: pageIndex,
+                    startOffset: start,
+                    endOffset: end,
+                    midY: midY,
+                    characters: lineCharacters
+                )
+            }
+        }
+    }
+
+    static func splitVisualLineSegments(_ characters: [VisualLineCharacter], gapThreshold: CGFloat? = nil) -> [[VisualLineCharacter]] {
         guard !characters.isEmpty else { return [] }
 
         let averageWidth = characters.reduce(CGFloat(0)) { $0 + max(1, $1.maxX - $1.minX) } / CGFloat(characters.count)
         let gapThreshold = gapThreshold ?? max(28, averageWidth * 5.5)
-        var segments: [[VimTextLineCharacter]] = []
-        var current: [VimTextLineCharacter] = []
-        var previous: VimTextLineCharacter?
+        var segments: [[VisualLineCharacter]] = []
+        var current: [VisualLineCharacter] = []
+        var previous: VisualLineCharacter?
 
         for character in characters {
             if let previous,
@@ -125,10 +182,10 @@ enum VisualLineGeometry {
     }
 
     static func bestTargetLine(
-        from currentLine: VimTextLine,
-        candidates: [VimTextLine],
+        from currentLine: VisualLine,
+        candidates: [VisualLine],
         preferredX: CGFloat
-    ) -> VimTextLine? {
+    ) -> VisualLine? {
         candidates.min { lhs, rhs in
             let lhsVerticalDistance = abs(lhs.midY - currentLine.midY)
             let rhsVerticalDistance = abs(rhs.midY - currentLine.midY)
@@ -147,7 +204,7 @@ enum VisualLineGeometry {
         }
     }
 
-    static func edgeLine(in lines: [VimTextLine], edge: Edge, preferredX: CGFloat) -> VimTextLine? {
+    static func edgeLine(in lines: [VisualLine], edge: Edge, preferredX: CGFloat) -> VisualLine? {
         guard !lines.isEmpty else { return nil }
 
         let edgeY: CGFloat
@@ -165,7 +222,7 @@ enum VisualLineGeometry {
         }
     }
 
-    static func lineDistanceToX(_ x: CGFloat, _ line: VimTextLine) -> CGFloat {
+    static func lineDistanceToX(_ x: CGFloat, _ line: VisualLine) -> CGFloat {
         guard let first = line.characters.first,
               let last = line.characters.last else { return .greatestFiniteMagnitude }
 
@@ -182,17 +239,17 @@ enum VisualLineGeometry {
 
     static func caretX(
         near globalOffset: Int,
-        in line: VimTextLine,
+        in line: VisualLine,
         selectionIsForward: Bool
     ) -> CGFloat? {
         guard let nearest = line.characters.min(by: {
-            abs($0.globalOffset - globalOffset) < abs($1.globalOffset - globalOffset)
+            abs($0.sourceIndex - globalOffset) < abs($1.sourceIndex - globalOffset)
         }) else { return nil }
 
         return selectionIsForward ? nearest.maxX : nearest.minX
     }
 
-    static func targetCaret(in line: VimTextLine, preferredX: CGFloat) -> VimTextCaret? {
+    static func targetCaret(in line: VisualLine, preferredX: CGFloat) -> VimTextCaret? {
         let slots = (0...line.characters.count).map { slotIndex in
             let point = pointForSlot(slotIndex, in: line)
             return VimTextCaret(
@@ -223,7 +280,7 @@ enum VisualLineGeometry {
         }
     }
 
-    static func closestSlotIndex(to x: CGFloat, in line: VimTextLine, fallbackSlot: Int) -> Int {
+    static func closestSlotIndex(to x: CGFloat, in line: VisualLine, fallbackSlot: Int) -> Int {
         guard !line.characters.isEmpty else { return 0 }
 
         let slots = (0...line.characters.count).map { slotIndex in
@@ -245,23 +302,23 @@ enum VisualLineGeometry {
     static func slotIndex(
         forInsertionOffset insertionOffset: Int,
         preferTrailingEdge: Bool,
-        in line: VimTextLine
+        in line: VisualLine
     ) -> Int {
         guard !line.characters.isEmpty else { return 0 }
 
         if preferTrailingEdge,
-           let previousIndex = line.characters.lastIndex(where: { $0.globalOffset < insertionOffset }) {
+           let previousIndex = line.characters.lastIndex(where: { $0.sourceIndex < insertionOffset }) {
             return min(line.characters.count, previousIndex + 1)
         }
 
-        if let exactIndex = line.characters.firstIndex(where: { $0.globalOffset >= insertionOffset }) {
+        if let exactIndex = line.characters.firstIndex(where: { $0.sourceIndex >= insertionOffset }) {
             return exactIndex
         }
 
         return line.characters.count
     }
 
-    static func pointForSlot(_ slotIndex: Int, in line: VimTextLine) -> NSPoint {
+    static func pointForSlot(_ slotIndex: Int, in line: VisualLine) -> NSPoint {
         guard !line.characters.isEmpty else {
             return NSPoint(x: 0, y: line.midY)
         }
@@ -282,17 +339,17 @@ enum VisualLineGeometry {
         )
     }
 
-    static func offsetForSlot(_ slotIndex: Int, in line: VimTextLine) -> Int {
+    static func offsetForSlot(_ slotIndex: Int, in line: VisualLine) -> Int {
         guard !line.characters.isEmpty else { return line.startOffset }
 
         if slotIndex <= 0 {
-            return line.characters[0].globalOffset
+            return line.characters[0].sourceIndex
         }
 
         if slotIndex >= line.characters.count {
-            return line.characters[line.characters.count - 1].globalOffset + 1
+            return line.characters[line.characters.count - 1].sourceIndex + 1
         }
 
-        return line.characters[slotIndex].globalOffset
+        return line.characters[slotIndex].sourceIndex
     }
 }
