@@ -37,6 +37,7 @@ final class AIInteractionState {
         let id = UUID()
         requestID = id
         requestTask = Task { [weak self] in
+            guard !Task.isCancelled, self?.ownsRequest(id) == true else { return }
             await perform(id)
             guard let self, ownsRequest(id) else { return }
             requestID = nil

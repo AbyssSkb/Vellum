@@ -7,6 +7,26 @@ import Testing
 @Suite("AI request ownership and annotation preservation")
 @MainActor
 struct AIRequestOwnershipTests {
+    @Test(arguments: [false, true])
+    func invalidatedRequestDoesNotStart(replace: Bool) async throws {
+        let state = AIInteractionState()
+        var started: [String] = []
+        state.startRequest { _ in started.append("first") }
+        let first = try #require(state.requestTask)
+        if replace {
+            state.startRequest { _ in started.append("replacement") }
+        } else {
+            state.cancelRequest()
+        }
+        let replacement = state.requestTask
+        await first.value
+        await replacement?.value
+
+        #expect(first.isCancelled)
+        #expect(started == (replace ? ["replacement"] : []))
+        #expect(state.requestTask == nil)
+    }
+
     @Test
     func recoloringKeepsPerLineNotesAuthorsAndUnselectedGroupMembers() throws {
         let fixture = try Fixture()
