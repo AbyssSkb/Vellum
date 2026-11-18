@@ -47,7 +47,7 @@ extension AppState {
             ))])
             return
         }
-        if let selectedTabID, !canCloseTab(selectedTabID) { return }
+        if let selectedTabID, !prepareToCloseTab(selectedTabID) { return }
 
         tabStore.openInCurrentTab(tab)
         saveCurrentSession()
@@ -111,7 +111,7 @@ extension AppState {
         guard let document = tab.document,
               let persistence = PDFAnnotationPersistence.existing(for: document),
               persistence.hasFileChanged(at: url),
-              canCloseTab(tab.id) else { return false }
+              prepareToCloseTab(tab.id) else { return false }
         guard let reloadedDocument = tabLoader.tab(for: url)?.document else {
             failures.append(AppUILanguage.saved().text(.fileReloadFailed(
                 name: url.lastPathComponent, reason: fileFailureReason(for: url)
@@ -128,7 +128,7 @@ extension AppState {
     }
 
     func closeTab(_ id: PDFTab.ID) {
-        guard canCloseTab(id) else { return }
+        guard prepareToCloseTab(id) else { return }
         let previousSelectedTabID = selectedTabID
         saveActiveReaderState()
         guard tabStore.closeTab(id) else { return }

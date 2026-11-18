@@ -146,7 +146,7 @@ struct PDFAnnotationPersistenceTests {
         let appState = makeTestAppState(defaults: preferences.defaults)
         let tab = PDFTab(url: fixture.url, document: fixture.document)
         _ = appState.tabStore.openInNewTabs([tab])
-        #expect(appState.canCloseTab(tab.id))
+        #expect(appState.prepareToCloseTab(tab.id))
 
         addHighlight(to: fixture.document, text: "Another note")
         fixture.persistence.save(fixture.document) {}
@@ -332,7 +332,7 @@ struct PDFAnnotationPersistenceTests {
         _ = appState.tabStore.openInNewTabs([tab])
         fixture.persistence.save(fixture.document) {}
 
-        #expect(appState.canCloseTab(tab.id))
+        #expect(appState.prepareToCloseTab(tab.id))
         #expect(PDFDocument(url: fixture.url)?.page(at: 0)?.annotations.first?.contents == "Saved before close")
         #expect(!fixture.persistence.hasUnsavedChanges)
     }

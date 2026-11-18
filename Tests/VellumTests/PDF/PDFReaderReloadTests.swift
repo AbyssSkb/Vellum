@@ -7,6 +7,31 @@ import Testing
 @Suite("PDF reader reload")
 struct PDFReaderReloadTests {
     @Test @MainActor
+    func closeCallbackOnlyCleansUpItsOwnDocument() throws {
+        _ = NSApplication.shared
+        let view = VellumPDFView()
+        let url = URL(fileURLWithPath: "/tmp/reader-reload.pdf")
+        let original = PDFDocument()
+        let replacement = PDFDocument()
+        let originalPersistence = PDFAnnotationPersistence(url: url)
+        let replacementPersistence = PDFAnnotationPersistence(url: url)
+        PDFAnnotationPersistence.register(original, state: originalPersistence)
+        PDFAnnotationPersistence.register(replacement, state: replacementPersistence)
+
+        view.displayDocument(original, restoring: nil, isActive: false)
+        let closeOriginal = try #require(originalPersistence.onPrepareToClose)
+        view.displayDocument(replacement, restoring: nil, isActive: false)
+        let closeReplacement = try #require(replacementPersistence.onPrepareToClose)
+        let references = PDFReferenceController(reader: view)
+        view.referenceController = references
+
+        closeOriginal()
+        #expect(view.referenceController === references)
+        closeReplacement()
+        #expect(view.referenceController == nil)
+    }
+
+    @Test @MainActor
     func replacingDocumentKeepsReaderAndDiscardsOldDocumentState() async throws {
         _ = NSApplication.shared
         let preferences = try TestPreferences()

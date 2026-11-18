@@ -28,7 +28,7 @@ public final class AppState: ObservableObject {
     let pdfQuickOpenSearch: PDFQuickOpenSearch
     let sessionDefaults: UserDefaults
     private var highlightColorPreferenceObserver: NSObjectProtocol?
-    private var appWillTerminateObserver: NSObjectProtocol?
+    private var appWillResignActiveObserver: NSObjectProtocol?
     var didRestorePreviousTabs = false
     var unresolvedSession: PersistedAppSession?
 
@@ -81,7 +81,7 @@ public final class AppState: ObservableObject {
                 self?.selectedHighlightColor = color
             }
         }
-        appWillTerminateObserver = NotificationCenter.default.addObserver(
+        appWillResignActiveObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.willResignActiveNotification,
             object: nil,
             queue: .main
@@ -100,8 +100,8 @@ public final class AppState: ObservableObject {
         if let highlightColorPreferenceObserver {
             NotificationCenter.default.removeObserver(highlightColorPreferenceObserver)
         }
-        if let appWillTerminateObserver {
-            NotificationCenter.default.removeObserver(appWillTerminateObserver)
+        if let appWillResignActiveObserver {
+            NotificationCenter.default.removeObserver(appWillResignActiveObserver)
         }
     }
 

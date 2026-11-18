@@ -3,14 +3,14 @@ import PDFKit
 import UniformTypeIdentifiers
 
 extension AppState {
-    func canCloseTab(_ id: PDFTab.ID) -> Bool {
+    func prepareToCloseTab(_ id: PDFTab.ID) -> Bool {
         guard let document = tabs.first(where: { $0.id == id })?.document else { return true }
         PDFAnnotationPersistence.existing(for: document)?.onPrepareToClose?()
         return resolveAnnotationFailure(for: document)
     }
 
     public func prepareToTerminate() -> Bool {
-        prepareToTerminate(resolving: canCloseTab)
+        prepareToTerminate(resolving: prepareToCloseTab)
     }
 
     func prepareToTerminate(resolving resolve: (PDFTab.ID) -> Bool) -> Bool {

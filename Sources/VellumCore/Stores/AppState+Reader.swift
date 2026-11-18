@@ -136,11 +136,7 @@ extension AppState {
         queueReaderFocus(in: reader.window, allowsInactiveWindow: true) { [weak reader] state in
             guard let reader, state.activeReaderController === reader,
                   !state.isOutlineVisible else { return }
-            if reader.isAIInteractionActive {
-                reader.restoreAIFloatingOverlayPresentation()
-            } else {
-                reader.focus()
-            }
+            reader.restoreFocusOnActivation()
         }
     }
 
