@@ -98,7 +98,9 @@ public final class AppState: ObservableObject {
             }
         }
         openURLRelay?.activate { [weak self] urls in
-            self?.openInNewTabs(urls: urls)
+            guard let self else { return }
+            self.restorePreviousTabsIfNeeded()
+            self.openInNewTabs(urls: urls)
         }
     }
 

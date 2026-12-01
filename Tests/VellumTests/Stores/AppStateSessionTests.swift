@@ -33,6 +33,60 @@ struct AppStateSessionTests {
         #expect(state.selectedTab?.url == second)
     }
 
+    @Test(arguments: [true, false])
+    func externalOpenPreservesPreviousSession(queuedBeforeLaunch: Bool) throws {
+        let first = URL(fileURLWithPath: "/tmp/vellum-session-first.pdf")
+        let second = URL(fileURLWithPath: "/tmp/vellum-session-second.pdf")
+        let external = URL(fileURLWithPath: "/tmp/vellum-session-external.pdf")
+        let session = PersistedAppSession(tabs: [
+            PersistedPDFTab(path: first.path, snapshot: snapshot(page: 4)),
+            PersistedPDFTab(path: second.path, snapshot: snapshot(page: 9))
+        ], selectedURLPath: first.path)
+        let (defaults, suiteName) = try sessionDefaults(session)
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let relay = OpenURLRelay(currentTime: { 100 })
+        let loader = SessionPDFTabLoader(loadableURLs: [first, second, external])
+        if queuedBeforeLaunch { relay.open([second, external]) }
+        let state = AppState(sessionDefaults: defaults, tabLoader: loader,
+                             keyboardController: KeyboardController(installsKeyMonitor: false),
+                             openURLRelay: relay)
+        if !queuedBeforeLaunch { relay.open([second, external]) }
+        state.restorePreviousTabsIfNeeded()
+
+        #expect(state.tabs.map(\.url) == [first, second, external])
+        #expect(state.tabs.map(\.snapshot) == [snapshot(page: 4), snapshot(page: 9), .initial])
+        #expect(state.selectedTab?.url == external)
+        #expect(loader.requestedURLs == [first, second, external])
+        #expect(AppSessionPersistence.load(defaults: defaults)?.tabs == session.tabs + [
+            PersistedPDFTab(path: external.path, snapshot: .initial)
+        ])
+    }
+
+    @Test
+    func startupRestoreClampsShorterFile() throws {
+        let url = URL(fileURLWithPath: "/tmp/vellum-session-shortened.pdf")
+        var expected = snapshot(page: 9)
+        let session = PersistedAppSession(tabs: [
+            PersistedPDFTab(path: url.path, snapshot: expected)
+        ], selectedURLPath: url.path)
+        let (defaults, suiteName) = try sessionDefaults(session)
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let loader = SessionPDFTabLoader(loadableURLs: [url])
+        let document = PDFDocument()
+        document.insert(PDFPage(), at: 0)
+        document.insert(PDFPage(), at: 1)
+        loader.document = document
+        let state = appState(defaults: defaults, loader: loader)
+        expected.pageIndex = 1
+        expected.scrollOrigin = nil
+
+        state.restorePreviousTabsIfNeeded()
+        state.saveCurrentSession()
+
+        #expect(state.selectedTab?.snapshot == expected)
+        #expect(AppSessionPersistence.load(defaults: defaults)?.tabs.first?.snapshot == expected)
+    }
+
     @Test
     func failedRestoreEntriesKeepSnapshotsAndSelectionAfterEmptySave() throws {
         let first = URL(fileURLWithPath: "/tmp/vellum-session-first.pdf")

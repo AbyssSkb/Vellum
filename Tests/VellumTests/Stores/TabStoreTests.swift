@@ -217,6 +217,28 @@ struct TabStoreTests {
     }
 
     @Test
+    func restoringClosedShorterFileRetainsZoom() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("shortened.pdf")
+        try writePDF(pageCount: 2, to: url)
+        let loader = PDFDocumentLoader()
+        var tab = try #require(loader.tab(for: url))
+        tab.snapshot = readingSnapshot
+        var store = TabStore()
+        store.openInCurrentTab(tab)
+        _ = store.closeSelectedTab()
+        try writePDF(pageCount: 1, to: url)
+        var expected = readingSnapshot
+        expected.pageIndex = 0
+        expected.scrollOrigin = nil
+
+        let restored = store.restoreClosedPDFTab(loader: loader.tab(for:))
+        #expect(restored)
+        #expect(store.selectedTab?.snapshot == expected)
+    }
+
+    @Test
     func restoringMissingClosedFileDoesNotResurrectOldDocument() throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

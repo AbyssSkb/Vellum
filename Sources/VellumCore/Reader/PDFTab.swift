@@ -17,4 +17,13 @@ struct PDFTab: Identifiable, Equatable {
         self.document = document
         self.snapshot = snapshot
     }
+
+    mutating func restoreSnapshot(_ snapshot: ReaderSnapshot?) {
+        self.snapshot = snapshot ?? .initial
+        if let document, document.pageCount > 0, let pageIndex = self.snapshot?.pageIndex,
+           !(0..<document.pageCount).contains(pageIndex) {
+            self.snapshot?.pageIndex = min(max(0, pageIndex), document.pageCount - 1)
+            self.snapshot?.scrollOrigin = nil
+        }
+    }
 }

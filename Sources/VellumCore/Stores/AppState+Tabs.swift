@@ -89,15 +89,10 @@ extension AppState {
     private func openTabRestoringSession(for url: URL) -> PDFTab? {
         guard var tab = tabLoader.tab(for: url) else { return nil }
         let canonicalURL = url.standardizedFileURL.resolvingSymlinksInPath()
-        guard var snapshot = unresolvedSession?.tabs.first(where: {
+        guard let snapshot = unresolvedSession?.tabs.first(where: {
             URL(fileURLWithPath: $0.path).standardizedFileURL.resolvingSymlinksInPath() == canonicalURL
         })?.snapshot else { return tab }
-        if let document = tab.document,
-           document.pageCount > 0, snapshot.pageIndex >= document.pageCount {
-            snapshot.pageIndex = document.pageCount - 1
-            snapshot.scrollOrigin = nil
-        }
-        tab.snapshot = snapshot
+        tab.restoreSnapshot(snapshot)
         return tab
     }
 
@@ -194,7 +189,7 @@ extension AppState {
                 )))
                 return nil
             }
-            tab.snapshot = persistedTab.snapshot ?? .initial
+            tab.restoreSnapshot(persistedTab.snapshot)
             return tab
         }
         unresolvedSession = PersistedAppSession(tabs: unreadableTabs, selectedURLPath: session.selectedURLPath)

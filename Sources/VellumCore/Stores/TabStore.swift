@@ -108,7 +108,7 @@ struct TabStore {
         }
         guard var tab = loader(closedTab.url) else { return false }
         _ = closedPDFTabHistory.restore()
-        tab.snapshot = closedTab.snapshot ?? .initial
+        tab.restoreSnapshot(closedTab.snapshot)
         tabs.append(tab)
         selectedTabID = tab.id
         return true
@@ -134,11 +134,8 @@ struct TabStore {
     mutating func replaceDocument(for tabID: PDFTab.ID, with document: PDFDocument) {
         guard let index = tabs.firstIndex(where: { $0.id == tabID }) else { return }
         tabs[index].document = document
-        if var snapshot = tabs[index].snapshot,
-           document.pageCount > 0, snapshot.pageIndex >= document.pageCount {
-            snapshot.pageIndex = document.pageCount - 1
-            snapshot.scrollOrigin = nil
-            tabs[index].snapshot = snapshot
+        if let snapshot = tabs[index].snapshot {
+            tabs[index].restoreSnapshot(snapshot)
         }
     }
 
