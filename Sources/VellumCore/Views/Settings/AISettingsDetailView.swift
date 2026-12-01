@@ -57,8 +57,8 @@ struct AIProviderSettingsDetailView: View {
     @State var providerID = "openai"
     @State var baseURL = ""
     @State var apiKey = ""
+    @State private var needsCredentialMigration = true
     @StateObject var validation = AISettingsValidation()
-    @State private var didLoadProviderSettings = false
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
@@ -87,16 +87,6 @@ struct AIProviderSettingsDetailView: View {
         }
         .onChange(of: providerID) { _, newValue in
             loadProviderSettings(for: newValue)
-        }
-        .onChange(of: apiKey) { _, _ in
-            guard didLoadProviderSettings else { return }
-            saveProviderSettings()
-            validation.invalidate()
-        }
-        .onChange(of: baseURL) { _, _ in
-            guard didLoadProviderSettings else { return }
-            saveProviderSettings()
-            validation.invalidate()
         }
     }
 
@@ -159,7 +149,7 @@ struct AIProviderSettingsDetailView: View {
             VStack(alignment: .leading, spacing: 14) {
                 LabeledSettingsField(id: "base-url", title: language.text(.baseURL)) {
                     StyledTextField(
-                        text: $baseURL,
+                        text: baseURLBinding,
                         placeholder: selectedPreset.baseURL,
                         systemImage: "link"
                     )
@@ -167,7 +157,7 @@ struct AIProviderSettingsDetailView: View {
 
                 LabeledSettingsField(id: "api-key", title: language.text(.apiKey)) {
                     StyledSecureField(
-                        text: $apiKey,
+                        text: credentialBinding,
                         placeholder: selectedPreset.id == "anthropic" ? "sk-ant-..." : "sk-..."
                     )
                 }
@@ -180,7 +170,7 @@ struct AIProviderSettingsDetailView: View {
             VStack(alignment: .leading, spacing: 14) {
                 LabeledSettingsField(id: "executable", title: language.text(.executable)) {
                     StyledTextField(
-                        text: $baseURL,
+                        text: baseURLBinding,
                         placeholder: selectedPreset.baseURL,
                         systemImage: "terminal"
                     )
@@ -188,7 +178,7 @@ struct AIProviderSettingsDetailView: View {
 
                 LabeledSettingsField(id: "profile", title: language.text(.profile)) {
                     StyledTextField(
-                        text: $apiKey,
+                        text: credentialBinding,
                         placeholder: language.text(.useDefaultProfile),
                         systemImage: "person.crop.circle"
                     )
@@ -320,22 +310,47 @@ struct AIProviderSettingsDetailView: View {
     private func loadProviderSettings(for id: String) {
         let preset = AIProviderPreset.preset(for: id)
         let defaults = UserDefaults.standard
-        AIConfiguration.migrateLegacyProviderSettings(defaults: defaults)
-        didLoadProviderSettings = false
-        providerID = preset.id
-        baseURL = defaults.string(forKey: AISettingsKeys.baseURLKey(for: preset.id)) ?? preset.baseURL
-        apiKey = defaults.string(forKey: AISettingsKeys.apiKeyKey(for: preset.id)) ?? ""
         validation.invalidate()
-        didLoadProviderSettings = true
-        saveProviderSettings()
+        providerID = preset.id
+        apiKey = ""
+        needsCredentialMigration = true
+        do {
+            try AIConfiguration.migrateLegacyProviderSettings(defaults: defaults)
+            needsCredentialMigration = false
+            apiKey = try AIConfiguration.credential(for: preset)
+        } catch { reportCredentialFailure(error) }
+        baseURL = defaults.string(forKey: AISettingsKeys.baseURLKey(for: preset.id)) ?? preset.baseURL
+        defaults.set(preset.id, forKey: AISettingsKeys.providerSettingsSelectionID)
     }
 
-    private func saveProviderSettings() {
-        let preset = selectedPreset
-        let defaults = UserDefaults.standard
-        defaults.set(preset.id, forKey: AISettingsKeys.providerSettingsSelectionID)
-        defaults.set(baseURL, forKey: AISettingsKeys.baseURLKey(for: preset.id))
-        defaults.set(apiKey, forKey: AISettingsKeys.apiKeyKey(for: preset.id))
+    private var baseURLBinding: Binding<String> {
+        Binding(get: { baseURL }, set: { value in
+            baseURL = value
+            UserDefaults.standard.set(value, forKey: AISettingsKeys.baseURLKey(for: selectedPreset.id))
+            validation.invalidate()
+        })
+    }
+
+    private var credentialBinding: Binding<String> {
+        Binding(get: { apiKey }, set: { value in
+            do {
+                if needsCredentialMigration {
+                    try AIConfiguration.migrateLegacyProviderSettings()
+                    needsCredentialMigration = false
+                }
+                if selectedPreset.format.usesCodexExecutable {
+                    UserDefaults.standard.set(value, forKey: AISettingsKeys.apiKeyKey(for: selectedPreset.id))
+                } else {
+                    try KeychainProviderCredentials.shared.set(value, for: selectedPreset.id)
+                }
+                apiKey = value
+                validation.invalidate()
+            } catch { reportCredentialFailure(error) }
+        })
+    }
+
+    private func reportCredentialFailure(_ error: Error) {
+        validation.finish(validation.begin(), status: .failure(error.localizedDescription))
     }
 }
 
@@ -749,9 +764,9 @@ struct AISettingsDetailView: View {
 
     func currentConfiguration(requireModel: Bool) throws -> AIConfiguration {
         let defaults = UserDefaults.standard
-        AIConfiguration.migrateLegacyProviderSettings(defaults: defaults)
+        try AIConfiguration.migrateLegacyProviderSettings(defaults: defaults)
         let baseURL = defaults.string(forKey: AISettingsKeys.baseURLKey(for: selectedPreset.id)) ?? selectedPreset.baseURL
-        let apiKey = defaults.string(forKey: AISettingsKeys.apiKeyKey(for: selectedPreset.id)) ?? ""
+        let apiKey = try AIConfiguration.credential(for: selectedPreset)
 
         return try AIConfiguration(
             baseURLString: baseURL,
@@ -774,13 +789,14 @@ struct AISettingsDetailView: View {
     private func loadProviderSelection(for id: String) {
         let preset = AIProviderPreset.preset(for: id)
         let defaults = UserDefaults.standard
-        AIConfiguration.migrateLegacyProviderSettings(defaults: defaults)
+        validation.invalidate()
+        do { try AIConfiguration.migrateLegacyProviderSettings(defaults: defaults) }
+        catch { validation.finish(validation.begin(), status: .failure(error.localizedDescription)) }
         didLoadProviderSettings = false
         providerID = preset.id
         model = defaults.string(forKey: page.profile.modelKey(for: preset.id)) ?? preset.defaultModel
         let savedEffort = defaults.string(forKey: page.profile.reasoningEffortKey(for: preset.id))
         reasoningEffort = preset.format.usesCodexExecutable ? page.profile.codexReasoningEffort(savedEffort) : savedEffort ?? ""
-        validation.invalidate()
         didLoadProviderSettings = true
         saveUsageSettings()
     }

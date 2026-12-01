@@ -17,20 +17,20 @@ struct AIConfigurationMigrationTests {
         defaults.set("original-key", forKey: AISettingsKeys.apiKey)
 
         do {
-            _ = try AIConfiguration.current(profile: .conversation, defaults: defaults)
+            _ = try AIConfiguration.current(profile: .conversation, defaults: defaults, credentials: preferences.credentials)
             Issue.record("The other provider must require its own API key")
         } catch AIExplanationError.missingAPIKey {
         } catch {
             Issue.record(error)
         }
-        let original = try AIConfiguration.current(defaults: defaults)
+        let original = try AIConfiguration.current(defaults: defaults, credentials: preferences.credentials)
         #expect(original.baseURL.absoluteString == "https://original.example/v1")
         #expect(original.model == "original-model")
         #expect(original.apiKey == "original-key")
 
         defaults.set("anthropic", forKey: AISettingsKeys.providerID)
         do {
-            _ = try AIConfiguration.current(defaults: defaults)
+            _ = try AIConfiguration.current(defaults: defaults, credentials: preferences.credentials)
             Issue.record("Switching providers must not copy the original API key")
         } catch AIExplanationError.missingAPIKey {
         } catch {
@@ -41,14 +41,14 @@ struct AIConfigurationMigrationTests {
         #expect(defaults.object(forKey: AISettingsKeys.apiKeyKey(for: "anthropic")) == nil)
 
         defaults.set("new-key", forKey: AISettingsKeys.apiKeyKey(for: "anthropic"))
-        let selected = try AIConfiguration.current(defaults: defaults)
+        let selected = try AIConfiguration.current(defaults: defaults, credentials: preferences.credentials)
         let preset = AIProviderPreset.preset(for: "anthropic")
         #expect(selected.baseURL.absoluteString == preset.baseURL)
         #expect(selected.model == preset.defaultModel)
         #expect(selected.apiKey == "new-key")
 
         defaults.set("deepseek", forKey: AISettingsKeys.providerID)
-        let restored = try AIConfiguration.current(defaults: defaults)
+        let restored = try AIConfiguration.current(defaults: defaults, credentials: preferences.credentials)
         #expect(restored.baseURL == original.baseURL)
         #expect(restored.model == original.model)
         #expect(restored.apiKey == original.apiKey)
@@ -68,10 +68,11 @@ struct AIConfigurationMigrationTests {
         defaults.set("anthropic", forKey: AISettingsKeys.providerSettingsSelectionID)
         defaults.set("original-key", forKey: AISettingsKeys.apiKey)
 
-        let configuration = try AIConfiguration.current(defaults: defaults)
+        let configuration = try AIConfiguration.current(defaults: defaults, credentials: preferences.credentials)
         let owner = providerID.isEmpty ? "openai" : AIProviderPreset.customID
         #expect(configuration.apiKey == "original-key")
-        #expect(defaults.string(forKey: AISettingsKeys.apiKeyKey(for: owner)) == "original-key")
+        #expect(preferences.credentials.read(owner) == "original-key")
+        #expect(defaults.object(forKey: AISettingsKeys.apiKeyKey(for: owner)) == nil)
         #expect(defaults.object(forKey: AISettingsKeys.apiKeyKey(for: "anthropic")) == nil)
     }
 
@@ -93,13 +94,16 @@ struct AIConfigurationMigrationTests {
         defaults.set("legacy-chat-url", forKey: AISettingsKeys.conversationBaseURLKey(for: "anthropic"))
         defaults.set("legacy-chat-key", forKey: AISettingsKeys.conversationAPIKeyKey(for: "anthropic"))
 
-        AIConfiguration.migrateLegacyProviderSettings(defaults: defaults)
+        try AIConfiguration.migrateLegacyProviderSettings(defaults: defaults, credentials: preferences.credentials)
+        #expect(preferences.credentials.read("anthropic") == (value.isEmpty ? nil : value))
         for (legacyKey, scopedKey) in keys {
-            #expect(defaults.string(forKey: scopedKey) == value)
+            #expect(defaults.string(forKey: scopedKey) == (legacyKey == AISettingsKeys.apiKey ? nil : value))
             #expect(defaults.object(forKey: legacyKey) == nil)
             defaults.removeObject(forKey: scopedKey)
         }
-        AIConfiguration.migrateLegacyProviderSettings(defaults: defaults)
+        preferences.credentials.set("", for: "anthropic")
+        try AIConfiguration.migrateLegacyProviderSettings(defaults: defaults, credentials: preferences.credentials)
+        #expect(preferences.credentials.read("anthropic") == nil)
         for (_, scopedKey) in keys {
             #expect(defaults.object(forKey: scopedKey) == nil)
         }
@@ -116,10 +120,12 @@ struct AIConfigurationMigrationTests {
             defaults.set("\(preset.id)-chat", forKey: AISettingsKeys.conversationModelKey(for: preset.id))
         }
 
-        AIConfiguration.migrateLegacyProviderSettings(defaults: defaults)
+        try AIConfiguration.migrateLegacyProviderSettings(defaults: defaults, credentials: preferences.credentials)
         for preset in AIProviderPreset.presets {
             #expect(defaults.string(forKey: AISettingsKeys.baseURLKey(for: preset.id)) == "https://\(preset.id).example/v1")
-            #expect(defaults.string(forKey: AISettingsKeys.apiKeyKey(for: preset.id)) == "\(preset.id)-key")
+            let profile = preset.format.usesCodexExecutable
+            #expect(defaults.string(forKey: AISettingsKeys.apiKeyKey(for: preset.id)) == (profile ? "\(preset.id)-key" : nil))
+            #expect(preferences.credentials.read(preset.id) == (profile ? nil : "\(preset.id)-key"))
             #expect(defaults.object(forKey: AISettingsKeys.conversationBaseURLKey(for: preset.id)) == nil)
             #expect(defaults.object(forKey: AISettingsKeys.conversationAPIKeyKey(for: preset.id)) == nil)
             #expect(defaults.string(forKey: AISettingsKeys.conversationModelKey(for: preset.id)) == "\(preset.id)-chat")
@@ -138,7 +144,7 @@ struct AIConfigurationMigrationTests {
         defaults.set(" \n ", forKey: AISettingsKeys.conversationAPIKeyKey(for: "openai"))
         defaults.set("current-key", forKey: AISettingsKeys.apiKeyKey(for: "openai"))
 
-        let configuration = try AIConfiguration.current(defaults: defaults)
+        let configuration = try AIConfiguration.current(defaults: defaults, credentials: preferences.credentials)
         let preset = AIProviderPreset.preset(for: "openai")
         #expect(configuration.baseURL.absoluteString == preset.baseURL)
         #expect(configuration.model == preset.defaultModel)
@@ -159,8 +165,8 @@ struct AIConfigurationMigrationTests {
         defaults.set("chat-key", forKey: AISettingsKeys.conversationAPIKeyKey(for: "anthropic"))
         defaults.set("chat-model", forKey: AISettingsKeys.conversationModelKey(for: "anthropic"))
 
-        let conversation = try AIConfiguration.current(profile: .conversation, defaults: defaults)
-        let explanation = try AIConfiguration.current(defaults: defaults)
+        let conversation = try AIConfiguration.current(profile: .conversation, defaults: defaults, credentials: preferences.credentials)
+        let explanation = try AIConfiguration.current(defaults: defaults, credentials: preferences.credentials)
         #expect(conversation.baseURL == explanation.baseURL)
         #expect(conversation.baseURL.absoluteString == "https://original.example/v1")
         #expect(conversation.apiKey == "original-key")
@@ -212,8 +218,45 @@ struct AIConfigurationMigrationTests {
         defaults.set("key", forKey: AISettingsKeys.apiKeyKey(for: "openai"))
         for profile in AIConfigurationProfile.allCases {
             defaults.set("openai", forKey: profile.providerIDKey)
-            #expect(try AIConfiguration.current(profile: profile, defaults: defaults).reasoningEffort == nil)
+            #expect(try AIConfiguration.current(profile: profile, defaults: defaults, credentials: preferences.credentials).reasoningEffort == nil)
         }
+    }
+
+    @Test
+    func unavailableKeychainPreservesSourceAndOriginalOwnerOnRetry() throws {
+        let preferences = try TestPreferences()
+        defer { preferences.cleanup() }
+        let defaults = preferences.defaults, store = preferences.credentials
+        defaults.set("deepseek", forKey: AISettingsKeys.providerID)
+        defaults.set("legacy", forKey: AISettingsKeys.apiKey)
+        store.unavailable = true
+        #expect(throws: CocoaError.self) {
+            try AIConfiguration.migrateLegacyProviderSettings(defaults: defaults, credentials: store)
+        }
+        #expect(defaults.string(forKey: AISettingsKeys.apiKey) == "legacy")
+        defaults.set("anthropic", forKey: AISettingsKeys.providerID)
+        store.unavailable = false
+        try AIConfiguration.migrateLegacyProviderSettings(defaults: defaults, credentials: store)
+        #expect(store.read("deepseek") == "legacy")
+        #expect(store.read("anthropic") == nil)
+        #expect(defaults.string(forKey: AISettingsKeys.apiKey) == nil)
+    }
+
+    @Test
+    func keychainUpdatesAndDeletesOnlyTheSelectedServiceAndProvider() throws {
+        let store = KeychainProviderCredentials(service: "VellumTests.\(UUID())")
+        let separate = KeychainProviderCredentials(service: "VellumTests.\(UUID())")
+        defer { try? store.set("", for: "openai"); try? store.set("", for: "custom") }
+        try store.set("first", for: "openai")
+        try store.insertIfMissing("stale", for: "openai")
+        #expect(try store.read("openai") == "first")
+        #expect(try separate.read("openai") == nil)
+        try store.set("second", for: "openai")
+        try store.set("other", for: "custom")
+        #expect(try store.read("openai") == "second")
+        try store.set("", for: "openai")
+        #expect(try store.read("openai") == nil)
+        #expect(try store.read("custom") == "other")
     }
 
 }

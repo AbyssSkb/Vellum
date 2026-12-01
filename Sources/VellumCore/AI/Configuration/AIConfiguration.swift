@@ -7,6 +7,7 @@ enum AISettingsKeys {
     static let baseURL = "AIBaseURL"
     static let model = "AIModel"
     static let apiKey = "AIApiKey"
+    static let legacyKeyOwner = "AILegacyAPIKeyOwner"
     static let conversationProviderID = "AIConversationProviderID"
     static let conversationProviderFormat = "AIConversationProviderFormat"
 
@@ -106,10 +107,6 @@ enum AIConfigurationProfile: String, CaseIterable, Identifiable {
         case .conversation:
             return AISettingsKeys.conversationReasoningEffortKey(for: providerID)
         }
-    }
-
-    func apiKeyKey(for providerID: String) -> String {
-        AISettingsKeys.apiKeyKey(for: providerID)
     }
 }
 
@@ -235,23 +232,22 @@ struct AIConfiguration: Sendable {
     let providerFormat: AIProviderFormat
     let reasoningEffort: String?
 
-    static func migrateLegacyProviderSettings(defaults: UserDefaults = .standard) {
+    static func migrateLegacyProviderSettings(
+        defaults: UserDefaults = .standard, credentials: any ProviderCredentialStore = KeychainProviderCredentials.shared
+    ) throws {
         let providerID = defaults.string(forKey: AISettingsKeys.providerID)
             ?? AIProviderPreset.presets.first?.id
             ?? AIProviderPreset.customID
         let provider = AIProviderPreset.preset(for: providerID)
         let globalKeys = [
             (AISettingsKeys.baseURL, AISettingsKeys.baseURLKey(for: provider.id)),
-            (AISettingsKeys.model, AISettingsKeys.modelKey(for: provider.id)),
-            (AISettingsKeys.apiKey, AISettingsKeys.apiKeyKey(for: provider.id))
+            (AISettingsKeys.model, AISettingsKeys.modelKey(for: provider.id))
         ]
-        let conversationKeys = AIProviderPreset.presets.flatMap { provider in
-            [
-                (AISettingsKeys.conversationBaseURLKey(for: provider.id), AISettingsKeys.baseURLKey(for: provider.id)),
-                (AISettingsKeys.conversationAPIKeyKey(for: provider.id), AISettingsKeys.apiKeyKey(for: provider.id))
-            ]
+        let conversationKeys = AIProviderPreset.presets.map {
+            (AISettingsKeys.conversationBaseURLKey(for: $0.id), AISettingsKeys.baseURLKey(for: $0.id))
         }
         for (legacyKey, scopedKey) in globalKeys + conversationKeys {
+            guard defaults.object(forKey: legacyKey) != nil else { continue }
             if defaults.object(forKey: scopedKey) == nil,
                let value = defaults.string(forKey: legacyKey)?
                 .trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty {
@@ -259,21 +255,56 @@ struct AIConfiguration: Sendable {
             }
             defaults.removeObject(forKey: legacyKey)
         }
+
+        // Keep the global key with its original owner across failures and provider switches.
+        let owner = defaults.string(forKey: AISettingsKeys.legacyKeyOwner) ?? provider.id
+        if defaults.object(forKey: AISettingsKeys.apiKey) != nil {
+            defaults.set(owner, forKey: AISettingsKeys.legacyKeyOwner)
+        }
+        for preset in AIProviderPreset.presets {
+            let scoped = AISettingsKeys.apiKeyKey(for: preset.id)
+            let legacy = ((owner == preset.id ? [AISettingsKeys.apiKey] : []) + [AISettingsKeys.conversationAPIKeyKey(for: preset.id)])
+                .filter { defaults.object(forKey: $0) != nil }
+            let scopedValue = defaults.string(forKey: scoped)
+            guard !legacy.isEmpty || (!preset.format.usesCodexExecutable && scopedValue != nil) else { continue }
+            let legacyValue = legacy.lazy.compactMap {
+                defaults.string(forKey: $0)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+            }.first
+            if preset.format.usesCodexExecutable {
+                if scopedValue == nil, let legacyValue { defaults.set(legacyValue, forKey: scoped) }
+            } else if let value = scopedValue ?? legacyValue {
+                if !value.isEmpty { try credentials.insertIfMissing(value, for: preset.id) }
+                defaults.removeObject(forKey: scoped)
+            }
+            for key in legacy { defaults.removeObject(forKey: key) }
+        }
+        if defaults.object(forKey: AISettingsKeys.legacyKeyOwner) != nil {
+            defaults.removeObject(forKey: AISettingsKeys.legacyKeyOwner)
+        }
+    }
+
+    static func credential(
+        for preset: AIProviderPreset, defaults: UserDefaults = .standard,
+        credentials: any ProviderCredentialStore = KeychainProviderCredentials.shared
+    ) throws -> String {
+        if preset.format.usesCodexExecutable { return defaults.string(forKey: AISettingsKeys.apiKeyKey(for: preset.id)) ?? "" }
+        return try credentials.read(preset.id) ?? ""
     }
 
     static func current(
         profile: AIConfigurationProfile = .explanation,
         requireModel: Bool = true,
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = .standard,
+        credentials: any ProviderCredentialStore = KeychainProviderCredentials.shared
     ) throws -> AIConfiguration {
-        migrateLegacyProviderSettings(defaults: defaults)
+        try migrateLegacyProviderSettings(defaults: defaults, credentials: credentials)
         let providerID = defaults.string(forKey: profile.providerIDKey)
             ?? AIProviderPreset.presets.first?.id
             ?? AIProviderPreset.customID
         let provider = AIProviderPreset.preset(for: providerID)
         let baseURLString = defaults.string(forKey: profile.baseURLKey(for: provider.id)) ?? provider.baseURL
         let model = defaults.string(forKey: profile.modelKey(for: provider.id)) ?? provider.defaultModel
-        let apiKey = defaults.string(forKey: profile.apiKeyKey(for: provider.id)) ?? ""
+        let apiKey = try credential(for: provider, defaults: defaults, credentials: credentials)
         let savedReasoningEffort = defaults.string(forKey: profile.reasoningEffortKey(for: provider.id))
         let reasoningEffort = provider.format.usesCodexExecutable
             ? profile.codexReasoningEffort(savedReasoningEffort)

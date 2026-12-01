@@ -6,6 +6,7 @@ import Testing
 struct TestPreferences {
     let suiteName = "VellumTests.\(UUID().uuidString)"
     let defaults: UserDefaults
+    let credentials = TestProviderCredentials()
 
     init() throws {
         defaults = try #require(UserDefaults(suiteName: suiteName))
@@ -14,6 +15,17 @@ struct TestPreferences {
     func cleanup() {
         defaults.removePersistentDomain(forName: suiteName)
     }
+}
+
+final class TestProviderCredentials: ProviderCredentialStore {
+    var unavailable = false
+    private var values: [String: String] = [:]
+    func read(_ provider: String) -> String? { values[provider] }
+    func insertIfMissing(_ value: String, for provider: String) throws {
+        if unavailable { throw CocoaError(.fileWriteNoPermission) }
+        if values[provider] == nil { values[provider] = value }
+    }
+    func set(_ value: String, for provider: String) { values[provider] = value.isEmpty ? nil : value }
 }
 
 @MainActor

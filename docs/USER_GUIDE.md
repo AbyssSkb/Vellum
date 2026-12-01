@@ -255,7 +255,7 @@ Annotations save automatically to the PDF in the background. If saving fails or 
 
 AI is an optional experimental feature. To configure a provider, open Settings with `Command-,`.
 
-1. In **AI Providers**, select a preset or a custom OpenAI-compatible endpoint. HTTP providers use a Base URL and API key.
+1. In **AI Providers**, select a preset or a custom OpenAI-compatible endpoint. HTTP API keys are stored in the macOS Keychain. Opening AI settings or using AI migrates existing keys; if Keychain access fails, Vellum keeps the old value and retries next time. The Codex profile name remains an ordinary preference.
 2. For the **Codex** preset, supply the executable path of an installed, authenticated Codex CLI. Vellum uses the CLI's existing authentication. With Codex CLI 0.162.1, leave **Codex Profile** empty.
 3. In **AI Explanation** and **AI Conversation**, choose the provider and model independently. Use **Fetch Models** to view available choices and **Test Model** to verify the configuration. The Codex model field can be empty to use the CLI's configured default.
 4. For Codex, choose **Reasoning Depth** separately for explanations and conversations. Explanations default to **Medium** and conversations to **High**. Each page remembers your chosen depth. Available levels come from Codex's model catalog; use **Fetch Models** to refresh the choices.

@@ -76,7 +76,7 @@ struct AIConfigurationTests {
         defaults.set("claude-test", forKey: AISettingsKeys.modelKey(for: providerID))
         defaults.set("anthropic-key", forKey: AISettingsKeys.apiKeyKey(for: providerID))
 
-        let configuration = try AIConfiguration.current(defaults: defaults)
+        let configuration = try AIConfiguration.current(defaults: defaults, credentials: preferences.credentials)
 
         #expect(configuration.baseURL.absoluteString == "https://api.anthropic.com/v1")
         #expect(configuration.model == "claude-test")
@@ -98,8 +98,8 @@ struct AIConfigurationTests {
         defaults.set("shared-anthropic-key", forKey: AISettingsKeys.apiKeyKey(for: "anthropic"))
         defaults.set("chat-model", forKey: AISettingsKeys.conversationModelKey(for: "anthropic"))
 
-        let explanation = try AIConfiguration.current(profile: .explanation, defaults: defaults)
-        let conversation = try AIConfiguration.current(profile: .conversation, defaults: defaults)
+        let explanation = try AIConfiguration.current(profile: .explanation, defaults: defaults, credentials: preferences.credentials)
+        let conversation = try AIConfiguration.current(profile: .conversation, defaults: defaults, credentials: preferences.credentials)
 
         #expect(explanation.model == "explain-model")
         #expect(explanation.apiKey == "explain-key")
@@ -119,7 +119,7 @@ struct AIConfigurationTests {
         defaults.set("chat-model", forKey: AISettingsKeys.conversationModelKey(for: "anthropic"))
         defaults.set("legacy-chat-key", forKey: AISettingsKeys.conversationAPIKeyKey(for: "anthropic"))
 
-        let configuration = try AIConfiguration.current(profile: .conversation, defaults: defaults)
+        let configuration = try AIConfiguration.current(profile: .conversation, defaults: defaults, credentials: preferences.credentials)
 
         #expect(configuration.baseURL.absoluteString == "https://legacy-chat.example/v1")
         #expect(configuration.model == "chat-model")
@@ -153,7 +153,7 @@ struct AIConfigurationTests {
         preferences.defaults.set(id, forKey: AISettingsKeys.providerID)
         preferences.defaults.set("test-key", forKey: AISettingsKeys.apiKeyKey(for: id))
 
-        let configuration = try AIConfiguration.current(defaults: preferences.defaults)
+        let configuration = try AIConfiguration.current(defaults: preferences.defaults, credentials: preferences.credentials)
 
         #expect(preset.id == id)
         #expect(configuration.providerFormat == format)
