@@ -293,7 +293,7 @@ final class PDFReferenceController {
             return
         }
         reader.clearTextSelectionForVimNavigation()
-        reader.vimGoToDestination(content.destination)
+        reader.navigateToDestination(content.destination, pinSection: true)
         reader.focus()
     }
 

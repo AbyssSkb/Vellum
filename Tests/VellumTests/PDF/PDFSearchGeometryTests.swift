@@ -116,6 +116,41 @@ struct PDFSearchGeometryTests {
         #expect(view.jumpBackStack.count == 1)
     }
 
+    @Test(arguments: [false, true]) @MainActor
+    func suspendingReaderCancelsPendingSearchJumps(afterPartialPreview: Bool) async throws {
+        let (window, view) = try makeReader(pageCount: 3, wordPage: afterPartialPreview ? 0 : 1)
+        defer { view.searchController?.clear(); window.close() }
+        view.beginSearchCommand()
+        let controller = try #require(view.searchController)
+        let field = try #require(searchField(in: view))
+        var suspended = false
+        var before: ReaderSnapshot?
+        let commitThenSuspend: @MainActor () -> Void = {
+            suspended = true
+            _ = field.delegate?.control?(field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
+            controller.move(.next)
+            before = view.snapshot()
+            view.suspendInactiveTab()
+        }
+        let observation = view.observe(\.highlightedSelections, options: [.new]) { _, _ in
+            MainActor.assumeIsolated {
+                guard afterPartialPreview, !suspended, controller.hasVisibleHighlights else { return }
+                commitThenSuspend()
+            }
+        }
+        defer { observation.invalidate() }
+        enter("alpha", into: field)
+        if !afterPartialPreview { commitThenSuspend() }
+
+        try await waitForTestCondition("Inactive search completes") {
+            suspended && !controller.isSearchPending
+        }
+        await nextTestMainQueueTurn()
+        #expect(view.isSameJumpLocation(try #require(view.snapshot()), try #require(before)))
+        #expect(view.jumpBackStack.isEmpty)
+        #expect(controller.hasVisibleHighlights)
+    }
+
     @Test @MainActor
     func unchangedViewportDoesNotResubmitSearchHighlights() async throws {
         let (window, view) = try makeReader(pageCount: 1, wordPage: 0)

@@ -50,6 +50,7 @@ extension VellumPDFView {
         dismissDictionaryPopover(restoreFocus: false)
         cancelLinkPreview()
         cancelWordJump()
+        searchController?.markReaderNavigated()
         stopViewportMovement()
         readerStateSaveWorkItem?.cancel()
     }

@@ -49,6 +49,10 @@ extension VellumPDFView {
     }
 
     func vimGoToDestination(_ destination: PDFDestination) {
+        navigateToDestination(destination, pinSection: false)
+    }
+
+    func navigateToDestination(_ destination: PDFDestination, pinSection: Bool) {
         pendingReadingNavigation = false
         let horizontalOrigin = currentHorizontalOrigin()
 
@@ -63,7 +67,11 @@ extension VellumPDFView {
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.viewportNavigationGeneration == generation else { return }
                 self.restoreHorizontalOrigin(horizontalOrigin)
-                self.scheduleReadingPositionReport()
+                if pinSection {
+                    self.pinReadingSection(at: destination)
+                } else {
+                    self.scheduleReadingPositionReport()
+                }
             }
         }
     }

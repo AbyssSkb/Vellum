@@ -655,6 +655,7 @@ final class PDFSearchController {
 
     private func jumpToSelectedMatch(recordJump: Bool) {
         guard let pdfView,
+              pdfView.appState == nil || pdfView.appState?.activeReaderController === pdfView,
               let activeIndex,
               results.indices.contains(activeIndex) else { return }
 
@@ -681,6 +682,7 @@ final class PDFSearchController {
         let viewportNavigationGeneration = pdfView.viewportNavigationGeneration
         DispatchQueue.main.async { [weak self, weak pdfView, weak selection] in
             guard let self, let pdfView, let selection,
+                  pdfView.appState == nil || pdfView.appState?.activeReaderController === pdfView,
                   self.searchGeneration == generation,
                   pdfView.viewportNavigationGeneration == viewportNavigationGeneration else { return }
             pdfView.go(to: selection)

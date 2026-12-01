@@ -94,6 +94,44 @@ struct PDFReferencePreviewTests {
     }
 
     @Test
+    func followingSamePageReferenceUpdatesPinnedOutlineSection() async throws {
+        let document = try makeTextPDF(pages: [[("source text", NSPoint(x: 72, y: 650)),
+                                                ("target text", NSPoint(x: 72, y: 300))]])
+        let page = try #require(document.page(at: 0))
+        let source = PDFDestination(page: page, at: NSPoint(x: 72, y: 650))
+        let target = PDFDestination(page: page, at: NSPoint(x: 72, y: 300))
+        let root = PDFOutline()
+        for (index, destination) in [source, target].enumerated() {
+            let section = PDFOutline()
+            section.label = "Section \(index + 1)"
+            section.destination = destination
+            root.insertChild(section, at: index)
+        }
+        document.outlineRoot = root
+        let fixture = try await makeReader(document: document)
+        defer { fixture.close() }
+        let preferences = try TestPreferences()
+        defer { preferences.cleanup() }
+        let appState = makeTestAppState(defaults: preferences.defaults)
+        let tab = PDFTab(url: nil, document: document)
+        _ = appState.tabStore.openInNewTabs([tab])
+        fixture.reader.appState = appState
+        appState.setActiveReaderController(fixture.reader, for: tab.id)
+        fixture.reader.pinReadingSection(at: source)
+        let items = PDFOutlineBuilder.items(for: document)
+        #expect(appState.outlineReadingItemID == items.first?.id)
+        let targetID = try #require(items.last?.id)
+        let link = addLink(on: page, y: 650, destination: target)
+        fixture.reader.showLinkPreview(for: link)
+        try #require(fixture.reader.referenceController?.preview != nil)
+
+        #expect(fixture.reader.handleReferencePreviewKey(try key("p", in: fixture.window)))
+        try await waitForTestCondition("Reference jump pins its target section") {
+            appState.outlineReadingItemID == targetID
+        }
+    }
+
+    @Test
     func pressingPOnACombinedPreviewNavigatesToTheOriginalPDFDestination() async throws {
         let document = try makeTextPDF(pages: [[], [], []])
         let fixture = try await makeReader(document: document)
