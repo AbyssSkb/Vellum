@@ -97,25 +97,6 @@ extension VellumPDFView {
         return true
     }
 
-    func saveExplanation(_ explanation: String, to annotations: [PDFAnnotation], in document: PDFDocument?) {
-        let attached = annotations.filter { annotation in
-            annotation.page?.document === document
-                && annotation.page?.annotations.contains(where: { $0 === annotation }) == true
-        }
-        guard !attached.isEmpty else { return }
-        writeExplanation(explanation, to: attached)
-        needsDisplay = true
-        persistAnnotationsIfPossible()
-    }
-
-    private func writeExplanation(_ explanation: String, to annotations: [PDFAnnotation]) {
-        for annotation in annotations {
-            annotation.contents = AIExplanationAnnotation.encode(explanation)
-            annotation.userName = "Vellum AI"
-            annotation.modificationDate = Date()
-        }
-    }
-
     func highlightActiveAISelection() {
         guard let selection = aiInteraction.activeSelection ?? currentSelection else {
             dismissAIInteractionAndReturnToReader()
@@ -131,7 +112,7 @@ extension VellumPDFView {
             .nilIfEmpty
 
         if let explanation {
-            writeExplanation(explanation, to: annotations)
+            for annotation in annotations { AIExplanationAnnotation.save(explanation, in: annotation) }
         }
 
         needsDisplay = true

@@ -17,7 +17,7 @@ extension VellumPDFView {
 
         let point = convert(event.locationInWindow, from: nil)
         guard let annotation = aiExplanationAnnotation(at: point),
-              let explanation = AIExplanationAnnotation.decode(annotation.contents) else {
+              let explanation = AIExplanationAnnotation.answer(in: annotation) else {
             if let suppressedHoverAnnotation = aiInteraction.suppressedHoverAnnotation,
                let suppressedHoverText = aiInteraction.suppressedHoverText,
                isPoint(point, insideExplanationGroupFor: suppressedHoverAnnotation, explanation: suppressedHoverText) {
@@ -62,7 +62,7 @@ extension VellumPDFView {
         let pointOnPage = convert(pointInView, to: page)
         return page.annotations.reversed().first { annotation in
             annotation.type == "Highlight"
-                && AIExplanationAnnotation.decode(annotation.contents) != nil
+                && AIExplanationAnnotation.answer(in: annotation) != nil
                 && HighlightGeometry.regions(for: annotation).contains { region in
                     region.insetBy(dx: -2, dy: -2).contains(pointOnPage)
                 }
@@ -483,7 +483,7 @@ extension VellumPDFView {
     func explanationAnnotations(matching explanation: String, on page: PDFPage) -> [PDFAnnotation] {
         page.annotations.filter { annotation in
             annotation.type == "Highlight"
-                && AIExplanationAnnotation.decode(annotation.contents) == explanation
+                && AIExplanationAnnotation.answer(in: annotation) == explanation
         }
     }
 
@@ -566,7 +566,7 @@ extension VellumPDFView {
               bounds.insetBy(dx: -4, dy: -4).contains(point) else { return false }
 
         if let annotation = aiExplanationAnnotation(at: point),
-           let explanation = AIExplanationAnnotation.decode(annotation.contents) {
+           let explanation = AIExplanationAnnotation.answer(in: annotation) {
             return hoverExplanationKey(for: annotation, explanation: explanation) == hoverKey
         }
 
@@ -685,7 +685,7 @@ extension VellumPDFView {
             guard let page = document.page(at: pageIndex) else { continue }
 
             for annotation in page.annotations where annotation.type == "Highlight" {
-                guard let explanation = AIExplanationAnnotation.decode(annotation.contents) else { continue }
+                guard let explanation = AIExplanationAnnotation.answer(in: annotation) else { continue }
 
                 let groupID = HighlightAnnotationMetadata.groupID(for: annotation)
                 let key = groupID ?? "\(pageIndex):\(annotation.bounds.integral.debugDescription):\(explanation)"

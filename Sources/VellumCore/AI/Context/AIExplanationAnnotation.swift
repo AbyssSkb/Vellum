@@ -4,6 +4,21 @@ import PDFKit
 enum AIExplanationAnnotation {
     static let marker = "Vellum AI Explanation v1"
     private static let legacyMarker = "VimPDF AI Explanation v1"
+    private static let answerKey = PDFAnnotationKey(rawValue: "VellumAIAnswer")
+
+    static func answer(in annotation: PDFAnnotation) -> String? {
+        (annotation.value(forAnnotationKey: answerKey) as? String) ?? decode(annotation.contents)
+    }
+
+    static func save(_ answer: String, in annotation: PDFAnnotation) {
+        // Keep new highlights readable in other PDF viewers without replacing anyone's note.
+        if annotation.contents == nil && annotation.value(forAnnotationKey: answerKey) == nil {
+            annotation.contents = encode(answer)
+        } else {
+            annotation.setValue(answer, forAnnotationKey: answerKey)
+        }
+        annotation.modificationDate = Date()
+    }
 
     static func encode(_ explanation: String) -> String {
         "\(marker)\n\n\(explanation.trimmingCharacters(in: .whitespacesAndNewlines))"

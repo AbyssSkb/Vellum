@@ -244,6 +244,7 @@ struct PDFAnnotationPersistenceTests {
 
         for text in ["Current highlight", "Latest highlight", nil] {
             editedHighlight.contents = text
+            if let text { AIExplanationAnnotation.save("Explanation: \(text)", in: editedHighlight) }
             if text == nil {
                 let page = try #require(document.page(at: 0))
                 for highlight in page.annotations where highlight.type == "Highlight" { page.removeAnnotation(highlight) }
@@ -278,6 +279,7 @@ struct PDFAnnotationPersistenceTests {
             #expect(highlights.count == 2)
             let savedHighlight = try #require(highlights.first(where: { $0.contents == text }))
             #expect(savedHighlight.userName == "Current author")
+            #expect(AIExplanationAnnotation.answer(in: savedHighlight) == "Explanation: \(text)")
             #expect(HighlightGeometry.colorsMatch(savedHighlight.color, .cyan))
             #expect(highlights.contains { $0.contents == "Added highlight" })
         }

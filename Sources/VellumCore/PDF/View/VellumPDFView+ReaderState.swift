@@ -346,7 +346,7 @@ extension VellumPDFView {
             }
         }
 
-        if let explanation = AIExplanationAnnotation.decode(seed.contents) {
+        if let explanation = AIExplanationAnnotation.answer(in: seed) {
             return explanationAnnotations(matching: explanation, on: page)
         }
 
@@ -357,7 +357,7 @@ extension VellumPDFView {
         let candidates = page.annotations.filter { annotation in
             annotation.type == "Highlight"
                 && HighlightAnnotationMetadata.groupID(for: annotation) == nil
-                && AIExplanationAnnotation.decode(annotation.contents) == nil
+                && AIExplanationAnnotation.answer(in: annotation) == nil
                 && HighlightGeometry.colorsMatch(annotation.color, seed.color)
         }
         var result: [PDFAnnotation] = []

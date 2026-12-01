@@ -274,7 +274,7 @@ AI requests send the selection and extracted nearby context, such as its page, o
 
 Choose **AI** as the text double-click action in Reading settings to trigger an explanation or translation by double-clicking. A middle click on selected text is another explanation trigger.
 
-In an explanation, use `j` / `k` to scroll, `c` to choose a highlight color, and `m` to save the passage and answer together as a PDF highlight. `Esc` dismisses the explanation. Hover a highlight with a saved explanation to reopen its answer.
+Asking for an explanation leaves the PDF unchanged. In the explanation, use `j` / `k` to scroll, `c` to choose a highlight color, and `m` to save the answer to the PDF. Saving preserves the note and author on an existing highlight. `Esc` dismisses the explanation. Hover a highlight with a saved explanation to reopen its answer.
 
 For a word or short term, the explanation can include pronunciation and translation. AI Explanation settings provide optional automatic pronunciation with American or British English voices.
 

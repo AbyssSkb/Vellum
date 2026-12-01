@@ -80,11 +80,11 @@ struct AIRequestOwnershipTests {
         let secondClient = ControlledAIClient()
         let configuration = try Self.configuration()
 
-        fixture.view.startAIExplanation(for: fixture.first, context: Self.context(), configuration: configuration, annotations: [firstAnnotation], using: firstClient)
+        fixture.view.startAIExplanation(for: fixture.first, context: Self.context(), configuration: configuration, using: firstClient)
         try await firstClient.waitUntilStarted()
         let firstTask = try #require(fixture.view.aiInteraction.requestTask)
         let firstModel = try #require(fixture.view.aiInteraction.activeExplanationModel)
-        fixture.view.startAIExplanation(for: fixture.second, context: Self.context(), configuration: configuration, annotations: [secondAnnotation], using: secondClient)
+        fixture.view.startAIExplanation(for: fixture.second, context: Self.context(), configuration: configuration, using: secondClient)
         try await secondClient.waitUntilStarted()
         let secondTask = try #require(fixture.view.aiInteraction.requestTask)
         let secondModel = try #require(fixture.view.aiInteraction.activeExplanationModel)
@@ -97,15 +97,19 @@ struct AIRequestOwnershipTests {
         #expect(secondAnnotation.contents == "second note")
         #expect(fixture.view.aiInteraction.requestTask == secondTask)
 
-        // Shared selection state can change without changing this request's immutable target.
-        fixture.view.aiInteraction.activeSelection = fixture.first
         secondClient.emit("new chunk")
         secondClient.complete(.success("new answer"))
         await secondTask.value
         #expect(secondModel.requestStatus == .completed)
         #expect(secondModel.text == "new answer")
         #expect(firstAnnotation.contents == "first note")
-        #expect(secondAnnotation.contents == AIExplanationAnnotation.encode("new answer"))
+        #expect(secondAnnotation.contents == "second note")
+        #expect(AIExplanationAnnotation.answer(in: secondAnnotation) == nil)
+        fixture.view.highlightActiveAISelection()
+        let data = try #require(fixture.view.document?.dataRepresentation())
+        let reopened = try #require(PDFDocument(data: data)?.page(at: 0)?.annotations.first { $0.userName == "Second" })
+        #expect(reopened.contents == "second note")
+        #expect(AIExplanationAnnotation.answer(in: reopened) == "new answer")
         #expect(fixture.view.aiInteraction.requestTask == nil)
     }
 
@@ -191,8 +195,7 @@ struct AIRequestOwnershipTests {
         let explanation = ControlledAIClient()
         let conversation = ControlledAIClient()
         let configuration = try Self.configuration()
-        fixture.view.startAIExplanation(for: fixture.first, context: Self.context(), configuration: configuration,
-                                        annotations: [annotation], using: explanation)
+        fixture.view.startAIExplanation(for: fixture.first, context: Self.context(), configuration: configuration, using: explanation)
         try await explanation.waitUntilStarted()
         let oldTask = try #require(fixture.view.aiInteraction.requestTask)
 
@@ -265,7 +268,7 @@ struct AIRequestOwnershipTests {
             mountedReader.showAIConversationPopover(model: model)
             mountedReader.startAIConversationMessage("Question", model: model, configuration: try Self.configuration(), using: client)
         } else {
-            mountedReader.startAIExplanation(for: selection, context: Self.context(), configuration: try Self.configuration(), annotations: [annotation], using: client)
+            mountedReader.startAIExplanation(for: selection, context: Self.context(), configuration: try Self.configuration(), using: client)
         }
         try await client.waitUntilStarted()
         let task = try #require(mountedReader.aiInteraction.requestTask)

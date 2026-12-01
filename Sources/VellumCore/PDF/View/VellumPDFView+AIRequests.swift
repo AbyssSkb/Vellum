@@ -20,8 +20,6 @@ extension VellumPDFView {
             return
         }
 
-        let targetAnnotations = highlightedAnnotations(intersecting: selection)
-
         let configuration: AIConfiguration
         do {
             configuration = try AIConfiguration.current()
@@ -43,7 +41,6 @@ extension VellumPDFView {
             for: selection,
             context: context,
             configuration: configuration,
-            annotations: targetAnnotations,
             using: AIExplanationClient.client(for: configuration)
         )
     }
@@ -52,7 +49,6 @@ extension VellumPDFView {
         for selection: PDFSelection,
         context: AIExplanationContext,
         configuration: AIConfiguration,
-        annotations targetAnnotations: [PDFAnnotation],
         using client: any AIExplaining
     ) {
         let popoverModel = showStreamingAIExplanationPopover(
@@ -79,7 +75,6 @@ extension VellumPDFView {
                       self.aiInteraction.ownsRequest(requestID),
                       self.document === requestDocument else { return }
 
-                self.saveExplanation(explanation, to: targetAnnotations, in: requestDocument)
                 self.appState?.upsertAIExplanationHistory(
                     AIExplanationHistoryItem(
                         id: UUID(),
