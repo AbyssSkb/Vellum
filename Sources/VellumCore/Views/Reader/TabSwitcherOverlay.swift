@@ -73,8 +73,9 @@ struct TabSwitcherOverlay: View {
     private var searchHeader: some View {
         HStack(spacing: 12) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 17, weight: .regular))
+                .font(.system(size: 16))
                 .foregroundStyle(VellumColors.mutedColor)
+                .frame(width: 20)
                 .accessibilityHidden(true)
             ListSearchField(
                 text: $query,
@@ -87,12 +88,12 @@ struct TabSwitcherOverlay: View {
                 onCancel: { dismiss(committing: nil) }
             )
             .frame(height: 36)
-            Text("\(matches.count)")
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(VellumColors.mutedColor)
+            ListMatchCount(count: matches.count)
+                .frame(minWidth: 24, alignment: .trailing)
                 .accessibilityHidden(true)
             ListCloseButton { dismiss(committing: nil) }
         }
+        .padding(.leading, 14)
         .padding(.bottom, 16)
         .overlay(alignment: .bottom) {
             Rectangle().fill(VellumColors.borderColor.opacity(0.65)).frame(height: 1)
@@ -232,46 +233,30 @@ private struct TabSwitcherRow: View {
     let tab: PDFTab
     let isSelected: Bool
     let isCurrent: Bool
-    @State private var isHovered = false
 
     var body: some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(tab.title)
-                    .font(.system(size: 14, weight: isSelected ? .medium : .regular))
-                    .foregroundStyle(isSelected ? VellumColors.foregroundColor : VellumColors.foregroundColor.opacity(0.8))
-                    .lineLimit(1)
-                Text(tab.url?.deletingLastPathComponent().path ?? language.text(.untitled))
-                    .font(.system(size: 11))
-                    .foregroundStyle(VellumColors.mutedColor.opacity(0.8))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            ListResultLabel(title: tab.title,
+                            detail: tab.url?.deletingLastPathComponent().path ?? language.text(.untitled),
+                            isSelected: isSelected,
+                            detailTruncation: .middle)
             if isCurrent {
                 Image(systemName: "checkmark")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(VellumColors.blueColor)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(VellumColors.mutedColor)
                     .help(language.text(.currentTab))
                     .accessibilityHidden(true)
             }
         }
         .padding(.horizontal, 14)
         .frame(height: 60)
-        .background(isSelected ? VellumColors.selectionColor.opacity(0.6)
-                    : isHovered ? VellumColors.panelElevatedColor.opacity(0.4) : .clear,
-                    in: RoundedRectangle(cornerRadius: 6))
-        .overlay(alignment: .leading) {
-            if isSelected {
-                Capsule().fill(VellumColors.blueColor).frame(width: 2, height: 14)
-            }
-        }
-        .contentShape(Rectangle())
+        .modifier(ListResultAppearance(isSelected: isSelected))
         .help(tab.url?.path ?? tab.title)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(tab.title)
-        .accessibilityValue(tab.url?.path ?? "")
+        .accessibilityValue(isCurrent
+                            ? [language.text(.currentTab), tab.url?.path].compactMap { $0 }.joined(separator: ", ")
+                            : tab.url?.path ?? "")
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
-        .onHover { isHovered = $0 }
     }
 }

@@ -55,10 +55,11 @@ struct PDFQuickOpenOverlay: View {
     }
 
     private var header: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Image(systemName: "doc.text.magnifyingglass")
-                .font(.system(size: 17, weight: .regular))
+                .font(.system(size: 16))
                 .foregroundStyle(VellumColors.mutedColor)
+                .frame(width: 20)
                 .accessibilityHidden(true)
             ListSearchField(
                 text: $search.query,
@@ -71,13 +72,11 @@ struct PDFQuickOpenOverlay: View {
                 onCancel: { appState.dismissReaderList(.quickOpen) }
             )
             .frame(height: 32)
-            Text("\(search.results.count)")
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(VellumColors.mutedColor)
+            ListMatchCount(count: search.results.count)
                 .frame(width: 40, alignment: .trailing)
             ListCloseButton { appState.dismissReaderList(.quickOpen) }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 18)
         .frame(height: 58)
         .background(VellumColors.backgroundColor)
     }
@@ -127,34 +126,20 @@ struct PDFQuickOpenOverlay: View {
 private struct PDFQuickOpenRow: View {
     let url: URL
     let isSelected: Bool
-    @State private var isHovered = false
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Image(systemName: "doc.text")
-                .font(.system(size: 16, weight: .regular))
+                .font(.system(size: 15))
                 .foregroundStyle(VellumColors.mutedColor)
+                .frame(width: 20)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(url.lastPathComponent)
-                    .font(.system(size: 13, weight: isSelected ? .medium : .regular))
-                    .foregroundStyle(VellumColors.foregroundColor)
-                    .lineLimit(1)
-                Text(url.deletingLastPathComponent().path)
-                    .font(.system(size: 11))
-                    .foregroundStyle(VellumColors.mutedColor)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            ListResultLabel(title: url.lastPathComponent, detail: url.deletingLastPathComponent().path, isSelected: isSelected,
+                            detailTruncation: .middle)
         }
         .padding(.horizontal, 12)
         .frame(height: 54)
-        .background(isSelected ? VellumColors.selectionColor.opacity(0.6)
-                    : isHovered ? VellumColors.panelElevatedColor.opacity(0.4) : .clear,
-                    in: RoundedRectangle(cornerRadius: 6))
-        .contentShape(Rectangle())
-        .onHover { isHovered = $0 }
+        .modifier(ListResultAppearance(isSelected: isSelected))
         .help(url.path)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(url.lastPathComponent)

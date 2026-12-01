@@ -124,7 +124,7 @@ final class ListSearchTextField: NSTextField {
         placeholderAttributedString = NSAttributedString(
             string: placeholder,
             attributes: [
-                .foregroundColor: VellumColors.muted.withAlphaComponent(0.92),
+                .foregroundColor: VellumColors.muted,
                 .font: NSFont.systemFont(ofSize: font.pointSize, weight: .regular)
             ]
         )

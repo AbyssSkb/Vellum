@@ -127,9 +127,7 @@ private struct AIHistorySwitcherOverlay: View {
             VStack(spacing: 0) {
                 searchHeader
 
-                Rectangle()
-                    .fill(VellumColors.foregroundColor.opacity(0.06))
-                    .frame(height: 1)
+                VellumDivider(axis: .horizontal)
 
                 historyList
             }
@@ -165,14 +163,15 @@ private struct AIHistorySwitcherOverlay: View {
     private var searchHeader: some View {
         HStack(spacing: 10) {
             Image(systemName: mode.systemImage)
-                .font(.system(size: 15, weight: .medium))
+                .font(.system(size: 15))
                 .foregroundStyle(VellumColors.mutedColor)
-                .frame(width: 24, height: 24)
+                .frame(width: 20)
+                .accessibilityHidden(true)
 
             ListSearchField(
                 text: $query,
                 placeholder: mode.placeholder(in: language),
-                font: .systemFont(ofSize: 14, weight: .medium),
+                font: .systemFont(ofSize: 15, weight: .regular),
                 canFocus: { [weak appState, list = mode.readerList] in appState?.presentedReaderList == list },
                 onMoveUp: { moveSelection(.up) },
                 onMoveDown: { moveSelection(.down) },
@@ -181,19 +180,13 @@ private struct AIHistorySwitcherOverlay: View {
             )
             .frame(height: 30)
 
-            matchCount
+            ListMatchCount(count: matches.count)
+                .frame(minWidth: 24, alignment: .trailing)
             ListCloseButton(action: dismiss)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 18)
         .frame(height: 52)
         .background(VellumColors.backgroundColor)
-    }
-
-    private var matchCount: some View {
-        Text("\(matches.count)")
-            .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-            .foregroundStyle(matches.isEmpty ? VellumColors.redColor : VellumColors.mutedColor)
-            .frame(minWidth: 24)
     }
 
     private var historyList: some View {
@@ -209,10 +202,11 @@ private struct AIHistorySwitcherOverlay: View {
                                 isSelected: index == selectedIndex
                             )
                             .id(item.id)
-                            .contentShape(Rectangle())
                             .onTapGesture {
                                 onOpen(item)
                             }
+                            .accessibilityAddTraits(.isButton)
+                            .accessibilityAction { onOpen(item) }
                         }
                     }
                 }
@@ -231,20 +225,12 @@ private struct AIHistorySwitcherOverlay: View {
     }
 
     private var emptyRow: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "text.magnifyingglass")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(VellumColors.mutedColor)
-                .frame(width: 22)
-
-            Text(mode.emptyText(in: language, hasItems: !items.isEmpty))
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(VellumColors.mutedColor)
-
-            Spacer()
-        }
-        .padding(.horizontal, 12)
-        .frame(height: AIHistorySwitcherRow.metricsHeight)
+        Text(mode.emptyText(in: language, hasItems: !items.isEmpty))
+            .font(.system(size: 13))
+            .foregroundStyle(VellumColors.mutedColor)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .frame(height: AIHistorySwitcherRow.metricsHeight)
     }
 
     private var selectedItemIDForScroll: AIHistorySwitcherItem.ID? {
@@ -318,41 +304,14 @@ private struct AIHistorySwitcherRow: View {
     static let metricsHeight: CGFloat = 52
     let item: AIHistorySwitcherItem
     let isSelected: Bool
-    @State private var isHovered = false
 
     var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(item.title)
-                    .font(.system(size: 13, weight: isSelected ? .medium : .regular))
-                    .foregroundStyle(VellumColors.foregroundColor)
-                    .lineLimit(1)
-
-                Text(item.preview)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(VellumColors.mutedColor)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-
-            Spacer(minLength: 12)
-        }
-        .padding(.horizontal, 12)
-        .frame(height: Self.metricsHeight)
-        .background(
-            isSelected ? VellumColors.selectionColor.opacity(0.85) : isHovered ? VellumColors.panelElevatedColor.opacity(0.35) : Color.clear,
-            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-        )
-        .overlay(alignment: .leading) {
-            if isSelected {
-                Capsule()
-                    .fill(VellumColors.blueColor)
-                    .frame(width: 2, height: 12)
-                    .padding(.leading, 4)
-                    .allowsHitTesting(false)
-            }
-        }
-        .onHover { isHovered = $0 }
+        ListResultLabel(title: item.title, detail: item.preview, isSelected: isSelected)
+            .padding(.horizontal, 12)
+            .frame(height: Self.metricsHeight)
+            .modifier(ListResultAppearance(isSelected: isSelected))
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

@@ -11,9 +11,8 @@ struct ListCloseButton: View {
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(isHovered ? VellumColors.foregroundColor : VellumColors.mutedColor)
                 .frame(width: 32, height: 28)
-                .background(isHovered ? VellumColors.panelElevatedColor : VellumColors.panelColor,
-                            in: RoundedRectangle(cornerRadius: 5))
-                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(VellumColors.borderColor))
+                .background(isHovered ? VellumColors.panelElevatedColor : .clear,
+                            in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
