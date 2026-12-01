@@ -305,6 +305,33 @@ struct PDFAnnotationPersistenceTests {
     }
 
     @Test
+    func terminationPreflightKeepsEarlierReadersAliveUntilCommitted() throws {
+        let first = try makeFixture(), second = try makeFixture()
+        defer {
+            try? FileManager.default.removeItem(at: first.directory)
+            try? FileManager.default.removeItem(at: second.directory)
+        }
+        let preferences = try TestPreferences()
+        defer { preferences.cleanup() }
+        let state = makeTestAppState(defaults: preferences.defaults)
+        _ = state.tabStore.openInNewTabs([PDFTab(url: first.url, document: first.document), PDFTab(url: second.url, document: second.document)])
+        var closed: [URL] = []
+        first.persistence.onPrepareToClose = { closed.append(first.url) }
+        second.persistence.onPrepareToClose = { closed.append(second.url) }
+        defer { first.persistence.onPrepareToClose = nil; second.persistence.onPrepareToClose = nil }
+        try Data("external".utf8).write(to: second.url)
+        second.persistence.save(second.document) {}
+        second.persistence.isPresentingRecovery = true
+        #expect(!state.prepareToTerminate())
+        #expect(closed.isEmpty)
+        try second.persistence.saveCopy(second.document, to: second.directory.appendingPathComponent("copy.pdf"))
+        #expect(state.prepareToTerminate())
+        #expect(closed.isEmpty)
+        state.finishClosingReaders()
+        #expect(closed == [first.url, second.url])
+    }
+
+    @Test
     func terminationRechecksDocumentsEditedDuringAnotherRecovery() throws {
         let first = try makeFixture()
         let second = try makeFixture()

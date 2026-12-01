@@ -47,6 +47,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appState?.prepareToTerminate() == false ? .terminateCancel : .terminateNow
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        appState?.finishClosingReaders()
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
         OpenURLRelay.shared.open(urls)
     }

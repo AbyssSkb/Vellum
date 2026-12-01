@@ -41,7 +41,11 @@ extension AppState {
             ))])
             return
         }
-        if let selectedTabID, !prepareToCloseTab(selectedTabID) { return }
+        if let selected = selectedTab {
+            guard prepareToCloseTab(selected.id), selectedTab?.id == selected.id,
+                  selectedTab?.document === selected.document else { return }
+            finishClosingDocument(selected.document)
+        }
 
         tabStore.openInCurrentTab(tab)
         saveCurrentSession()
@@ -107,6 +111,8 @@ extension AppState {
             )))
             return false
         }
+        guard tabs.first(where: { $0.id == tab.id })?.document === document else { return false }
+        finishClosingDocument(document)
         tabStore.replaceDocument(for: tab.id, with: reloadedDocument)
         return true
     }
@@ -117,9 +123,11 @@ extension AppState {
     }
 
     func closeTab(_ id: PDFTab.ID) {
-        guard prepareToCloseTab(id) else { return }
+        guard let tab = tabs.first(where: { $0.id == id }), prepareToCloseTab(id),
+              tabs.first(where: { $0.id == id })?.document === tab.document else { return }
         let previousSelectedTabID = selectedTabID
         saveActiveReaderState()
+        finishClosingDocument(tab.document)
         guard tabStore.closeTab(id) else { return }
         saveCurrentSession()
 

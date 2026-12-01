@@ -5,8 +5,16 @@ import UniformTypeIdentifiers
 extension AppState {
     func prepareToCloseTab(_ id: PDFTab.ID) -> Bool {
         guard let document = tabs.first(where: { $0.id == id })?.document else { return true }
-        PDFAnnotationPersistence.existing(for: document)?.onPrepareToClose?()
         return resolveAnnotationFailure(for: document)
+    }
+
+    func finishClosingDocument(_ document: PDFDocument?) {
+        guard let document else { return }
+        PDFAnnotationPersistence.existing(for: document)?.onPrepareToClose?()
+    }
+
+    public func finishClosingReaders() {
+        for tab in tabs { finishClosingDocument(tab.document) }
     }
 
     public func prepareToTerminate() -> Bool {
