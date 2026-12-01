@@ -98,6 +98,61 @@ struct PDFAnnotationPersistenceTests {
     }
 
     @Test(arguments: [false, true])
+    func inPlaceAnnotationEditWithRestoredModificationDateIsPreserved(atCommit: Bool) throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("original.pdf")
+        let staged = directory.appendingPathComponent("staged.pdf")
+        let source = makeDocument()
+        addHighlight(to: source, text: "First comment")
+        var original = try #require(source.dataRepresentation())
+        let note = try #require(source.page(at: 0)?.annotations.first)
+        note.contents = "Other comment"
+        var external = try #require(source.dataRepresentation())
+        // PDFKit may encode the xref differently. Trailing whitespace keeps both PDFs valid.
+        let size = max(original.count, external.count)
+        original.append(Data(repeating: 0x20, count: size - original.count))
+        external.append(Data(repeating: 0x20, count: size - external.count))
+        try original.write(to: url)
+        let modifiedAt = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileManager.default.setAttributes([.modificationDate: modifiedAt], ofItemAtPath: url.path)
+        let before = try FileManager.default.attributesOfItem(atPath: url.path)
+        let document = try #require(PDFDocumentLoader().tab(for: url)?.document)
+        let persistence = try #require(PDFAnnotationPersistence.existing(for: document))
+        let local = try #require(document.page(at: 0)?.annotations.first)
+        #expect(local.contents == "First comment")
+        local.contents = "Local comment"
+        let expected = try PDFAnnotationPersistence.FileSignature(url: url)
+        if atCommit { try #require(document.write(to: staged)) }
+
+        let file = try FileHandle(forWritingTo: url)
+        try file.write(contentsOf: external)
+        try file.close()
+        try FileManager.default.setAttributes([.modificationDate: modifiedAt], ofItemAtPath: url.path)
+        let after = try FileManager.default.attributesOfItem(atPath: url.path)
+        #expect(after[.systemFileNumber] as? NSNumber == before[.systemFileNumber] as? NSNumber)
+        #expect(after[.size] as? NSNumber == before[.size] as? NSNumber)
+        #expect(after[.modificationDate] as? Date == before[.modificationDate] as? Date)
+
+        if atCommit {
+            // The save already staged its output and checked the path. Verify the displaced file.
+            #expect(throws: PDFAnnotationPersistence.SaveError.fileChanged) {
+                try PDFAnnotationPersistence.commit(staged, to: url, replacing: expected)
+            }
+            #expect(PDFDocument(url: staged)?.page(at: 0)?.annotations.first?.contents == "Local comment")
+        } else {
+            #expect(persistence.hasFileChanged(at: url))
+            persistence.save(document) {}
+            persistence.flush()
+            #expect(persistence.failure == .fileChanged)
+            #expect(persistence.hasUnprotectedChanges)
+        }
+        #expect(try Data(contentsOf: url) == external)
+        #expect(PDFDocument(url: url)?.page(at: 0)?.annotations.first?.contents == "Other comment")
+    }
+
+    @Test(arguments: [false, true])
     func externalVersionAppearingAtCommitIsPreserved(previouslyExisted: Bool) throws {
         let fixture = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fixture.directory) }

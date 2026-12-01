@@ -1,6 +1,7 @@
 @preconcurrency import PDFKit
 import Foundation
 import Darwin
+import CryptoKit
 import ObjectiveC
 
 final class PDFAnnotationPersistence: @unchecked Sendable {
@@ -25,24 +26,90 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
         }
     }
 
-    struct FileSignature: Equatable {
-        let size: UInt64
-        let modifiedAt: Date
-        let fileNumber: UInt64
-        let volumeNumber: UInt64
+    struct FileSignature {
+        fileprivate enum Check { case navigation, preflight, commit }
+
+        private enum Contents {
+            case generation(UInt32)
+            case digest(SHA256.Digest)
+        }
+
+        // Query identity and contents through one descriptor: the path can change between reads.
+        private struct OpenFile {
+            let handle: FileHandle
+            let info: stat
+
+            init(_ url: URL) throws {
+                let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+                guard fd >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+                handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+                var info = stat()
+                guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { throw SaveError.unreadable }
+                self.info = info
+            }
+
+            var generation: UInt32? {
+                // The Darwin write generation tracks data-fork writes, not renames or chmod.
+                // Zero means unavailable (including filesystems without this attribute).
+                var request = attrlist()
+                request.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
+                request.commonattr = attrgroup_t(ATTR_CMN_GEN_COUNT)
+                var result: (length: UInt32, generation: UInt32) = (0, 0)
+                let size = MemoryLayout.size(ofValue: result)
+                guard fgetattrlist(handle.fileDescriptor, &request, &result, size, UInt32(FSOPT_ATTR_CMN_EXTENDED)) == 0,
+                      result.length == size, result.generation != 0 else { return nil }
+                return result.generation
+            }
+
+            func digest() throws -> SHA256.Digest {
+                var hash = SHA256()
+                while let data = try handle.read(upToCount: 1 << 20), !data.isEmpty {
+                    hash.update(data: data)
+                }
+                return hash.finalize()
+            }
+        }
+
+        private let info: stat
+        private let contents: Contents
 
         init(url: URL) throws {
-            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
-            guard let size = attributes[.size] as? NSNumber,
-                  let modifiedAt = attributes[.modificationDate] as? Date,
-                  let fileNumber = attributes[.systemFileNumber] as? NSNumber,
-                  let volumeNumber = attributes[.systemNumber] as? NSNumber else {
-                throw SaveError.unreadable
+            let file = try OpenFile(url)
+            info = file.info
+            if let generation = file.generation {
+                contents = .generation(generation)
+            } else {
+                contents = .digest(try file.digest())
             }
-            self.size = size.uint64Value
-            self.modifiedAt = modifiedAt
-            self.fileNumber = fileNumber.uint64Value
-            self.volumeNumber = volumeNumber.uint64Value
+        }
+
+        private init(info: stat, contents: Contents) {
+            self.info = info
+            self.contents = contents
+        }
+
+        fileprivate func verified(at url: URL, for check: Check) -> Self? {
+            guard let file = try? OpenFile(url),
+                  info.st_dev == file.info.st_dev, info.st_ino == file.info.st_ino,
+                  info.st_size == file.info.st_size,
+                  Self.equal(info.st_mtimespec, file.info.st_mtimespec) else { return nil }
+            switch contents {
+            case .generation(let expected):
+                guard file.generation == expected else { return nil }
+            case .digest(let expected):
+                let sameChangeTime = Self.equal(info.st_ctimespec, file.info.st_ctimespec)
+                // ctime is a cheap reload/preflight hint, never proof at the atomic boundary.
+                if check == .navigation {
+                    guard sameChangeTime else { return nil }
+                } else if check == .commit || !sameChangeTime {
+                    guard (try? file.digest()) == expected else { return nil }
+                }
+            }
+            return Self(info: file.info, contents: contents)
+        }
+
+        private static func equal(_ lhs: timespec, _ rhs: timespec) -> Bool {
+            lhs.tv_sec == rhs.tv_sec && lhs.tv_nsec == rhs.tv_nsec
         }
     }
 
@@ -126,7 +193,7 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
         queue.sync {
             guard let diskSignature else { return true }
             return url.standardizedFileURL.resolvingSymlinksInPath() != self.url
-                || (try? FileSignature(url: self.url)) != diskSignature
+                || diskSignature.verified(at: self.url, for: .navigation) == nil
         }
     }
 
@@ -189,7 +256,7 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
     private func write(_ snapshot: Snapshot, revision currentRevision: Int) {
         do {
             guard let diskSignature else { throw SaveError.unreadable }
-            guard (try? FileSignature(url: url)) == diskSignature else { throw SaveError.fileChanged }
+            guard diskSignature.verified(at: url, for: .preflight) != nil else { throw SaveError.fileChanged }
             let writeTemporary: (URL) throws -> Void
             if let encryptedData = snapshot.encryptedData {
                 writeTemporary = { try encryptedData.write(to: $0) }
@@ -238,9 +305,10 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
             _ = rmdir(directory.path)
         }
         try write(temporary)
-        if expected != nil {
-            guard (try? FileSignature(url: destination)) == expected else { throw SaveError.fileChanged }
-            let modificationDate = try FileSignature(url: temporary).modifiedAt
+        if let expected {
+            guard expected.verified(at: destination, for: .preflight) != nil else { throw SaveError.fileChanged }
+            let modificationDate = try temporary.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            guard let modificationDate else { throw SaveError.unreadable }
             guard copyfile(destination.path, temporary.path, nil, copyfile_flags_t(COPYFILE_METADATA | COPYFILE_NOFOLLOW)) == 0 else {
                 throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
             }
@@ -263,17 +331,17 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
             if code == EEXIST || code == ENOENT { throw SaveError.fileChanged }
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
         }
-        if let expected, (try? FileSignature(url: staged)) != expected {
+        if let expected, expected.verified(at: staged, for: .commit) == nil {
             // Roll back only while our version is current. A second swap also retains
             // any racing third writer's file; never delete an unverified displaced file.
-            guard (try? FileSignature(url: destination)) == written,
+            guard written.verified(at: destination, for: .commit) != nil,
                   renamex_np(staged.path, destination.path, UInt32(RENAME_SWAP)) == 0,
-                  (try? FileSignature(url: staged)) == written else {
+                  written.verified(at: staged, for: .commit) != nil else {
                 throw SaveError.preservedConflict(staged)
             }
             throw SaveError.fileChanged
         }
-        guard (try? FileSignature(url: destination)) == written else { throw SaveError.fileChanged }
-        return written
+        guard let current = written.verified(at: destination, for: .commit) else { throw SaveError.fileChanged }
+        return current
     }
 }
