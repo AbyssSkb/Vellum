@@ -24,15 +24,6 @@ enum AISettingsConfigurationPage: String, CaseIterable, Identifiable {
         }
     }
 
-    var systemImage: String {
-        switch self {
-        case .explanation:
-            return "text.bubble"
-        case .conversation:
-            return "bubble.left.and.bubble.right"
-        }
-    }
-
     func title(language: AppUILanguage) -> String {
         switch self {
         case .explanation:
@@ -60,23 +51,16 @@ struct AIProviderSettingsDetailView: View {
     @StateObject var validation = AISettingsValidation()
 
     var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 24) {
-                header
-                providerSection
-                if selectedPreset.format.usesCodexExecutable {
-                    codexSection
-                } else {
-                    endpointSection
-                }
-                validationSection
+        SettingsPageBody {
+            header
+            providerSection
+            if selectedPreset.format.usesCodexExecutable {
+                codexSection
+            } else {
+                endpointSection
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 22)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            validationSection
         }
-        .background(VellumColors.backgroundColor)
-        .background(SettingsScrollChromeConfigurator())
         .toast(validation.notification)
         .onAppear {
             loadProviderSelection()
@@ -122,13 +106,12 @@ struct AIProviderSettingsDetailView: View {
     private var header: some View {
         SettingsHeader(
             title: language.text(.aiProviders),
-            subtitle: language.text(.aiProvidersHeaderSubtitle),
-            systemImage: "building.2"
+            subtitle: language.text(.aiProvidersHeaderSubtitle), systemImage: SettingsPage.aiProviders.systemImage
         )
     }
 
     private var providerSection: some View {
-        SettingsPanel(title: language.text(.provider), systemImage: "building.2") {
+        SettingsPanel(title: language.text(.provider)) {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 8)], spacing: 8) {
                 ForEach(AIProviderPreset.presets) { preset in
                     ProviderPresetRow(
@@ -144,7 +127,7 @@ struct AIProviderSettingsDetailView: View {
     }
 
     private var endpointSection: some View {
-        SettingsPanel(title: language.text(.endpoint), systemImage: "network") {
+        SettingsPanel(title: language.text(.endpoint)) {
             VStack(alignment: .leading, spacing: 14) {
                 LabeledSettingsField(id: "base-url", title: language.text(.baseURL)) {
                     StyledTextField(
@@ -165,7 +148,7 @@ struct AIProviderSettingsDetailView: View {
     }
 
     private var codexSection: some View {
-        SettingsPanel(title: language.text(.codex), systemImage: "terminal") {
+        SettingsPanel(title: language.text(.codex)) {
             VStack(alignment: .leading, spacing: 14) {
                 LabeledSettingsField(id: "executable", title: language.text(.executable)) {
                     StyledTextField(
@@ -187,7 +170,7 @@ struct AIProviderSettingsDetailView: View {
     }
 
     private var validationSection: some View {
-        SettingsPanel(title: language.text(.validation), systemImage: "checkmark.seal") {
+        SettingsPanel(title: language.text(.validation)) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 10) {
                     Button {
@@ -368,23 +351,16 @@ struct AISettingsDetailView: View {
     @State private var isDiagnosticsExpanded = false
 
     var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 24) {
-                header
-                providerSection
-                modelSection
-                validationSection
-                promptSection
-                if page == .explanation {
-                    pronunciationSection
-                }
+        SettingsPageBody {
+            header
+            providerSection
+            modelSection
+            validationSection
+            promptSection
+            if page == .explanation {
+                pronunciationSection
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 22)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(VellumColors.backgroundColor)
-        .background(SettingsScrollChromeConfigurator())
         .toast(validation.notification)
         .onAppear {
             loadSettingsForCurrentPage()
@@ -465,12 +441,12 @@ struct AISettingsDetailView: View {
         SettingsHeader(
             title: page.title(language: language),
             subtitle: page.subtitle(language: language),
-            systemImage: page.systemImage
+            systemImage: (page == .explanation ? SettingsPage.aiExplanation : .aiConversation).systemImage
         )
     }
 
     private var providerSection: some View {
-        SettingsPanel(title: language.text(.provider), systemImage: "building.2") {
+        SettingsPanel(title: language.text(.provider)) {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 8)], spacing: 8) {
                 ForEach(AIProviderPreset.presets) { preset in
                     ProviderPresetRow(
@@ -497,7 +473,7 @@ struct AISettingsDetailView: View {
     }
 
     private var modelSection: some View {
-        SettingsPanel(title: language.text(.model), systemImage: "cpu") {
+        SettingsPanel(title: language.text(.model)) {
             VStack(alignment: .leading, spacing: 14) {
                 LabeledSettingsField(id: "model", title: modelFieldTitle) {
                     StyledTextField(
@@ -600,7 +576,7 @@ struct AISettingsDetailView: View {
     }
 
     private var promptSection: some View {
-        SettingsPanel(title: language.text(.prompt), systemImage: "text.bubble") {
+        SettingsPanel(title: language.text(.prompt)) {
             VStack(alignment: .leading, spacing: 14) {
                 LabeledSettingsField(id: "target-language", title: language.text(.promptTargetLanguage)) {
                     StyledTextField(
@@ -654,16 +630,18 @@ struct AISettingsDetailView: View {
     }
 
     private var pronunciationSection: some View {
-        SettingsPanel(title: language.text(.aiExplanationPronunciation), systemImage: "speaker.wave.2") {
+        SettingsPanel(title: language.text(.aiExplanationPronunciation)) {
             VStack(spacing: 0) {
-                AIPronunciationToggleRow(
+                GeneralToggleRow(
+                    id: "auto-pronunciation",
                     title: language.text(.aiExplanationAutoPronunciation),
                     subtitle: language.text(.aiExplanationAutoPronunciationSubtitle),
                     isOn: $autoPronunciationEnabled
                 )
 
                 if autoPronunciationEnabled {
-                    AIPronunciationOptionRow(
+                    GeneralOptionRow(
+                        id: "pronunciation-accent",
                         title: language.text(.aiExplanationPronunciationAccent),
                         subtitle: language.text(.aiExplanationPronunciationAccentSubtitle)
                     ) {
@@ -678,7 +656,7 @@ struct AISettingsDetailView: View {
     }
 
     private var validationSection: some View {
-        SettingsPanel(title: language.text(.validation), systemImage: "checkmark.seal") {
+        SettingsPanel(title: language.text(.validation)) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 10) {
                     Button {
@@ -837,71 +815,6 @@ struct AISettingsDetailView: View {
     }
 }
 
-private struct AIPronunciationToggleRow: View {
-    let title: String
-    let subtitle: String
-    @Binding var isOn: Bool
-    @State private var isHovered = false
-
-    var body: some View {
-        Button {
-            isOn.toggle()
-        } label: {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(VellumColors.foregroundColor)
-
-                    Text(subtitle)
-                        .font(.system(size: 12))
-                        .foregroundStyle(VellumColors.mutedColor)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                AISettingsTogglePill(isOn: isOn)
-            }
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(minHeight: 58)
-            .background(isHovered ? VellumColors.panelColor : .clear)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .settingsControl("auto-pronunciation", action: { isOn.toggle() })
-        .settingsRow("auto-pronunciation")
-        .onHover { isHovered = $0 }
-    }
-}
-
-private struct AIPronunciationOptionRow<Content: View>: View {
-    let title: String
-    let subtitle: String
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(VellumColors.foregroundColor)
-
-                Text(subtitle)
-                    .font(.system(size: 12))
-                    .foregroundStyle(VellumColors.mutedColor)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            content
-        }
-        .padding(.vertical, 12)
-        .frame(minHeight: 58)
-        .settingsRow("pronunciation-accent")
-    }
-}
-
 private struct AIPronunciationAccentSegmentedControl: View {
     @Binding var selection: String
     let language: AppUILanguage
@@ -909,8 +822,8 @@ private struct AIPronunciationAccentSegmentedControl: View {
     var body: some View {
         HStack(spacing: 4) {
             ForEach(AIPronunciationAccentPreference.allCases) { option in
-                AIPronunciationSegmentButton(
-                    id: option.rawValue,
+                GeneralSegmentButton(
+                    id: "accent-\(option.rawValue)",
                     title: option.title(language: language),
                     systemImage: option.systemImage,
                     isSelected: selection == option.rawValue
@@ -921,114 +834,6 @@ private struct AIPronunciationAccentSegmentedControl: View {
         }
         .padding(3)
         .background(VellumColors.backgroundDeepColor.opacity(0.7), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-    }
-}
-
-private struct AIPronunciationSegmentButton: View {
-    let id: String
-    let title: String
-    let systemImage: String
-    let isSelected: Bool
-    let action: () -> Void
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            Label(title, systemImage: systemImage)
-                .font(.system(size: 12, weight: isSelected ? .medium : .regular))
-                .foregroundStyle(isSelected ? VellumColors.foregroundColor : VellumColors.mutedColor)
-                .padding(.horizontal, 10)
-                .frame(height: 28)
-                .background(background, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .stroke(isSelected ? VellumColors.borderColor.opacity(0.65) : .clear, lineWidth: 1)
-                }
-                .shadow(color: .black.opacity(isSelected ? 0.14 : 0), radius: 1, y: 1)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .settingsControl("accent-\(id)", isSelected: isSelected, action: action)
-        .onHover { isHovered = $0 }
-    }
-
-    private var background: Color {
-        if isSelected {
-            return VellumColors.panelElevatedColor
-        }
-        return isHovered ? VellumColors.panelColor : .clear
-    }
-}
-
-private struct AISettingsTogglePill: View {
-    let isOn: Bool
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .fill(isOn ? VellumColors.blueColor : VellumColors.panelElevatedColor)
-            .frame(width: 34, height: 20)
-            .overlay(alignment: isOn ? .trailing : .leading) {
-                Circle()
-                    .fill(isOn ? VellumColors.foregroundColor : VellumColors.mutedColor)
-                    .frame(width: 14, height: 14)
-                    .padding(3)
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(isOn ? VellumColors.blueColor.opacity(0.65) : VellumColors.borderColor.opacity(0.7), lineWidth: 1)
-            }
-    }
-}
-
-private struct SettingsHeader: View {
-    let title: String
-    let subtitle: String
-    let systemImage: String
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Image(systemName: systemImage)
-                .font(.system(size: 19, weight: .regular))
-                .foregroundStyle(VellumColors.mutedColor)
-                .frame(width: 24)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(VellumColors.foregroundColor)
-
-                Text(subtitle)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(VellumColors.mutedColor)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer()
-        }
-        .padding(.bottom, 4)
-    }
-}
-
-private struct SettingsPanel<Content: View>: View {
-    let title: String
-    let systemImage: String
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Label(title, systemImage: systemImage)
-                    .font(.system(size: 11.5, weight: .regular))
-                    .foregroundStyle(VellumColors.mutedColor)
-                    .layoutPriority(1)
-
-                VellumColors.borderColor.opacity(0.45)
-                    .frame(height: 0.5)
-            }
-
-            content
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -1131,7 +936,7 @@ private struct PromptVariableChip: View {
                 .lineLimit(1)
 
             Text(variable.description)
-                .font(.system(size: 10.5))
+                .font(.system(size: 12))
                 .foregroundStyle(VellumColors.mutedColor)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -1170,13 +975,11 @@ private struct ProviderPresetRow: View {
                         .foregroundStyle(VellumColors.foregroundColor)
 
                     Text(preset.localizedSummary(language: language))
-                        .font(.system(size: 11.5))
+                        .font(.system(size: 12))
                         .foregroundStyle(VellumColors.mutedColor)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-
-                Spacer()
 
                 Image(systemName: "checkmark")
                     .font(.system(size: 12, weight: .semibold))
@@ -1193,23 +996,10 @@ private struct ProviderPresetRow: View {
                 isSelected ? VellumColors.selectionColor.opacity(0.65) : (isHovered ? VellumColors.panelColor : .clear),
                 in: RoundedRectangle(cornerRadius: 7, style: .continuous)
             )
-            .overlay {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .stroke(VellumColors.borderColor.opacity(isSelected ? 0.45 : 0), lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-            .overlay(alignment: .leading) {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 1, style: .continuous)
-                        .fill(VellumColors.blueColor.opacity(0.85))
-                        .frame(width: 2, height: 14)
-                        .padding(.leading, 5)
-                        .allowsHitTesting(false)
-                }
-            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .settingsControl("provider-\(preset.id)", isSelected: isSelected, action: action)
         .onHover { isHovered = $0 }
     }

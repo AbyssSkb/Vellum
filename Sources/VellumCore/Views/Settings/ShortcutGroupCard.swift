@@ -4,17 +4,7 @@ struct ShortcutGroupCard: View {
     let group: ShortcutGroup
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 12) {
-                Label(group.title, systemImage: group.systemImage)
-                    .font(.system(size: 11.5, weight: .regular))
-                    .foregroundStyle(VellumColors.mutedColor)
-                    .layoutPriority(1)
-
-                VellumColors.borderColor.opacity(0.45)
-                    .frame(height: 0.5)
-            }
-
+        SettingsPanel(title: group.title, systemImage: group.systemImage) {
             VStack(spacing: 0) {
                 ForEach(group.items) { item in
                     ShortcutRow(item: item)
@@ -26,6 +16,5 @@ struct ShortcutGroupCard: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

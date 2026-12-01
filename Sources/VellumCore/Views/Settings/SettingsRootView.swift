@@ -67,15 +67,15 @@ public struct SettingsRootView: View {
                     .font(.system(size: 12))
                     .foregroundStyle(VellumColors.mutedColor)
             }
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 20)
 
             VStack(alignment: .leading, spacing: 16) {
                 sidebarGroup([.general, .reading, .dictionary])
 
                 VStack(alignment: .leading, spacing: 5) {
                     Text(language.text(.ai))
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(VellumColors.mutedColor.opacity(0.8))
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(VellumColors.mutedColor)
                         .padding(.horizontal, 10)
                     sidebarGroup([.aiProviders, .aiExplanation, .aiConversation])
                 }
@@ -110,6 +110,82 @@ public struct SettingsRootView: View {
         }
     }
 
+}
+
+struct SettingsPageBody<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 24) {
+                content
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 26)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(VellumColors.backgroundColor)
+        .background(SettingsScrollChromeConfigurator())
+    }
+}
+
+struct SettingsHeader: View {
+    let title: String
+    let subtitle: String
+    var systemImage: String? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 12) {
+                Text(title)
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(VellumColors.foregroundColor)
+                    .accessibilityAddTraits(.isHeader)
+                if let systemImage {
+                    Spacer(minLength: 0)
+                    Image(systemName: systemImage)
+                        .font(.system(size: 17, weight: .regular))
+                        .foregroundStyle(VellumColors.mutedColor)
+                        .accessibilityHidden(true)
+                }
+            }
+
+            Text(subtitle)
+                .font(.system(size: 13))
+                .foregroundStyle(VellumColors.mutedColor)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct SettingsPanel<Content: View>: View {
+    let title: String
+    var systemImage: String? = nil
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                if let systemImage {
+                    Image(systemName: systemImage)
+                        .foregroundStyle(VellumColors.mutedColor)
+                        .frame(width: 16)
+                        .accessibilityHidden(true)
+                }
+                Text(title)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(VellumColors.mutedColor)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
+                    .accessibilityAddTraits(.isHeader)
+                VellumDivider(axis: .horizontal)
+                    .opacity(0.6)
+            }
+            content
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
 }
 
 @available(*, deprecated, renamed: "SettingsRootView")
@@ -186,7 +262,7 @@ private struct SettingsSidebarRow: View {
                 Image(systemName: section.systemImage)
                     .font(.system(size: 13, weight: .regular))
                     .frame(width: 17)
-                    .foregroundStyle(isFocused ? VellumColors.blueColor : VellumColors.mutedColor)
+                    .foregroundStyle(isSelected ? VellumColors.foregroundColor : VellumColors.mutedColor)
 
                 Text(section.title(language: language))
                     .font(.system(size: 13, weight: isSelected ? .medium : .regular))
@@ -208,6 +284,7 @@ private struct SettingsSidebarRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .focusable()
         .focused($hasKeyboardFocus)
         .focusEffectDisabled()

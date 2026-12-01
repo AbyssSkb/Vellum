@@ -18,52 +18,22 @@ struct GeneralSettingsView: View {
     @State private var logNotification: ToastMessage?
 
     var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 24) {
-                header
-                switch page {
-                case .general:
-                    interfaceSection
-                    startupSection
-                    diagnosticsSection
-                case .reading:
-                    readingSection
-                case .dictionary:
-                    dictionarySection
-                default:
-                    EmptyView()
-                }
+        SettingsPageBody {
+            SettingsHeader(title: page.title(language: language), subtitle: headerSubtitle, systemImage: page.systemImage)
+            switch page {
+            case .general:
+                interfaceSection
+                startupSection
+                diagnosticsSection
+            case .reading:
+                readingSection
+            case .dictionary:
+                dictionarySection
+            default:
+                EmptyView()
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 22)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(VellumColors.backgroundColor)
-        .background(SettingsScrollChromeConfigurator())
         .toast(logNotification)
-    }
-
-    private var header: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Image(systemName: page.systemImage)
-                .font(.system(size: 19, weight: .regular))
-                .foregroundStyle(VellumColors.mutedColor)
-                .frame(width: 24)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(page.title(language: language))
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(VellumColors.foregroundColor)
-
-                Text(headerSubtitle)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(VellumColors.mutedColor)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer()
-        }
-        .padding(.bottom, 4)
     }
 
     private var headerSubtitle: String {
@@ -75,7 +45,7 @@ struct GeneralSettingsView: View {
     }
 
     private var interfaceSection: some View {
-        GeneralSettingsPanel(title: language.text(.appUI), systemImage: "globe") {
+        SettingsPanel(title: language.text(.appUI)) {
             GeneralOptionRow(id: "app-language", title: language.text(.appLanguage), subtitle: language.text(.appLanguageSubtitle)) {
                 LanguageSegmentedControl(selection: $appLanguage)
             }
@@ -83,20 +53,18 @@ struct GeneralSettingsView: View {
     }
 
     private var startupSection: some View {
-        GeneralSettingsPanel(title: language.text(.startup), systemImage: "power") {
-            VStack(spacing: 0) {
-                GeneralToggleRow(
-                    id: "restore-previous-tabs",
-                    title: language.text(.restorePreviousTabs),
-                    subtitle: language.text(.restorePreviousTabsSubtitle),
-                    isOn: $restorePreviousTabs
-                )
-            }
+        SettingsPanel(title: language.text(.startup)) {
+            GeneralToggleRow(
+                id: "restore-previous-tabs",
+                title: language.text(.restorePreviousTabs),
+                subtitle: language.text(.restorePreviousTabsSubtitle),
+                isOn: $restorePreviousTabs
+            )
         }
     }
 
     private var readingSection: some View {
-        GeneralSettingsPanel(title: language.text(.reading), systemImage: "doc.text.magnifyingglass") {
+        SettingsPanel(title: language.text(.reading)) {
             VStack(spacing: 0) {
                 GeneralOptionRow(id: "default-open-mode", title: language.text(.defaultOpenMode), subtitle: language.text(.defaultOpenModeSubtitle)) {
                     GeneralSegmentedControl(
@@ -134,28 +102,19 @@ struct GeneralSettingsView: View {
     }
 
     private var dictionarySection: some View {
-        GeneralSettingsPanel(title: language.text(.localDictionary), systemImage: "character.book.closed") {
+        SettingsPanel(title: language.text(.localDictionary)) {
             VStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack {
-                        Text(language.text(.dictionaryFile))
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(VellumColors.foregroundColor)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Button(action: chooseDictionaryFile) {
-                            Label(language.text(.dictionaryAdd), systemImage: "folder.badge.plus")
-                        }
-                        .buttonStyle(GeneralActionButtonStyle())
-                        .settingsControl("choose-dictionary", action: chooseDictionaryFile)
+                GeneralOptionRow(
+                    id: "dictionary-file",
+                    title: language.text(.dictionaryFile),
+                    subtitle: dictionaryLocations.isEmpty ? language.text(.dictionaryNotAdded) : language.text(.dictionaryFileSubtitle)
+                ) {
+                    Button(action: chooseDictionaryFile) {
+                        Label(language.text(.dictionaryAdd), systemImage: "folder.badge.plus")
                     }
-                    Text(dictionaryLocations.isEmpty ? language.text(.dictionaryNotAdded) : language.text(.dictionaryFileSubtitle))
-                        .font(.system(size: 12))
-                        .foregroundStyle(VellumColors.mutedColor)
-                        .fixedSize(horizontal: false, vertical: true)
+                    .buttonStyle(GeneralActionButtonStyle())
+                    .settingsControl("choose-dictionary", action: chooseDictionaryFile)
                 }
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .settingsRow("dictionary-file")
 
                 ForEach(Array(dictionaryLocations.enumerated()), id: \.element) { index, location in
                     VellumDivider(axis: .horizontal)
@@ -320,7 +279,7 @@ struct GeneralSettingsView: View {
     }
 
     private var diagnosticsSection: some View {
-        GeneralSettingsPanel(title: language.text(.diagnostics), systemImage: "waveform.path.ecg") {
+        SettingsPanel(title: language.text(.diagnostics)) {
             GeneralOptionRow(id: "ai-request-logs", title: language.text(.aiRequestLogs), subtitle: language.text(.aiRequestLogsSubtitle)) {
                 HStack(spacing: 8) {
                     Button(action: openAIRequestLog) {
@@ -375,25 +334,20 @@ private struct DictionaryActionButtonStyle: ButtonStyle {
     }
 }
 
-struct GeneralSettingsPanel<Content: View>: View {
+private struct SettingsRowLabel: View {
     let title: String
-    let systemImage: String
-    @ViewBuilder let content: Content
+    let subtitle: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 12) {
-                Label(title, systemImage: systemImage)
-                    .font(.system(size: 11.5, weight: .regular))
-                    .foregroundStyle(VellumColors.mutedColor)
-                    .layoutPriority(1)
-
-                VellumColors.borderColor.opacity(0.45)
-                    .frame(height: 0.5)
-            }
-
-            content
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(VellumColors.foregroundColor)
+            Text(subtitle)
+                .font(.system(size: 13))
+                .foregroundStyle(VellumColors.mutedColor)
         }
+        .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -410,19 +364,8 @@ struct GeneralToggleRow: View {
             isOn.toggle()
         } label: {
             HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(VellumColors.foregroundColor)
-
-                    Text(subtitle)
-                        .font(.system(size: 12))
-                        .foregroundStyle(VellumColors.mutedColor)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                Spacer()
+                SettingsRowLabel(title: title, subtitle: subtitle)
+                    .multilineTextAlignment(.leading)
 
                 TogglePill(isOn: isOn)
             }
@@ -451,17 +394,7 @@ struct GeneralOptionRow<Content: View>: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
             : AnyLayout(HStackLayout(alignment: .center, spacing: 18))
         layout {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(VellumColors.foregroundColor)
-
-                Text(subtitle)
-                    .font(.system(size: 12))
-                    .foregroundStyle(VellumColors.mutedColor)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            SettingsRowLabel(title: title, subtitle: subtitle)
 
             content
                 .fixedSize(horizontal: true, vertical: false)
@@ -543,7 +476,7 @@ private struct LanguageSegmentedControl: View {
     }
 }
 
-private struct GeneralSegmentButton: View {
+struct GeneralSegmentButton: View {
     let id: String
     let title: String
     let systemImage: String
@@ -559,14 +492,10 @@ private struct GeneralSegmentButton: View {
                 .padding(.horizontal, 10)
                 .frame(height: 28)
                 .background(background, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .stroke(isSelected ? VellumColors.borderColor.opacity(0.65) : .clear, lineWidth: 1)
-                }
-                .shadow(color: .black.opacity(isSelected ? 0.14 : 0), radius: 1, y: 1)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .settingsControl(id, isSelected: isSelected, action: action)
         .onHover { isHovered = $0 }
     }

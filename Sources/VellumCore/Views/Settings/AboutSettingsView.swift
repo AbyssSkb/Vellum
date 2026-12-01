@@ -7,45 +7,26 @@ struct AboutSettingsView: View {
     private let releaseNotes = AppBundledReleaseNotes.sections()
 
     var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 28) {
-                header
-                updatesSection
-                releaseNotesSection
-            }
-            .padding(.horizontal, 28)
-            .padding(.vertical, 24)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        SettingsPageBody {
+            header
+            updatesSection
+            releaseNotesSection
         }
-        .background(VellumColors.backgroundColor)
-        .background(SettingsScrollChromeConfigurator())
     }
 
     private var header: some View {
         HStack(spacing: 16) {
+            SettingsHeader(title: "Vellum", subtitle: appVersionText)
             Image(nsImage: NSApplication.shared.applicationIconImage)
                 .resizable()
                 .interpolation(.high)
-                .frame(width: 64, height: 64)
+                .frame(width: 48, height: 48)
                 .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 5) {
-                Text("Vellum")
-                    .font(.system(size: 25, weight: .medium))
-                    .foregroundStyle(VellumColors.foregroundColor)
-
-                Text(appVersionText)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(VellumColors.mutedColor)
-            }
-
-            Spacer()
         }
-        .padding(.bottom, 2)
     }
 
     private var updatesSection: some View {
-        GeneralSettingsPanel(title: language.text(.updates), systemImage: "arrow.triangle.2.circlepath") {
+        SettingsPanel(title: language.text(.updates)) {
             VStack(spacing: 0) {
                 GeneralToggleRow(
                     id: "automatic-updates",
@@ -71,11 +52,11 @@ struct AboutSettingsView: View {
     }
 
     private var releaseNotesSection: some View {
-        GeneralSettingsPanel(title: language.text(.currentReleaseNotes), systemImage: "text.alignleft") {
+        SettingsPanel(title: language.text(.currentReleaseNotes)) {
             VStack(alignment: .leading, spacing: 12) {
                 if releaseNotes.isEmpty {
                     Text(language.text(.localReleaseNotesUnavailable))
-                        .font(.system(size: 12.5))
+                        .font(.system(size: 13))
                         .foregroundStyle(VellumColors.mutedColor)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
