@@ -103,6 +103,7 @@ struct AIRequestOwnershipTests {
         secondClient.complete(.success("new answer"))
         await secondTask.value
         #expect(secondModel.requestStatus == .completed)
+        #expect(secondModel.text == "new answer")
         #expect(firstAnnotation.contents == "first note")
         #expect(secondAnnotation.contents == AIExplanationAnnotation.encode("new answer"))
         #expect(fixture.view.aiInteraction.requestTask == nil)
@@ -131,7 +132,7 @@ struct AIRequestOwnershipTests {
         firstClient.emit("late chunk")
         firstClient.complete(.failure(ControlledAIClient.Failure.synthetic))
         await firstTask.value
-        #expect(firstModel.messages.last?.content.isEmpty == true)
+        #expect(firstModel.messages.map(\.content) == ["old question"])
         #expect(secondModel.isSending)
         #expect(secondModel.errorMessage == nil)
         #expect(fixture.view.aiInteraction.requestTask == secondTask)
@@ -144,6 +145,41 @@ struct AIRequestOwnershipTests {
         #expect(secondModel.messages.last?.content == "another message")
         #expect(secondModel.requestStatus == .completed)
         #expect(fixture.view.aiInteraction.requestTask == nil)
+    }
+
+    @Test(arguments: [false, true])
+    func canceledConversationRestoresOnlyMeaningfulMessages(partial: Bool) async throws {
+        let fixture = try Fixture()
+        let window = fixture.attachWindow()
+        defer { fixture.view.endAIInteraction(); window.close() }
+        let preferences = try TestPreferences()
+        defer { preferences.cleanup() }
+        let appState = makeTestAppState(defaults: preferences.defaults)
+        fixture.view.appState = appState
+        let model = AIConversationPopoverModel(context: Self.context())
+        let client = ControlledAIClient()
+        let configuration = try Self.configuration()
+        fixture.view.showAIConversationPopover(model: model)
+        fixture.view.startAIConversationMessage("question", model: model, configuration: configuration, using: client)
+        try await client.waitUntilStarted()
+        let task = try #require(fixture.view.aiInteraction.requestTask)
+        if partial { client.emit("partial answer") }
+        fixture.view.endAIInteraction()
+        client.complete(.success("late answer"))
+        await task.value
+        let expected = partial ? ["question", "partial answer"] : ["question"]
+        #expect(model.messages.map(\.content) == expected)
+        let item = try #require(appState.aiConversationHistory.first)
+        #expect(item.messages.map(\.content) == expected)
+        fixture.view.restoreAIConversation(item)
+        let restored = try #require(fixture.view.aiInteraction.activeConversationModel)
+        let nextClient = ControlledAIClient()
+        fixture.view.startAIConversationMessage("next question", model: restored, configuration: configuration, using: nextClient)
+        try await nextClient.waitUntilStarted()
+        let nextTask = try #require(fixture.view.aiInteraction.requestTask)
+        #expect(nextClient.receivedMessages.map(\.content) == expected + ["next question"])
+        nextClient.complete(.success("next answer"))
+        await nextTask.value
     }
 
     @Test
@@ -323,6 +359,7 @@ private final class ControlledAIClient: AIExplaining {
     enum Failure: Error { case synthetic }
     private var continuation: CheckedContinuation<String, any Error>?
     private var onChunk: (@MainActor (String) -> Void)?
+    private(set) var receivedMessages: [AIConversationMessage] = []
 
     func waitUntilStarted() async throws {
         try await waitForTestCondition("Controlled AI request has started") {
@@ -343,7 +380,8 @@ private final class ControlledAIClient: AIExplaining {
     }
 
     func streamConversation(context: AIExplanationContext, messages: [AIConversationMessage], configuration: AIConfiguration, onChunk: @escaping @MainActor (String) -> Void) async throws -> String {
-        try await streamExplanation(context: context, configuration: configuration, onChunk: onChunk)
+        receivedMessages = messages
+        return try await streamExplanation(context: context, configuration: configuration, onChunk: onChunk)
     }
 
     func testConnection(configuration: AIConfiguration) async throws -> String { throw Failure.synthetic }

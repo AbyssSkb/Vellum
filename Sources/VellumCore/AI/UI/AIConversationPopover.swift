@@ -106,7 +106,7 @@ final class AIConversationPopoverModel: ObservableObject {
         AIConversationHistoryItem(
             id: historyID,
             context: context,
-            messages: messages,
+            messages: messages.filter { $0.role != .assistant || !$0.content.isEmpty },
             updatedAt: Date()
         )
     }

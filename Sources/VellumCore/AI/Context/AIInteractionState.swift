@@ -53,7 +53,13 @@ final class AIInteractionState {
         requestID = nil
         requestTask?.cancel()
         requestTask = nil
-        activeConversationModel?.isSending = false
+        if let model = activeConversationModel, model.isSending {
+            if let last = model.messages.last, last.role == .assistant, last.content.isEmpty {
+                model.messages.removeLast()
+                model.refreshPreferredHeight()
+            }
+            model.isSending = false
+        }
     }
 
     func clearPopoverState() {

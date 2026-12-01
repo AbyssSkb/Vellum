@@ -91,6 +91,7 @@ extension VellumPDFView {
                         updatedAt: Date()
                     )
                 )
+                popoverModel.text = explanation
                 popoverModel.isStreaming = false
                 popoverModel.requestStatus = .completed
             } catch {
