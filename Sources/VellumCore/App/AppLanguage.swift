@@ -91,6 +91,7 @@ public enum AppText {
     case manualUpdateInstallDetail
     case annotationSaveFailed(String)
     case annotationSaveConflict
+    case annotationConflictCopy(String)
     case annotationSaveUnreadable
     case annotationSaveWriteFailed
     case annotationSaveRetry
@@ -429,6 +430,7 @@ public extension AppText {
         case .manualUpdateInstallDetail: return "The update was downloaded, but Vellum could not replace the installed app. Open the disk image and install it manually."
         case .annotationSaveFailed(let name): return "Unable to save annotations in \(name)"
         case .annotationSaveConflict: return "The PDF changed on disk. Save a copy to preserve your annotations without overwriting the changed file."
+        case .annotationConflictCopy(let path): return "The PDF changed during saving. A conflicting version was preserved at:\n\(path)\n\nSave your annotations to a separate copy."
         case .annotationSaveUnreadable: return "The original PDF is unavailable. Your annotations remain open; retry or save a copy."
         case .annotationSaveWriteFailed: return "Your annotations remain open. Retry saving or save a copy before closing."
         case .annotationSaveRetry: return "Retry"
@@ -776,6 +778,7 @@ public extension AppText {
         case .manualUpdateInstallDetail: return "更新已下载，但 Vellum 无法替换已安装的应用。请打开磁盘映像手动安装。"
         case .annotationSaveFailed(let name): return "无法保存 \(name) 中的批注"
         case .annotationSaveConflict: return "磁盘上的 PDF 已被修改。请另存副本，以保留批注并避免覆盖已更改的文件。"
+        case .annotationConflictCopy(let path): return "PDF 在保存期间发生了更改。发生冲突的版本保存在：\n\(path)\n\n请将当前批注另存为副本。"
         case .annotationSaveUnreadable: return "原始 PDF 暂时无法读取。批注仍保留在当前标签中，请重试或另存副本。"
         case .annotationSaveWriteFailed: return "批注仍保留在当前标签中。请重试保存或另存副本后再关闭。"
         case .annotationSaveRetry: return "重试"

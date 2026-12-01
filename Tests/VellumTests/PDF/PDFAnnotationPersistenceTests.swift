@@ -97,6 +97,25 @@ struct PDFAnnotationPersistenceTests {
         #expect(try Data(contentsOf: fixture.url) == externalData)
     }
 
+    @Test(arguments: [false, true])
+    func externalVersionAppearingAtCommitIsPreserved(previouslyExisted: Bool) throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let url = fixture.directory.appendingPathComponent("destination.pdf")
+        if previouslyExisted { try Data("original".utf8).write(to: url) }
+        let expected = previouslyExisted ? try PDFAnnotationPersistence.FileSignature(url: url) : nil
+        let staged = fixture.directory.appendingPathComponent("staged.pdf")
+        try Data("local".utf8).write(to: staged)
+        let external = Data("external".utf8)
+        try external.write(to: url, options: .atomic)
+
+        #expect(throws: PDFAnnotationPersistence.SaveError.fileChanged) {
+            try PDFAnnotationPersistence.commit(staged, to: url, replacing: expected)
+        }
+        #expect(try Data(contentsOf: url) == external)
+        #expect(try Data(contentsOf: staged) == Data("local".utf8))
+    }
+
     @Test
     func failedWriteKeepsOriginalAndRetrySavesPendingChanges() throws {
         let fixture = try makeFixture()

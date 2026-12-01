@@ -1,10 +1,12 @@
 @preconcurrency import PDFKit
 import Foundation
+import Darwin
 import ObjectiveC
 
 final class PDFAnnotationPersistence: @unchecked Sendable {
     enum SaveError: Error, Equatable, Sendable {
         case fileChanged
+        case preservedConflict(URL)
         case unreadable
         case writeFailed(String)
 
@@ -13,6 +15,8 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
             switch self {
             case .fileChanged:
                 return language.text(.annotationSaveConflict)
+            case .preservedConflict(let url):
+                return language.text(.annotationConflictCopy(url.path))
             case .unreadable:
                 return language.text(.annotationSaveUnreadable)
             case .writeFailed(let detail):
@@ -21,7 +25,7 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
         }
     }
 
-    private struct FileSignature: Equatable {
+    struct FileSignature: Equatable {
         let size: UInt64
         let modifiedAt: Date
         let fileNumber: UInt64
@@ -176,10 +180,8 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
         guard destination != url else { throw SaveError.fileChanged }
         let currentRevision = lock.withLock { revision }
         let targetSignature = try? FileSignature(url: destination)
-        _ = try Self.writeAtomically(to: destination, write: { temporary in
+        _ = try Self.writeAtomically(to: destination, replacing: targetSignature) { temporary in
             guard document.write(to: temporary) else { throw SaveError.writeFailed("") }
-        }) {
-            guard (try? FileSignature(url: destination)) == targetSignature else { throw SaveError.fileChanged }
         }
         lock.withLock { copiedRevision = currentRevision }
     }
@@ -208,9 +210,7 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
                     guard independentDocument.write(to: temporary) else { throw SaveError.writeFailed("") }
                 }
             }
-            self.diskSignature = try Self.writeAtomically(to: url, write: writeTemporary) {
-                guard (try? FileSignature(url: self.url)) == diskSignature else { throw SaveError.fileChanged }
-            }
+            self.diskSignature = try Self.writeAtomically(to: url, replacing: diskSignature, write: writeTemporary)
             lock.withLock {
                 savedRevision = currentRevision
                 lastError = nil
@@ -222,25 +222,58 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
 
     private static func writeAtomically(
         to destination: URL,
-        write: (URL) throws -> Void,
-        validateDestination: () throws -> Void
+        replacing expected: FileSignature?,
+        write: (URL) throws -> Void
     ) throws -> FileSignature {
         let manager = FileManager.default
         if manager.fileExists(atPath: destination.path), !manager.isWritableFile(atPath: destination.path) {
             throw SaveError.writeFailed(NSError(domain: NSCocoaErrorDomain, code: NSFileWriteNoPermissionError).localizedDescription)
         }
-        let temporary = destination.deletingLastPathComponent().appendingPathComponent(".vellum-\(UUID().uuidString).pdf")
-        defer { try? manager.removeItem(at: temporary) }
-        try write(temporary)
-        let writtenSignature = try FileSignature(url: temporary)
-        try validateDestination()
-        if manager.fileExists(atPath: destination.path) {
-            _ = try manager.replaceItemAt(destination, withItemAt: temporary)
-        } else {
-            try manager.moveItem(at: temporary, to: destination)
+        let directory = destination.deletingLastPathComponent().appendingPathComponent("Vellum Recovery \(UUID().uuidString)", isDirectory: true)
+        try manager.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        let temporary = directory.appendingPathComponent(destination.lastPathComponent)
+        var keepDisplacedFile = false
+        defer {
+            if !keepDisplacedFile { try? manager.removeItem(at: temporary) }
+            _ = rmdir(directory.path)
         }
-        let committedSignature = try FileSignature(url: destination)
-        guard committedSignature == writtenSignature else { throw SaveError.fileChanged }
-        return committedSignature
+        try write(temporary)
+        if expected != nil {
+            guard (try? FileSignature(url: destination)) == expected else { throw SaveError.fileChanged }
+            let modificationDate = try FileSignature(url: temporary).modifiedAt
+            guard copyfile(destination.path, temporary.path, nil, copyfile_flags_t(COPYFILE_METADATA | COPYFILE_NOFOLLOW)) == 0 else {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+            }
+            try manager.setAttributes([.modificationDate: modificationDate], ofItemAtPath: temporary.path)
+        }
+        do {
+            return try commit(temporary, to: destination, replacing: expected)
+        } catch SaveError.preservedConflict(let url) {
+            keepDisplacedFile = true
+            throw SaveError.preservedConflict(url)
+        }
+    }
+
+    // Compare the file actually displaced, not just the path observed before the rename.
+    static func commit(_ staged: URL, to destination: URL, replacing expected: FileSignature?) throws -> FileSignature {
+        let written = try FileSignature(url: staged)
+        let flags = expected == nil ? RENAME_EXCL : RENAME_SWAP
+        guard renamex_np(staged.path, destination.path, UInt32(flags)) == 0 else {
+            let code = errno
+            if code == EEXIST || code == ENOENT { throw SaveError.fileChanged }
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+        }
+        if let expected, (try? FileSignature(url: staged)) != expected {
+            // Roll back only while our version is current. A second swap also retains
+            // any racing third writer's file; never delete an unverified displaced file.
+            guard (try? FileSignature(url: destination)) == written,
+                  renamex_np(staged.path, destination.path, UInt32(RENAME_SWAP)) == 0,
+                  (try? FileSignature(url: staged)) == written else {
+                throw SaveError.preservedConflict(staged)
+            }
+            throw SaveError.fileChanged
+        }
+        guard (try? FileSignature(url: destination)) == written else { throw SaveError.fileChanged }
+        return written
     }
 }
