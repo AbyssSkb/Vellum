@@ -69,6 +69,44 @@ struct AIRequestOwnershipTests {
         #expect(fixture.page.annotations.contains { $0 === annotation })
     }
 
+    @Test(arguments: [nil, "Reviewer's note", "Vellum AI Explanation v1 is the heading I reviewed"] as [String?])
+    func replacingSavedAnswerPreservesNotesAndMetadata(note: String?) throws {
+        let fixture = try Fixture()
+        let annotation = fixture.highlight(for: fixture.first, contents: note, author: "Reviewer")
+        let editDate = Date(timeIntervalSince1970: 1_700_000_000)
+        annotation.modificationDate = editDate
+        AIExplanationAnnotation.save("First answer", in: annotation)
+        #expect(annotation.contents == (note ?? AIExplanationAnnotation.encode("First answer")))
+        #expect(AIExplanationAnnotation.answer(in: annotation) == "First answer")
+
+        AIExplanationAnnotation.save("Replacement", in: annotation)
+        let bytes = try #require(fixture.view.document?.dataRepresentation())
+        let document = try #require(PDFDocument(data: bytes))
+        let saved = try #require(document.page(at: 0)?.annotations.first)
+        #expect(saved.contents == (note ?? AIExplanationAnnotation.encode("Replacement")))
+        #expect(AIExplanationAnnotation.answer(in: saved) == "Replacement")
+        #expect(saved.userName == "Reviewer")
+        #expect(saved.modificationDate == editDate)
+        #expect(HighlightAnnotationMetadata.groupID(for: saved) == "shared group")
+    }
+
+    @Test
+    func replacingLegacyDivergentAnswerSynchronizesBothFields() throws {
+        let fixture = try Fixture()
+        let annotation = fixture.highlight(for: fixture.first, contents: "VimPDF AI Explanation v1\n\nOriginal", author: "Reviewer")
+        let key = PDFAnnotationKey(rawValue: "VellumAIAnswer")
+        annotation.setValue("Previously revised", forAnnotationKey: key)
+        #expect(AIExplanationAnnotation.answer(in: annotation) == "Previously revised")
+
+        AIExplanationAnnotation.save(" Revised again\n", in: annotation)
+        let bytes = try #require(fixture.view.document?.dataRepresentation())
+        let document = try #require(PDFDocument(data: bytes))
+        let saved = try #require(document.page(at: 0)?.annotations.first)
+        #expect(saved.contents == AIExplanationAnnotation.encode("Revised again"))
+        #expect(saved.value(forAnnotationKey: key) as? String == "Revised again")
+        #expect(AIExplanationAnnotation.answer(in: saved) == "Revised again")
+    }
+
     @Test
     func replacedExplanationIgnoresLateChunksSuccessAndCleanup() async throws {
         let fixture = try Fixture()
@@ -335,7 +373,7 @@ struct AIRequestOwnershipTests {
         }
 
         @MainActor
-        func highlight(for selection: PDFSelection, contents: String, author: String) -> PDFAnnotation {
+        func highlight(for selection: PDFSelection, contents: String?, author: String) -> PDFAnnotation {
             let bounds = HighlightGeometry.tightBounds(for: selection, on: page)!
             let annotation = PDFAnnotation(bounds: bounds, forType: .highlight, withProperties: nil)
             annotation.color = .yellow

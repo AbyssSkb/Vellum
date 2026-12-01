@@ -2,44 +2,37 @@ import Foundation
 import PDFKit
 
 enum AIExplanationAnnotation {
-    static let marker = "Vellum AI Explanation v1"
-    private static let legacyMarker = "VimPDF AI Explanation v1"
+    private static let prefix = "Vellum AI Explanation v1\n\n"
+    private static let recognizedPrefixes = [prefix, "VimPDF AI Explanation v1\n\n"]
     private static let answerKey = PDFAnnotationKey(rawValue: "VellumAIAnswer")
 
     static func answer(in annotation: PDFAnnotation) -> String? {
+        // Older saves updated only the private answer, leaving stale text in /Contents.
         (annotation.value(forAnnotationKey: answerKey) as? String) ?? decode(annotation.contents)
     }
 
     static func save(_ answer: String, in annotation: PDFAnnotation) {
-        // Keep new highlights readable in other PDF viewers without replacing anyone's note.
-        if annotation.contents == nil && annotation.value(forAnnotationKey: answerKey) == nil {
-            annotation.contents = encode(answer)
-        } else {
-            annotation.setValue(answer, forAnnotationKey: answerKey)
+        let text = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Only claim unused /Contents or the exact envelope written by Vellum.
+        let contents = annotation.contents
+        if contents == nil || contents.flatMap(encodedPrefix) != nil {
+            annotation.contents = prefix + text
         }
-        annotation.modificationDate = Date()
+        annotation.setValue(text, forAnnotationKey: answerKey)
     }
 
     static func encode(_ explanation: String) -> String {
-        "\(marker)\n\n\(explanation.trimmingCharacters(in: .whitespacesAndNewlines))"
+        prefix + explanation.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     static func decode(_ contents: String?) -> String? {
-        guard let contents else { return nil }
+        guard let contents, let prefix = encodedPrefix(in: contents) else { return nil }
+        let text = contents.dropFirst(prefix.count).trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
 
-        let matchedMarker: String
-        if contents.hasPrefix(marker) {
-            matchedMarker = marker
-        } else if contents.hasPrefix(legacyMarker) {
-            matchedMarker = legacyMarker
-        } else {
-            return nil
-        }
-
-        let text = contents
-            .dropFirst(matchedMarker.count)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty ? nil : String(text)
+    private static func encodedPrefix(in contents: String) -> String? {
+        recognizedPrefixes.first { contents.hasPrefix($0) }
     }
 }
 
