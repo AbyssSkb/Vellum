@@ -21,8 +21,8 @@ struct HighlightToolbar: View {
 
                         if isSelected {
                             Circle()
-                                .strokeBorder(VellumColors.mutedColor.opacity(0.55), lineWidth: 0.75)
-                                .frame(width: 18, height: 18)
+                                .strokeBorder(VellumColors.foregroundColor.opacity(0.82), lineWidth: 1)
+                                .frame(width: 19, height: 19)
                         }
 
                         Circle()
@@ -53,6 +53,5 @@ struct HighlightToolbar: View {
                 .accessibilityHidden(true)
         }
         .frame(height: 38)
-        .animation(.easeInOut(duration: 0.12), value: hoveredColor)
     }
 }

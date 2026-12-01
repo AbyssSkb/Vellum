@@ -55,18 +55,15 @@ struct OutlineSidebarHeader: View {
                 .accessibilityHidden(true)
 
             Text(language.text(.contents))
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(VellumColors.foregroundColor.opacity(0.8))
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(VellumColors.foregroundColor)
 
             Spacer(minLength: 8)
             if pageCount > 0 {
                 Text(language.text(.outlinePageCount(pageCount)))
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    .font(.system(size: 11))
+                    .monospacedDigit()
                     .foregroundStyle(VellumColors.mutedColor)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .background(VellumColors.panelElevatedColor.opacity(0.5),
-                                in: RoundedRectangle(cornerRadius: 4))
             }
         }
         .padding(.horizontal, 16)

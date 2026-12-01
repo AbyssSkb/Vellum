@@ -11,7 +11,7 @@ struct TabButton: View {
     @State private var isCloseHovered = false
 
     var body: some View {
-        let tabShape = Rectangle()
+        let surface = UnevenRoundedRectangle(topLeadingRadius: 7, topTrailingRadius: 7, style: .continuous)
         let showsCloseButton = isSelected || isHovered
 
         HStack(spacing: width < 70 ? 4 : 7) {
@@ -25,9 +25,9 @@ struct TabButton: View {
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(VellumColors.foregroundColor.opacity(isCloseHovered ? 0.95 : 0.68))
-                        .frame(width: 22, height: 22)
-                        .background(isCloseHovered ? VellumColors.selectionColor : .clear,
+                        .foregroundStyle(isCloseHovered ? VellumColors.foregroundColor : VellumColors.mutedColor)
+                        .frame(width: 24, height: 24)
+                        .background(isCloseHovered ? VellumColors.panelElevatedColor : .clear,
                                     in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                         .contentShape(Rectangle())
                 }
@@ -43,7 +43,7 @@ struct TabButton: View {
         .padding(.leading, width < 70 ? 6 : 12)
         .padding(.trailing, width >= 90 ? 8 : (width < 70 ? 6 : 12))
         .frame(width: width, height: 46)
-        .contentShape(tabShape)
+        .contentShape(Rectangle())
         .onTapGesture {
             if !isSelected {
                 appState.selectTab(tab.id)
@@ -61,12 +61,12 @@ struct TabButton: View {
         .accessibilityAction {
             appState.selectTab(tab.id)
         }
-        .background(
-            isSelected
-                ? VellumColors.panelColor.opacity(0.5)
-                : VellumColors.panelColor.opacity(isHovered ? 0.3 : 0)
-        )
-        .clipShape(tabShape)
+        .background {
+            surface
+                .fill(isSelected ? VellumColors.panelColor : isHovered ? VellumColors.panelColor.opacity(0.5) : .clear)
+                .padding(.top, 5)
+                .allowsHitTesting(false)
+        }
         .onHover { isHovered = $0 }
         .animation(.easeInOut(duration: 0.12), value: isHovered)
         .animation(.easeInOut(duration: 0.1), value: isCloseHovered)
