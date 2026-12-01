@@ -48,9 +48,7 @@ cp "$EXECUTABLE" "$MACOS_DIR/Vellum"
 cp "$ROOT_DIR/Resources/ThirdPartyNotices.txt" "$RESOURCES_DIR/ThirdPartyNotices.txt"
 ditto "$SPARKLE_SOURCE" "$FRAMEWORKS_DIR/Sparkle.framework"
 
-if command -v strip >/dev/null 2>&1; then
-    strip -S -x "$MACOS_DIR/Vellum"
-fi
+/usr/bin/xcrun strip -S -x "$MACOS_DIR/Vellum"
 
 ICONSET_DIR="$ROOT_DIR/.build/AppIcon.iconset"
 SOURCE_ICON="$ROOT_DIR/Resources/AppIcon/icon.png"
