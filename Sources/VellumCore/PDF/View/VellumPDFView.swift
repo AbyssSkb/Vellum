@@ -781,6 +781,13 @@ final class VellumPDFView: PDFView {
 
         guard !selection.pages.isEmpty else { return false }
         setCurrentSelection(selection, animate: false)
+        let reversed = (extent.pageIndex, extent.lowerOffset) < (anchor.pageIndex, anchor.lowerOffset)
+        if var state = textSelectionState(pageStarts: textPageStarts(in: document)),
+           reversed != (state.extentOffset < state.anchorOffset) {
+            swap(&state.anchorOffset, &state.extentOffset)
+            swap(&state.anchorCaret, &state.extentCaret)
+            textSelectionNavigationState = state
+        }
         needsDisplay = true
         return true
     }

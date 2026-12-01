@@ -138,6 +138,21 @@ struct MouseTextSelectionEndpointTests {
         ))?.string)
     }
 
+    @Test(arguments: [false, true])
+    @MainActor
+    func draggingSelectionPreservesActiveEndpointForKeyboardExpansion(reversed: Bool) throws {
+        let document = try makeSimplePDFDocument()
+        let page = try #require(document.page(at: 0))
+        let view = VellumPDFView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        view.document = document
+        let start = MouseTextSelectionEndpoint(pageIndex: 0, lowerOffset: 10, upperOffset: 11)
+        let end = MouseTextSelectionEndpoint(pageIndex: 0, lowerOffset: 15, upperOffset: 16)
+        #expect(view.applyMouseTextSelection(anchor: reversed ? end : start, extent: reversed ? start : end))
+        #expect(view.vimNavigateTextSelection(reversed ? "h" : "l"))
+        let expected = page.selection(for: NSRange(location: reversed ? 9 : 10, length: 7))
+        #expect(view.currentSelection?.string == expected?.string)
+    }
+
     @Test
     @MainActor
     func clickingTextDoesNotReadOtherPagesCharacters() throws {
