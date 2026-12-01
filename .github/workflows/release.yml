@@ -14,16 +14,18 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ inputs.version && format('v{0}', inputs.version) || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
-  tests:
+  preflight:
+    runs-on: ubuntu-latest
     permissions:
       contents: read
-    uses: ./.github/workflows/test.yml
-
-  build-release:
-    name: Build macOS release
-    needs: tests
-    runs-on: macos-15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
 
     steps:
       - name: Check out repository
@@ -36,6 +38,7 @@ jobs:
         shell: bash
         env:
           REQUESTED_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             version="$REQUESTED_VERSION"
@@ -47,10 +50,40 @@ jobs:
             echo "::error::Expected a release version of the form 0.8.N."
             exit 1
           fi
-          printf 'version=%s\ntag=v%s\narchive_name=Vellum-%s-macOS\n' \
-            "$version" "$version" "$version" >> "$GITHUB_OUTPUT"
-          printf 'RELEASE_TAG=v%s\nARCHIVE_NAME=Vellum-%s-macOS\n' \
-            "$version" "$version" >> "$GITHUB_ENV"
+          tag="v$version"
+          if git show-ref --verify --quiet "refs/tags/$tag" &&
+             [[ "$(git rev-parse "refs/tags/$tag^{commit}")" != "$GITHUB_SHA" ]]; then
+            echo "::error::$tag already points to a different commit."
+            exit 1
+          fi
+          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --header "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$tag")
+          case "$status" in
+            404) ;;
+            200) echo "::error::A release already exists for $tag."; exit 1 ;;
+            *) echo "::error::Cannot check release $tag (HTTP $status)."; exit 1 ;;
+          esac
+          printf 'version=%s\ntag=%s\n' "$version" "$tag" >> "$GITHUB_OUTPUT"
+
+  tests:
+    needs: preflight
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test.yml
+
+  build-release:
+    name: Build macOS release
+    needs: [preflight, tests]
+    runs-on: macos-15
+    env:
+      APP_VERSION: ${{ needs.preflight.outputs.version }}
+      RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+      ARCHIVE_NAME: Vellum-${{ needs.preflight.outputs.version }}-macOS
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6.0.2
+        with:
+          fetch-depth: 0
 
       - name: Select Xcode
         uses: maxim-lobanov/setup-xcode@v1
@@ -136,7 +169,6 @@ jobs:
 
       - name: Package app
         env:
-          APP_VERSION: ${{ steps.version.outputs.version }}
           APP_RELEASE_NOTES_FILE: ${{ steps.release_notes.outputs.path }}
           CODE_SIGN_IDENTITY: ${{ steps.signing.outputs.identity }}
         run: scripts/package-app.sh
@@ -195,16 +227,19 @@ jobs:
             "$RELEASE_TAG"
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v3.0.0
-        with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          target_commitish: ${{ github.sha }}
-          name: Vellum ${{ steps.version.outputs.version }}
-          body_path: ${{ steps.release_notes.outputs.path }}
-          files: |
-            dist/${{ steps.version.outputs.archive_name }}.dmg
-            dist/${{ steps.version.outputs.archive_name }}.dmg.sha256
-            dist/appcast.xml
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES_FILE: ${{ steps.release_notes.outputs.path }}
+        run: |
+          if git show-ref --verify --quiet "refs/tags/$RELEASE_TAG"; then
+            [[ "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" == "$GITHUB_SHA" ]]
+            tag_ref="refs/tags/$RELEASE_TAG"
+          else
+            tag_ref="$GITHUB_SHA"
+          fi
+          git push origin "$tag_ref:refs/tags/$RELEASE_TAG"
+          gh release create "$RELEASE_TAG" --verify-tag --title "Vellum $APP_VERSION" --notes-file "$NOTES_FILE" \
+            "dist/$ARCHIVE_NAME.dmg" "dist/$ARCHIVE_NAME.dmg.sha256" dist/appcast.xml
 
       - name: Delete signing keychain
         if: always() && steps.signing.outputs.available == 'true'

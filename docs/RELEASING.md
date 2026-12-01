@@ -18,7 +18,7 @@ For end-to-end updater tests, sign local fixtures with a temporary Ed25519 key a
 
 Publish the release after the user confirms that local testing passed. Production releases use the default app name and bundle identifier. Release titles, notes, and commit subjects are written in English.
 
-For a manual release, enter the bare version (`0.8.N`, with a numeric patch number). For a tag-triggered release, push `v0.8.N`. The build validates the version before it loads signing credentials.
+For a manual release, enter the bare version (`0.8.N`, with a numeric patch number). For a tag-triggered release, push `v0.8.N`. Before starting macOS tests or loading signing credentials, the workflow checks that the release does not exist and any existing tag points to the selected commit. A failed run can be retried for the same unpublished tag and commit. To distribute a change to a published build, choose a new version.
 
 Run `scripts/test.sh` before publishing. It isolates AI logs and runs serially because AppKit/PDFKit tests share application focus and the main run loop. Its synchronous test host keeps the main run loop available until Swift Testing finishes, including when AppKit stops a loop iteration. Full runs use a separate process for each app test and core test suite to isolate window lifecycles and bound PDFKit's background analysis. Incomplete test reports fail the run. Failed runs retain reports, arguments, and exit statuses at the printed diagnostics path; GitHub Actions uploads these files for seven days. Pass `--filter` for a focused run; select one app test method at a time when checking window lifecycles. Check README, user guides, and GitHub About against the final features; keep AI positioned as an optional experiment.
 
@@ -36,7 +36,7 @@ The app's `CFBundleVersion` and `CFBundleShortVersionString` both use the releas
 
 Set `APP_RELEASE_NOTES_FILE` to a nonempty English Markdown file containing the notes for `APP_VERSION` when packaging a preview or release. The package script copies it to `Contents/Resources/ReleaseNotes-$APP_VERSION.md`. **About & Updates** reads only the resource matching the installed `CFBundleShortVersionString`, so the notes remain available offline and do not show a newer version's changes. Without a matching file, the page reports that local release notes are unavailable. The release workflow passes the same generated notes to packaging and GitHub publication.
 
-Use `## What's Changed` followed by one English commit subject and short SHA per bullet, in commit order: `- Commit subject (abcdef0)`. Keep the generated list consistent across GitHub, bundled notes, and Sparkle, including when editing a published release.
+Use `## What's Changed` followed by one English commit subject and short SHA per bullet, in commit order: `- Commit subject (abcdef0)`. Keep the generated list consistent across GitHub, bundled notes, and Sparkle.
 
 ## Keyboard zoom performance check
 
