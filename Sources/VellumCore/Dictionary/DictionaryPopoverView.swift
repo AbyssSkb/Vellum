@@ -15,6 +15,7 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
     var onLoadingChange: ((Bool) -> Void)?
     var onLinkedWord: ((String, String?) -> Void)?
     var onPlay: (() -> Void)?
+    var onEditingBegan: (() -> Void)?
     var automaticallyPlays = true
     private let configuredLocation: URL?
     private var originHost: String
@@ -33,7 +34,9 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
     private var pendingAnchor: String?
     private var didAutoPronounce = false
     private var pendingG = false
-    private var isEditing = false
+    private var isEditing = false {
+        didSet { if isEditing && !oldValue { onEditingBegan?() } }
+    }
     private var scrollingKeyCode: UInt16?
     private var scrollingKey: String?
 

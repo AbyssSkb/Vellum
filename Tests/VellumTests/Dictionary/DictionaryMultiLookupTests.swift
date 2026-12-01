@@ -129,6 +129,37 @@ struct DictionaryMultiLookupTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
+    func editingStopsHeldVerticalScrollBeforeKeyUp() async throws {
+        try await withDictionaries { view, first, second, _, _ in
+            AppPreferences.setDictionaryLocations([first, second])
+            view.lookup("tall")
+            try await waitForTestCondition("Long entries finish loading", timeout: .seconds(20), dispatchAppKitEvents: true) {
+                !view.isLoading && view.results.count == 2
+            }
+            let window = try #require(view.window)
+            let page = try #require(view.results.first)
+            let scroll = try #require(view.subviews.compactMap { $0 as? NSScrollView }.first)
+            let document = try #require(scroll.documentView)
+            #expect(try view.handleKeyEvent(keyEvent("j", in: window)))
+            let initial = scroll.contentView.bounds.minY
+            try await waitForTestCondition("Held key advances the results") { scroll.contentView.bounds.minY > initial }
+
+            _ = try await page.webView.evaluateJavaScript("document.getElementById('input').focus({preventScroll:true})")
+            try await waitForTestCondition("Editable focus reaches its result", dispatchAppKitEvents: true) { page.isEditingContent }
+            let stopped = scroll.contentView.bounds.minY
+            try #require(scroll.contentView.bounds.maxY + 100 < document.bounds.maxY)
+            try await Task.sleep(for: .milliseconds(120))
+            #expect(scroll.contentView.bounds.minY == stopped)
+            let release = try keyEvent("j", type: .keyUp, in: window)
+            #expect(view.handleKeyEvent(release))
+            try await Task.sleep(for: .milliseconds(120))
+            #expect(scroll.contentView.bounds.minY == stopped)
+            #expect(try !view.handleKeyEvent(keyEvent("j", in: window)))
+            #expect(!view.handleKeyEvent(release))
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func editingInAResultDoesNotInterceptTyping() async throws {
         try await withDictionaries { view, first, second, _, _ in
             AppPreferences.setDictionaryLocations([first, second])
@@ -196,7 +227,7 @@ struct DictionaryMultiLookupTests {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let html = "<link rel='stylesheet' href='shared.css'><div id='meaning'>\(name)</div><a id='next' href='entry://world#anchor'>world</a><input id='input'>"
             let world = "<div id='meaning'>\(name) world</div><div style='height:1400px'></div><div id='anchor'></div>"
-            let tall = "<div style='height:2400px;width:2400px'>\(name) long entry</div><div id='end'>End</div>"
+            let tall = "<input id='input'><div style='height:2400px;width:2400px'>\(name) long entry</div><div id='end'>End</div>"
             let url = directory.appendingPathComponent("\(name).mdx")
             try MDictFixture(entries: [(includesWord ? "hello" : "other", Data(html.utf8)), ("tall", Data(tall.utf8)), ("world", Data(world.utf8))]).data.write(to: url)
             try Data("#meaning { color: \(color); }".utf8).write(to: directory.appendingPathComponent("shared.css"))
@@ -228,8 +259,8 @@ struct DictionaryMultiLookupTests {
         try await body(view, first, second, missing, broken)
     }
 
-    private func keyEvent(_ key: String, in window: NSWindow) throws -> NSEvent {
-        try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+    private func keyEvent(_ key: String, type: NSEvent.EventType = .keyDown, in window: NSWindow) throws -> NSEvent {
+        try #require(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0,
                                       windowNumber: window.windowNumber, context: nil, characters: key,
                                       charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0))
     }

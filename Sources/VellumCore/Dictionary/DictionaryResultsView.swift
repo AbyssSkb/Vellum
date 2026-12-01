@@ -81,6 +81,7 @@ final class DictionaryResultsView: NSView {
                 self.audioGeneration = UUID()
                 self.results.filter { $0 !== view }.forEach { $0.stopAudio() }
             }
+            view.onEditingBegan = { [weak self] in self?.cancelVerticalTimer() }
             view.onPreferredHeightChange = { [weak self] _ in self?.layoutResults() }
             view.onLookupMiss = { [weak self, weak view] _ in
                 guard let self, let view, self.generation == id else { return }
@@ -151,11 +152,12 @@ final class DictionaryResultsView: NSView {
 
     func handleKeyEvent(_ event: NSEvent) -> Bool {
         let key = event.charactersIgnoringModifiers ?? ""
-        if key != "\u{1b}", results.contains(where: \.isEditingContent) { return false }
+        // A hold interrupted by editing still owns its eventual release.
         if event.type == .keyUp, event.keyCode == verticalKeyCode {
             stopVerticalScroll()
             return true
         }
+        if key != "\u{1b}", results.contains(where: \.isEditingContent) { return false }
         guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else {
             stopVerticalScroll()
             return false
@@ -222,9 +224,13 @@ final class DictionaryResultsView: NSView {
         scrollView.reflectScrolledClipView(scrollView.contentView)
     }
 
-    private func stopVerticalScroll() {
+    private func cancelVerticalTimer() {
         verticalTimer?.invalidate()
         verticalTimer = nil
+    }
+
+    private func stopVerticalScroll() {
+        cancelVerticalTimer()
         verticalKeyCode = nil
     }
 
