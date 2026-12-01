@@ -23,7 +23,7 @@ extension AppState {
 
     func openInCurrentTab(url: URL) {
         saveActiveReaderState()
-        if let existingTab = tabStore.tab(for: url) {
+        if let existingTab = tabStore.tabToOpen(for: url) {
             var failures: [String] = []
             let didReload = reloadTabIfNeeded(existingTab, from: url, failures: &failures)
             let didSelect = tabStore.selectTab(existingTab.id)
@@ -61,7 +61,7 @@ extension AppState {
         var openedCount = 0
         var failures: [String] = []
         for url in urls {
-            if let existingTab = tabStore.tab(for: url) {
+            if let existingTab = tabStore.tabToOpen(for: url) {
                 let previousFailureCount = failures.count
                 if reloadTabIfNeeded(existingTab, from: url, failures: &failures), existingTab.id == previousSelectedTabID {
                     didReloadSelectedTab = true
@@ -291,7 +291,7 @@ extension AppState {
     }
 
     public func saveCurrentSession() {
-        let openURLs = Set(tabs.compactMap { $0.url?.standardizedFileURL.resolvingSymlinksInPath() })
+        let openURLs = Set(tabs.compactMap(\.url))
         unresolvedSession?.tabs.removeAll {
             openURLs.contains(URL(fileURLWithPath: $0.path).standardizedFileURL.resolvingSymlinksInPath())
         }

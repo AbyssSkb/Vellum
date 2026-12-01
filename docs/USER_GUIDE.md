@@ -12,7 +12,7 @@ Download the app from [GitHub Releases](https://github.com/AbyssSkb/Vellum/relea
 
 `Command-O`, or `o` when no text is selected, follows **Settings → Reading → Default open mode**, initially set to replace the current tab. With text selected in the reader, `o` switches the selection endpoint being adjusted; `Command-O` still opens a PDF. `O` opens PDFs in new tabs and supports selecting several files at once. Files opened through Finder also open in new tabs.
 
-Each file has one tab. Opening an already open file selects its existing tab. If it has changed on disk, reopening reloads its current contents after protecting any unsaved annotations. `X` restores the most recently closed PDF from disk.
+Each file has one tab. Opening an already open file selects its existing tab. If a symbolic link now points to another open PDF, reopening the link selects that PDF and keeps the original tab's reading position. If the file has changed on disk, reopening reloads its current contents after protecting any unsaved annotations. `X` restores the most recently closed PDF from disk.
 
 | Key | Action |
 | --- | --- |

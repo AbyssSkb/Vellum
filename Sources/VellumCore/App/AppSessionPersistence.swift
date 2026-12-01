@@ -23,9 +23,9 @@ enum AppSessionPersistence {
             guard let url = tab.url?.standardizedFileURL else { return nil }
             return PersistedPDFTab(path: url.path, snapshot: tab.snapshot)
         }
-        var seen = Set<URL>()
-        let persistedTabs = (openTabs + (unresolvedSession?.tabs ?? [])).filter { tab in
-            seen.insert(URL(fileURLWithPath: tab.path).standardizedFileURL.resolvingSymlinksInPath()).inserted
+        var seen = Set(openTabs.map(\.path))
+        let persistedTabs = openTabs + (unresolvedSession?.tabs ?? []).filter { tab in
+            seen.insert(URL(fileURLWithPath: tab.path).standardizedFileURL.resolvingSymlinksInPath().path).inserted
         }
 
         guard !persistedTabs.isEmpty else {

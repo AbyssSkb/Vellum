@@ -4,6 +4,7 @@ import PDFKit
 struct PDFTab: Identifiable, Equatable {
     let id: UUID
     var url: URL?
+    let openedVia: URL?
     var document: PDFDocument?
     var snapshot: ReaderSnapshot?
 
@@ -13,7 +14,8 @@ struct PDFTab: Identifiable, Equatable {
 
     init(id: UUID = UUID(), url: URL?, document: PDFDocument?, snapshot: ReaderSnapshot? = nil) {
         self.id = id
-        self.url = url
+        self.url = (document?.documentURL ?? url)?.standardizedFileURL.resolvingSymlinksInPath()
+        self.openedVia = url?.standardizedFileURL
         self.document = document
         self.snapshot = snapshot
     }

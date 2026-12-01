@@ -27,7 +27,12 @@ struct TabStore {
 
     func tab(for url: URL) -> PDFTab? {
         let canonicalURL = url.standardizedFileURL.resolvingSymlinksInPath()
-        return tabs.first { $0.url?.standardizedFileURL.resolvingSymlinksInPath() == canonicalURL }
+        return tabs.first { $0.url == canonicalURL }
+    }
+
+    func tabToOpen(for url: URL) -> PDFTab? {
+        // A link may have been retargeted. Prefer an already loaded target over the old link owner.
+        tab(for: url) ?? tabs.first { $0.openedVia == url.standardizedFileURL }
     }
 
     mutating func selectTab(_ id: PDFTab.ID) -> Bool {
@@ -134,6 +139,7 @@ struct TabStore {
     mutating func replaceDocument(for tabID: PDFTab.ID, with document: PDFDocument) {
         guard let index = tabs.firstIndex(where: { $0.id == tabID }) else { return }
         tabs[index].document = document
+        if let target = document.documentURL { tabs[index].url = target.standardizedFileURL }
         if let snapshot = tabs[index].snapshot {
             tabs[index].restoreSnapshot(snapshot)
         }
