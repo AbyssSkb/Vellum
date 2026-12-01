@@ -71,7 +71,7 @@ struct AIConfigurationMigrationTests {
         let configuration = try AIConfiguration.current(defaults: defaults, credentials: preferences.credentials)
         let owner = providerID.isEmpty ? "openai" : AIProviderPreset.customID
         #expect(configuration.apiKey == "original-key")
-        #expect(preferences.credentials.read(owner) == "original-key")
+        #expect(preferences.credentials.read(owner) == nil)
         #expect(defaults.object(forKey: AISettingsKeys.apiKeyKey(for: owner)) == nil)
         #expect(defaults.object(forKey: AISettingsKeys.apiKeyKey(for: "anthropic")) == nil)
     }
@@ -87,23 +87,23 @@ struct AIConfigurationMigrationTests {
             (AISettingsKeys.model, AISettingsKeys.modelKey(for: "anthropic")),
             (AISettingsKeys.apiKey, AISettingsKeys.apiKeyKey(for: "anthropic"))
         ]
+        let preset = AIProviderPreset.preset(for: "anthropic")
         for (legacyKey, scopedKey) in keys {
             defaults.set("legacy", forKey: legacyKey)
-            defaults.set(value, forKey: scopedKey)
+            defaults.set(legacyKey == AISettingsKeys.baseURL ? preset.baseURL : value, forKey: scopedKey)
         }
         defaults.set("legacy-chat-url", forKey: AISettingsKeys.conversationBaseURLKey(for: "anthropic"))
         defaults.set("legacy-chat-key", forKey: AISettingsKeys.conversationAPIKeyKey(for: "anthropic"))
 
-        try AIConfiguration.migrateLegacyProviderSettings(defaults: defaults, credentials: preferences.credentials)
-        #expect(preferences.credentials.read("anthropic") == (value.isEmpty ? nil : value))
+        #expect(try AIConfiguration.connection(for: preset, defaults: defaults, credentials: preferences.credentials).credential == value)
         for (legacyKey, scopedKey) in keys {
-            #expect(defaults.string(forKey: scopedKey) == (legacyKey == AISettingsKeys.apiKey ? nil : value))
+            let expected: String? = legacyKey == AISettingsKeys.apiKey ? nil : (legacyKey == AISettingsKeys.baseURL ? preset.baseURL : value)
+            #expect(defaults.string(forKey: scopedKey) == expected)
             #expect(defaults.object(forKey: legacyKey) == nil)
             defaults.removeObject(forKey: scopedKey)
         }
-        preferences.credentials.set("", for: "anthropic")
-        try AIConfiguration.migrateLegacyProviderSettings(defaults: defaults, credentials: preferences.credentials)
-        #expect(preferences.credentials.read("anthropic") == nil)
+        try AIConfiguration.setCredential("", for: preset, address: preset.baseURL, defaults: defaults, credentials: preferences.credentials)
+        #expect(try AIConfiguration.connection(for: preset, defaults: defaults, credentials: preferences.credentials).credential == "")
         for (_, scopedKey) in keys {
             #expect(defaults.object(forKey: scopedKey) == nil)
         }
@@ -120,12 +120,12 @@ struct AIConfigurationMigrationTests {
             defaults.set("\(preset.id)-chat", forKey: AISettingsKeys.conversationModelKey(for: preset.id))
         }
 
-        try AIConfiguration.migrateLegacyProviderSettings(defaults: defaults, credentials: preferences.credentials)
         for preset in AIProviderPreset.presets {
+            let connection = try AIConfiguration.connection(for: preset, defaults: defaults, credentials: preferences.credentials)
             #expect(defaults.string(forKey: AISettingsKeys.baseURLKey(for: preset.id)) == "https://\(preset.id).example/v1")
             let profile = preset.format.usesCodexExecutable
             #expect(defaults.string(forKey: AISettingsKeys.apiKeyKey(for: preset.id)) == (profile ? "\(preset.id)-key" : nil))
-            #expect(preferences.credentials.read(preset.id) == (profile ? nil : "\(preset.id)-key"))
+            #expect(connection.credential == "\(preset.id)-key")
             #expect(defaults.object(forKey: AISettingsKeys.conversationBaseURLKey(for: preset.id)) == nil)
             #expect(defaults.object(forKey: AISettingsKeys.conversationAPIKeyKey(for: preset.id)) == nil)
             #expect(defaults.string(forKey: AISettingsKeys.conversationModelKey(for: preset.id)) == "\(preset.id)-chat")
@@ -229,17 +229,67 @@ struct AIConfigurationMigrationTests {
         let defaults = preferences.defaults, store = preferences.credentials
         defaults.set("deepseek", forKey: AISettingsKeys.providerID)
         defaults.set("legacy", forKey: AISettingsKeys.apiKey)
+        let original = AIProviderPreset.preset(for: "deepseek")
+        let other = AIProviderPreset.preset(for: "anthropic")
+        try AIConfiguration.setCredential("working", for: other, address: other.baseURL, defaults: defaults, credentials: store)
         store.unavailable = true
         #expect(throws: CocoaError.self) {
-            try AIConfiguration.migrateLegacyProviderSettings(defaults: defaults, credentials: store)
+            try AIConfiguration.setBaseURL("https://new.example", for: original, defaults: defaults, credentials: store)
         }
         #expect(defaults.string(forKey: AISettingsKeys.apiKey) == "legacy")
-        defaults.set("anthropic", forKey: AISettingsKeys.providerID)
+        #expect(defaults.object(forKey: AISettingsKeys.baseURLKey(for: original.id)) == nil)
+        defaults.set(other.id, forKey: AISettingsKeys.conversationProviderID)
+        #expect(try AIConfiguration.current(profile: .conversation, defaults: defaults, credentials: store).apiKey == "working")
+        for profile in AIConfigurationProfile.allCases {
+            defaults.set("codex-cli", forKey: profile.providerIDKey)
+            #expect(try AIConfiguration.current(profile: profile, defaults: defaults, credentials: store).providerFormat == .codexCLI)
+        }
         store.unavailable = false
-        try AIConfiguration.migrateLegacyProviderSettings(defaults: defaults, credentials: store)
-        #expect(store.read("deepseek") == "legacy")
-        #expect(store.read("anthropic") == nil)
+        #expect(try AIConfiguration.connection(for: original, defaults: defaults, credentials: store).credential == "legacy")
         #expect(defaults.string(forKey: AISettingsKeys.apiKey) == nil)
+    }
+
+    @Test(arguments: [false, true])
+    func changingProviderOriginNeverTransfersKeys(previousKeychain: Bool) throws {
+        let preferences = try TestPreferences()
+        defer { preferences.cleanup() }
+        let defaults = preferences.defaults, store = preferences.credentials
+        let preset = AIProviderPreset.preset(for: "custom")
+        defaults.set(preset.id, forKey: AISettingsKeys.providerID)
+        let original = "https://first.example/v1"
+        defaults.set(original, forKey: AISettingsKeys.baseURLKey(for: preset.id))
+        if previousKeychain { store.set("first-key", for: preset.id) }
+        else { defaults.set("first-key", forKey: AISettingsKeys.apiKeyKey(for: preset.id)) }
+        func change(_ address: String) throws {
+            try AIConfiguration.setBaseURL(address, for: preset, defaults: defaults, credentials: store)
+        }
+        func key() throws -> String {
+            try AIConfiguration.current(defaults: defaults, credentials: store).apiKey
+        }
+        func expectMissingKey() throws {
+            do {
+                _ = try key()
+                Issue.record("An unconfigured origin received a credential")
+            } catch AIExplanationError.missingAPIKey {}
+        }
+
+        try change("https://FIRST.example:443/new-path")
+        #expect(try key() == "first-key")
+        #expect(store.read(preset.id) == nil)
+        for address in ["https://second.example/v1", "https://first.example:8443/v1"] {
+            try change(address)
+            try expectMissingKey()
+        }
+        let second = "https://second.example/v1"
+        try change(second)
+        try AIConfiguration.setCredential("second-key", for: preset, address: second, defaults: defaults, credentials: store)
+        #expect(try key() == "second-key")
+        try change(original)
+        #expect(try key() == "first-key")
+        try change("http://localhost:8080")
+        try AIConfiguration.setCredential("local", for: preset, address: "http://localhost:8080", defaults: defaults, credentials: store)
+        try change("https://localhost:8080")
+        try expectMissingKey()
     }
 
     @Test

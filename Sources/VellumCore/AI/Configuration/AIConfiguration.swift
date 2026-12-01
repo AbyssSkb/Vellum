@@ -233,62 +233,109 @@ struct AIConfiguration: Sendable {
     let reasoningEffort: String?
 
     static func migrateLegacyProviderSettings(
-        defaults: UserDefaults = .standard, credentials: any ProviderCredentialStore = KeychainProviderCredentials.shared
+        for preset: AIProviderPreset, defaults: UserDefaults = .standard,
+        credentials: any ProviderCredentialStore = KeychainProviderCredentials.shared
     ) throws {
-        let providerID = defaults.string(forKey: AISettingsKeys.providerID)
-            ?? AIProviderPreset.presets.first?.id
-            ?? AIProviderPreset.customID
-        let provider = AIProviderPreset.preset(for: providerID)
-        let globalKeys = [
-            (AISettingsKeys.baseURL, AISettingsKeys.baseURLKey(for: provider.id)),
-            (AISettingsKeys.model, AISettingsKeys.modelKey(for: provider.id))
-        ]
-        let conversationKeys = AIProviderPreset.presets.map {
-            (AISettingsKeys.conversationBaseURLKey(for: $0.id), AISettingsKeys.baseURLKey(for: $0.id))
-        }
-        for (legacyKey, scopedKey) in globalKeys + conversationKeys {
-            guard defaults.object(forKey: legacyKey) != nil else { continue }
-            if defaults.object(forKey: scopedKey) == nil,
-               let value = defaults.string(forKey: legacyKey)?
-                .trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty {
-                defaults.set(value, forKey: scopedKey)
-            }
-            defaults.removeObject(forKey: legacyKey)
-        }
-
-        // Keep the global key with its original owner across failures and provider switches.
-        let owner = defaults.string(forKey: AISettingsKeys.legacyKeyOwner) ?? provider.id
-        if defaults.object(forKey: AISettingsKeys.apiKey) != nil {
+        let globalKeys = [AISettingsKeys.baseURL, AISettingsKeys.model, AISettingsKeys.apiKey]
+        let hasGlobal = globalKeys.contains { defaults.object(forKey: $0) != nil }
+        let owner = defaults.string(forKey: AISettingsKeys.legacyKeyOwner)
+            ?? AIProviderPreset.preset(for: defaults.string(forKey: AISettingsKeys.providerID) ?? "openai").id
+        if hasGlobal && defaults.string(forKey: AISettingsKeys.legacyKeyOwner) == nil {
             defaults.set(owner, forKey: AISettingsKeys.legacyKeyOwner)
         }
-        for preset in AIProviderPreset.presets {
-            let scoped = AISettingsKeys.apiKeyKey(for: preset.id)
-            let legacy = ((owner == preset.id ? [AISettingsKeys.apiKey] : []) + [AISettingsKeys.conversationAPIKeyKey(for: preset.id)])
-                .filter { defaults.object(forKey: $0) != nil }
-            let scopedValue = defaults.string(forKey: scoped)
-            guard !legacy.isEmpty || (!preset.format.usesCodexExecutable && scopedValue != nil) else { continue }
-            let legacyValue = legacy.lazy.compactMap {
-                defaults.string(forKey: $0)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
-            }.first
-            if preset.format.usesCodexExecutable {
-                if scopedValue == nil, let legacyValue { defaults.set(legacyValue, forKey: scoped) }
-            } else if let value = scopedValue ?? legacyValue {
-                if !value.isEmpty { try credentials.insertIfMissing(value, for: preset.id) }
-                defaults.removeObject(forKey: scoped)
-            }
-            for key in legacy { defaults.removeObject(forKey: key) }
+        let ownsGlobal = hasGlobal && owner == preset.id
+        let scopedBase = AISettingsKeys.baseURLKey(for: preset.id)
+        let scopedKey = AISettingsKeys.apiKeyKey(for: preset.id)
+        let chatBase = AISettingsKeys.conversationBaseURLKey(for: preset.id)
+        let chatKey = AISettingsKeys.conversationAPIKeyKey(for: preset.id)
+        let migrated = "AIProvider.\(preset.id).originCredentialsMigrated"
+        guard ownsGlobal || defaults.object(forKey: chatBase) != nil || defaults.object(forKey: chatKey) != nil
+                || (!preset.format.usesCodexExecutable && (!defaults.bool(forKey: migrated) || defaults.object(forKey: scopedKey) != nil))
+        else { return }
+
+        func legacy(_ key: String) -> String? {
+            defaults.string(forKey: key)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         }
-        if defaults.object(forKey: AISettingsKeys.legacyKeyOwner) != nil {
+        let globalURL = ownsGlobal ? legacy(AISettingsKeys.baseURL) : nil
+        let chatURL = legacy(chatBase)
+        let oldURL = defaults.string(forKey: scopedBase) ?? globalURL ?? chatURL ?? preset.baseURL
+        let globalSecret = ownsGlobal ? legacy(AISettingsKeys.apiKey) : nil
+        let chatSecret = legacy(chatKey)
+        if preset.format.usesCodexExecutable {
+            if defaults.object(forKey: scopedKey) == nil, let profile = globalSecret ?? chatSecret {
+                defaults.set(profile, forKey: scopedKey)
+            }
+        } else {
+            // An invalid legacy address has no trusted origin. Preserve its key in the
+            // Keychain, but never attach it to a replacement address.
+            func store(_ value: String, from address: String) throws {
+                guard !value.isEmpty else { return }
+                let origin = AIProviderEndpoint(address)?.origin ?? "unbound"
+                try credentials.insertIfMissing(value, for: "\(preset.id)@\(origin)")
+            }
+            let oldKey = defaults.bool(forKey: migrated) ? nil : try credentials.read(preset.id)
+            if let oldKey { try store(oldKey, from: oldURL) }
+            if let scoped = defaults.string(forKey: scopedKey) {
+                try store(scoped, from: oldURL)
+            } else {
+                if let globalSecret { try store(globalSecret, from: globalURL ?? preset.baseURL) }
+                if let chatSecret { try store(chatSecret, from: chatURL ?? preset.baseURL) }
+            }
+            if oldKey != nil { try credentials.set("", for: preset.id) }
+            defaults.set(true, forKey: migrated)
+            defaults.removeObject(forKey: scopedKey)
+        }
+        if defaults.object(forKey: scopedBase) == nil, let address = globalURL ?? chatURL {
+            defaults.set(address, forKey: scopedBase)
+        }
+        defaults.removeObject(forKey: chatBase)
+        defaults.removeObject(forKey: chatKey)
+        if ownsGlobal {
+            let modelKey = AISettingsKeys.modelKey(for: preset.id)
+            if defaults.object(forKey: modelKey) == nil, let model = legacy(AISettingsKeys.model) {
+                defaults.set(model, forKey: modelKey)
+            }
+            for key in globalKeys { defaults.removeObject(forKey: key) }
             defaults.removeObject(forKey: AISettingsKeys.legacyKeyOwner)
         }
     }
 
-    static func credential(
+    static func connection(
         for preset: AIProviderPreset, defaults: UserDefaults = .standard,
         credentials: any ProviderCredentialStore = KeychainProviderCredentials.shared
-    ) throws -> String {
-        if preset.format.usesCodexExecutable { return defaults.string(forKey: AISettingsKeys.apiKeyKey(for: preset.id)) ?? "" }
-        return try credentials.read(preset.id) ?? ""
+    ) throws -> (baseURL: String, credential: String) {
+        try migrateLegacyProviderSettings(for: preset, defaults: defaults, credentials: credentials)
+        let address = defaults.string(forKey: AISettingsKeys.baseURLKey(for: preset.id)) ?? preset.baseURL
+        if preset.format.usesCodexExecutable {
+            return (address, defaults.string(forKey: AISettingsKeys.apiKeyKey(for: preset.id)) ?? "")
+        }
+        return (address, try credentials.read(credentialAccount(for: preset, address: address)) ?? "")
+    }
+
+    private static func credentialAccount(for preset: AIProviderPreset, address: String) throws -> String {
+        guard let endpoint = AIProviderEndpoint(address) else { throw AIExplanationError.invalidBaseURL }
+        return "\(preset.id)@\(endpoint.origin)"
+    }
+
+    static func setCredential(
+        _ value: String, for preset: AIProviderPreset, address: String, defaults: UserDefaults = .standard,
+        credentials: any ProviderCredentialStore = KeychainProviderCredentials.shared
+    ) throws {
+        try migrateLegacyProviderSettings(for: preset, defaults: defaults, credentials: credentials)
+        if preset.format.usesCodexExecutable {
+            defaults.set(value, forKey: AISettingsKeys.apiKeyKey(for: preset.id))
+        } else {
+            try credentials.set(value, for: credentialAccount(for: preset, address: address))
+        }
+    }
+
+    static func setBaseURL(
+        _ address: String, for preset: AIProviderPreset, defaults: UserDefaults = .standard,
+        credentials: any ProviderCredentialStore = KeychainProviderCredentials.shared
+    ) throws {
+        // Bind any pre-upgrade key before replacing the only record of its endpoint.
+        try migrateLegacyProviderSettings(for: preset, defaults: defaults, credentials: credentials)
+        defaults.set(address, forKey: AISettingsKeys.baseURLKey(for: preset.id))
     }
 
     static func current(
@@ -297,14 +344,12 @@ struct AIConfiguration: Sendable {
         defaults: UserDefaults = .standard,
         credentials: any ProviderCredentialStore = KeychainProviderCredentials.shared
     ) throws -> AIConfiguration {
-        try migrateLegacyProviderSettings(defaults: defaults, credentials: credentials)
         let providerID = defaults.string(forKey: profile.providerIDKey)
             ?? AIProviderPreset.presets.first?.id
             ?? AIProviderPreset.customID
         let provider = AIProviderPreset.preset(for: providerID)
-        let baseURLString = defaults.string(forKey: profile.baseURLKey(for: provider.id)) ?? provider.baseURL
+        let (baseURLString, apiKey) = try connection(for: provider, defaults: defaults, credentials: credentials)
         let model = defaults.string(forKey: profile.modelKey(for: provider.id)) ?? provider.defaultModel
-        let apiKey = try credential(for: provider, defaults: defaults, credentials: credentials)
         let savedReasoningEffort = defaults.string(forKey: profile.reasoningEffortKey(for: provider.id))
         let reasoningEffort = provider.format.usesCodexExecutable
             ? profile.codexReasoningEffort(savedReasoningEffort)
@@ -345,10 +390,7 @@ struct AIConfiguration: Sendable {
             return
         }
 
-        guard let baseURL = URL(string: trimmedBaseURL),
-              let scheme = baseURL.scheme?.lowercased(),
-              scheme == "http" || scheme == "https",
-              let host = baseURL.host, !host.isEmpty else {
+        guard let endpoint = AIProviderEndpoint(trimmedBaseURL) else {
             throw AIExplanationError.invalidBaseURL
         }
 
@@ -360,7 +402,7 @@ struct AIConfiguration: Sendable {
             throw AIExplanationError.missingAPIKey
         }
 
-        self.baseURL = baseURL
+        self.baseURL = endpoint.url
         self.model = trimmedModel
         self.apiKey = trimmedAPIKey
         self.providerFormat = providerFormat

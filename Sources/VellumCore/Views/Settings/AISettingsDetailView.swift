@@ -57,7 +57,6 @@ struct AIProviderSettingsDetailView: View {
     @State var providerID = "openai"
     @State var baseURL = ""
     @State var apiKey = ""
-    @State private var needsCredentialMigration = true
     @StateObject var validation = AISettingsValidation()
 
     var body: some View {
@@ -313,36 +312,35 @@ struct AIProviderSettingsDetailView: View {
         validation.invalidate()
         providerID = preset.id
         apiKey = ""
-        needsCredentialMigration = true
         do {
-            try AIConfiguration.migrateLegacyProviderSettings(defaults: defaults)
-            needsCredentialMigration = false
-            apiKey = try AIConfiguration.credential(for: preset)
-        } catch { reportCredentialFailure(error) }
-        baseURL = defaults.string(forKey: AISettingsKeys.baseURLKey(for: preset.id)) ?? preset.baseURL
+            (baseURL, apiKey) = try AIConfiguration.connection(for: preset)
+        } catch {
+            baseURL = defaults.string(forKey: AISettingsKeys.baseURLKey(for: preset.id)) ?? preset.baseURL
+            reportCredentialFailure(error)
+        }
         defaults.set(preset.id, forKey: AISettingsKeys.providerSettingsSelectionID)
     }
 
     private var baseURLBinding: Binding<String> {
         Binding(get: { baseURL }, set: { value in
-            baseURL = value
-            UserDefaults.standard.set(value, forKey: AISettingsKeys.baseURLKey(for: selectedPreset.id))
-            validation.invalidate()
+            let preset = selectedPreset
+            do {
+                let origin = AIProviderEndpoint(baseURL)?.origin
+                try AIConfiguration.setBaseURL(value, for: preset)
+                baseURL = value
+                validation.invalidate()
+                let endpoint = AIProviderEndpoint(value)
+                guard !preset.format.usesCodexExecutable, origin != endpoint?.origin else { return }
+                apiKey = ""
+                if endpoint != nil { apiKey = try AIConfiguration.connection(for: preset).credential }
+            } catch { reportCredentialFailure(error) }
         })
     }
 
     private var credentialBinding: Binding<String> {
         Binding(get: { apiKey }, set: { value in
             do {
-                if needsCredentialMigration {
-                    try AIConfiguration.migrateLegacyProviderSettings()
-                    needsCredentialMigration = false
-                }
-                if selectedPreset.format.usesCodexExecutable {
-                    UserDefaults.standard.set(value, forKey: AISettingsKeys.apiKeyKey(for: selectedPreset.id))
-                } else {
-                    try KeychainProviderCredentials.shared.set(value, for: selectedPreset.id)
-                }
+                try AIConfiguration.setCredential(value, for: selectedPreset, address: baseURL)
                 apiKey = value
                 validation.invalidate()
             } catch { reportCredentialFailure(error) }
@@ -763,10 +761,7 @@ struct AISettingsDetailView: View {
     }
 
     func currentConfiguration(requireModel: Bool) throws -> AIConfiguration {
-        let defaults = UserDefaults.standard
-        try AIConfiguration.migrateLegacyProviderSettings(defaults: defaults)
-        let baseURL = defaults.string(forKey: AISettingsKeys.baseURLKey(for: selectedPreset.id)) ?? selectedPreset.baseURL
-        let apiKey = try AIConfiguration.credential(for: selectedPreset)
+        let (baseURL, apiKey) = try AIConfiguration.connection(for: selectedPreset)
 
         return try AIConfiguration(
             baseURLString: baseURL,
@@ -790,7 +785,7 @@ struct AISettingsDetailView: View {
         let preset = AIProviderPreset.preset(for: id)
         let defaults = UserDefaults.standard
         validation.invalidate()
-        do { try AIConfiguration.migrateLegacyProviderSettings(defaults: defaults) }
+        do { try AIConfiguration.migrateLegacyProviderSettings(for: preset, defaults: defaults) }
         catch { validation.finish(validation.begin(), status: .failure(error.localizedDescription)) }
         didLoadProviderSettings = false
         providerID = preset.id

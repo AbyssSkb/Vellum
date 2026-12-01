@@ -68,6 +68,30 @@ struct AIHTTPClientTests {
         }
     }
 
+    @Test(arguments: [
+        ("https://FIRST.example:443/other", true),
+        ("https://second.example/other", false),
+        ("https://first.example:8443/other", false),
+        ("http://first.example/other", false)
+    ])
+    func redirectsKeepAuthenticatedRequestsOnTheirOriginalOrigin(address: String, allowed: Bool) async throws {
+        let session = makeSession()
+        defer { session.invalidateAndCancel() }
+        let original = try #require(URL(string: "https://first.example/v1/models"))
+        let redirected = try #require(URL(string: address))
+        let task = session.dataTask(with: original)
+        let response = try #require(HTTPURLResponse(url: original, statusCode: 307, httpVersion: nil,
+                                                   headerFields: ["Location": address]))
+        var request = URLRequest(url: redirected)
+        request.setValue("synthetic-key", forHTTPHeaderField: "x-api-key")
+        let decision: URLRequest? = await withCheckedContinuation { continuation in
+            AIProviderRedirectPolicy.shared.urlSession(session, task: task, willPerformHTTPRedirection: response,
+                                                       newRequest: request) { continuation.resume(returning: $0) }
+        }
+        #expect(decision?.url == (allowed ? redirected : nil))
+        #expect(decision?.value(forHTTPHeaderField: "x-api-key") == (allowed ? "synthetic-key" : nil))
+    }
+
     private func stream(
         client: OpenAICompatibleAIExplanationClient,
         configuration: AIConfiguration,

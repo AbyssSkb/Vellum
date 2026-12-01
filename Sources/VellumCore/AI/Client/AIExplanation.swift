@@ -19,6 +19,20 @@ protocol AIExplaining: Sendable {
     ) async throws -> String
 }
 
+final class AIProviderRedirectPolicy: NSObject, URLSessionTaskDelegate {
+    static let shared = AIProviderRedirectPolicy()
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        guard let original = task.originalRequest?.url.flatMap(AIProviderEndpoint.init),
+              let target = request.url.flatMap(AIProviderEndpoint.init), target.origin == original.origin else {
+            completionHandler(nil)
+            return
+        }
+        completionHandler(request)
+    }
+}
+
 struct OpenAICompatibleAIExplanationClient: AIExplaining {
     var session: URLSession = .shared
 
@@ -246,7 +260,7 @@ struct OpenAICompatibleAIExplanationClient: AIExplaining {
     ) async throws -> (Data, URLResponse) {
         let startedAt = Date()
         do {
-            let (data, response) = try await session.data(for: request)
+            let (data, response) = try await session.data(for: request, delegate: AIProviderRedirectPolicy.shared)
             AIRequestLogger.recordHTTP(
                 operation: operation,
                 configuration: configuration,
@@ -276,7 +290,7 @@ struct OpenAICompatibleAIExplanationClient: AIExplaining {
         startedAt: Date
     ) async throws -> (URLSession.AsyncBytes, URLResponse) {
         do {
-            return try await session.bytes(for: request)
+            return try await session.bytes(for: request, delegate: AIProviderRedirectPolicy.shared)
         } catch {
             AIRequestLogger.recordHTTP(
                 operation: operation,

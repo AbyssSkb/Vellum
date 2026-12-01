@@ -108,7 +108,7 @@ cat > "$CONTENTS_DIR/Info.plist" <<PLIST
     <string>Vellum uses folder access to find PDF filenames on Desktop with Quick Open.</string>
     <key>NSAppTransportSecurity</key>
     <dict>
-        <key>NSAllowsArbitraryLoads</key>
+        <key>NSAllowsLocalNetworking</key>
         <true/>
     </dict>
     <key>NSSupportsAutomaticGraphicsSwitching</key>

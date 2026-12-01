@@ -6,7 +6,9 @@ import Testing
 struct AIConfigurationTests {
     @Test(arguments: [
         "", "httpx://api.example.com/v1", "https+unix://api.example.com/v1",
-        "ftp://api.example.com/v1", "file:///tmp/api", "https://", "http:/v1", "https:///v1"
+        "ftp://api.example.com/v1", "file:///tmp/api", "https://", "http:/v1", "https:///v1",
+        "HTTP://api.example.com", "http://192.168.1.2", "http://localhost.example.com",
+        "http://127.0.0.1.example.com", "http://[2001:db8::1]", "http://localhost@remote.example"
     ])
     func rejectsUnsupportedSchemesAndMissingHosts(address: String) throws {
         do {
@@ -17,7 +19,7 @@ struct AIConfigurationTests {
     }
 
     @Test(arguments: [
-        "HTTP://api.example.com/v1", "HTTPS://api.example.com/v1",
+        "HTTPS://api.example.com/v1", "HTTP://localhost/v1", "http://127.89.2.1/v1",
         "http://localhost:8080/v1", "https://127.0.0.1/v1", "http://[::1]:8080/v1"
     ])
     func acceptsHTTPAddressesIncludingLocalServers(address: String) throws {

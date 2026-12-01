@@ -391,7 +391,7 @@ public extension AppText {
 
     private var english: String {
         switch self {
-        case .aiInvalidBaseURL: return "The AI base URL is not a valid HTTP or HTTPS URL."
+        case .aiInvalidBaseURL: return "Enter an HTTPS service URL, or an HTTP loopback URL for a server on this Mac."
         case .aiMissingModel: return "No AI model name is configured."
         case .aiMissingAPIKey: return "No AI API key is configured."
         case .aiMissingCodexExecutable: return "No Codex executable path is configured."
@@ -739,7 +739,7 @@ public extension AppText {
 
     private var chinese: String {
         switch self {
-        case .aiInvalidBaseURL: return "AI 服务地址不是有效的 HTTP 或 HTTPS 地址。"
+        case .aiInvalidBaseURL: return "请输入 HTTPS 服务地址；本机服务也可使用 HTTP 回环地址。"
         case .aiMissingModel: return "未配置 AI 模型名称。"
         case .aiMissingAPIKey: return "未配置 AI API 密钥。"
         case .aiMissingCodexExecutable: return "未配置 Codex 可执行文件路径。"
