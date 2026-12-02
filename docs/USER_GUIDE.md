@@ -27,7 +27,7 @@ Each file has one tab. Opening an already open file selects its existing tab. If
 | `Command-[` / `Command-]` | Previous / next tab |
 | `T` | Open the searchable tab switcher |
 
-In the tab switcher, type part of a filename to filter the list. Use `↑` / `↓` or click a row to preview that document's last-read page. Press `Enter`, click the selected page preview, or double-click a row to switch files. `Esc` returns to your original document and focus. Letters are search input while this overlay is open.
+In the tab switcher, type part of a filename or folder path to filter the list. Use `↑` / `↓` or click a row to preview that document's last-read page. Press `Enter`, click the selected page preview, or double-click a row to switch files. `Esc` returns to your original document and focus. Letters are search input while this overlay is open.
 
 Long tab titles scroll once when opened or selected, and can be revealed again by hovering. Enable **Restore previous tabs** in General settings to reopen your session on the next launch; it is initially off.
 
@@ -101,6 +101,8 @@ Automatic regions use PDF text and geometric layout, without AI or OCR. Bibliogr
 
 Press `t` to show or hide the contents sidebar. Opening it focuses the outline and aligns its cursor with the current reading section; closing it focuses the reader. A quick tap on plain `Tab` switches focus between the reader and outline, opening the sidebar if it is hidden. These focus switches keep the sidebar visible and preserve the browsing cursor.
 
+Drag the sidebar's right edge to make room for long headings. Vellum remembers your width and keeps at least half the window available for the document.
+
 Select an entry and press `Enter` to jump and focus the reader. In the outline, `Esc` first clears a pending count or command prefix; with no pending input, it returns focus to the reader while keeping the sidebar open. You can also click either pane to focus it.
 
 The reading-section marker and outline browsing cursor have separate roles. During scrolling, the current section follows the horizontal center line of the reading area, usually changing when a section heading crosses it. While the reader has focus, entering another section aligns the outline cursor with that section. While the outline has focus, its browsing cursor, scroll position, and folds stay under your control as the reading marker updates. A section inside a closed fold is marked through its nearest visible ancestor, preserving the fold state.
@@ -149,6 +151,8 @@ Closing a containing fold keeps the logical cursor at its original entry, even i
 
 Hold plain `Tab` from the reader or outline to preview the selected page and its neighbors in the gallery.
 
+The page counter shows where releasing `Tab` will take you. If that preview takes time to render, the previous sheet stays visible with a loading indicator.
+
 ![The immersive page gallery](images/vellum-gallery.png)
 
 | Key | Action while holding `Tab` |
@@ -162,7 +166,7 @@ A quick tap on plain `Tab` switches pane focus instead. Leaving the gallery pres
 
 ## Search and select text
 
-Press `/`, type a query, and press `Enter`. Matches stay highlighted after leaving the search field.
+Press `/`, type a query, and press `Enter`. The search field expands while you type and contracts when confirmed. Click the compact search bar to edit the same query without leaving the current match.
 
 ![PDF search with match highlighting and a result counter](images/vellum-search.png)
 
@@ -207,7 +211,7 @@ Word jump uses extractable PDF text. Scanned pages need a text layer before word
 
 Press `K` (`Shift-K`) to look up selected text in the PDF. With a dictionary configured and no text selected, it starts the same word hints as `s`: type a word prefix, then its label; Vellum looks up the chosen word automatically. `Esc` cancels this selection without a lookup. Ordinary `s` still selects text without opening the dictionary. Lowercase `k` keeps its existing scrolling and selection behavior. You can also set the text double-click action to **Dictionary** in **Settings → Reading**. Matching entries appear in a floating panel in your configured dictionary order, with each dictionary's HTML formatting, styles, images, and local scripts. Double-click a word or follow a word link inside an entry to look it up in the same panel.
 
-If no dictionary is configured or the word has no entry, a brief notification appears and focus returns to the reader with the selection cleared. No empty dictionary panel needs to be dismissed.
+If a lookup from the PDF has no match or no dictionary is configured, a brief notification appears and focus returns to the reader with the selection cleared. Inside an open entry, an unsuccessful lookup keeps the current entry and reading position. After following a word, click the back arrow or press `Command-[` to return to where you were in the previous entry.
 
 ### Set up a dictionary
 
@@ -278,7 +282,7 @@ Asking for an explanation leaves the PDF unchanged. In the explanation, use `j` 
 
 For a word or short term, the explanation can include pronunciation and translation. AI Explanation settings provide optional automatic pronunciation with American or British English voices.
 
-In a conversation, type a follow-up question and press `Enter` to send. `Shift-Enter` inserts a newline; `Esc` closes the conversation. Conversations and unsaved explanations are kept for the current app session. Answers saved to highlights are embedded in the PDF and remain available when it is reopened.
+In a conversation, type a follow-up question and press `Enter` to send. Long follow-ups scroll within the input so you can still read the answer above. `Shift-Enter` inserts a newline; `Esc` closes the conversation. Conversations and unsaved explanations are kept for the current app session. Answers saved to highlights are embedded in the PDF and remain available when it is reopened.
 
 ## Settings and updates
 
