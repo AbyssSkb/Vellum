@@ -22,11 +22,18 @@ extension VellumPDFView {
 
         for pageIndex in 0..<document.pageCount {
             guard let page = document.page(at: pageIndex) else { continue }
-            for annotation in page.annotations where annotation.type == "Highlight" && annotation.shouldDisplay {
+            let highlights = page.annotations.filter { $0.type == "Highlight" && $0.shouldDisplay }
+            var tagged: [String: [PDFAnnotation]] = [:]
+            for annotation in highlights {
+                if let id = HighlightAnnotationMetadata.groupID(for: annotation) {
+                    tagged[id, default: []].append(annotation)
+                }
+            }
+            for annotation in highlights {
                 guard seen.insert(ObjectIdentifier(annotation)).inserted else { continue }
-                let group = highlightGroupAnnotations(for: annotation, on: page).filter(\.shouldDisplay)
-                seen.formUnion(group.map(ObjectIdentifier.init))
-                if let groupID = HighlightAnnotationMetadata.groupID(for: annotation) {
+                if let groupID = HighlightAnnotationMetadata.groupID(for: annotation),
+                   let group = tagged.removeValue(forKey: groupID) {
+                    for member in group { seen.insert(ObjectIdentifier(member)) }
                     if let index = groupIndexes[groupID] {
                         groups[index].append(contentsOf: group)
                     } else {
@@ -34,6 +41,8 @@ extension VellumPDFView {
                         groups.append(group)
                     }
                 } else {
+                    let group = highlightGroupAnnotations(for: annotation, on: page).filter(\.shouldDisplay)
+                    for member in group { seen.insert(ObjectIdentifier(member)) }
                     groups.append(group)
                 }
             }
