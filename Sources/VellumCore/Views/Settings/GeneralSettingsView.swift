@@ -20,10 +20,10 @@ struct GeneralSettingsView: View {
     var body: some View {
         SettingsPageBody {
             SettingsHeader(title: page.title(language: language), subtitle: headerSubtitle, systemImage: page.systemImage)
+        } content: {
             switch page {
             case .general:
-                interfaceSection
-                startupSection
+                preferencesSection
                 diagnosticsSection
             case .reading:
                 readingSection
@@ -44,27 +44,26 @@ struct GeneralSettingsView: View {
         }
     }
 
-    private var interfaceSection: some View {
-        SettingsPanel(title: language.text(.appUI)) {
-            GeneralOptionRow(id: "app-language", title: language.text(.appLanguage), subtitle: language.text(.appLanguageSubtitle)) {
-                LanguageSegmentedControl(selection: $appLanguage)
+    private var preferencesSection: some View {
+        SettingsPanel(title: language.text(.preferencesGroup)) {
+            VStack(spacing: 0) {
+                GeneralOptionRow(id: "app-language", title: language.text(.appLanguage)) {
+                    LanguageSegmentedControl(selection: $appLanguage)
+                }
+                VellumDivider(axis: .horizontal)
+                GeneralToggleRow(
+                    id: "restore-previous-tabs",
+                    title: language.text(.restorePreviousTabs),
+                    subtitle: language.text(.restorePreviousTabsSubtitle),
+                    isOn: $restorePreviousTabs
+                )
             }
         }
     }
 
-    private var startupSection: some View {
-        SettingsPanel(title: language.text(.startup)) {
-            GeneralToggleRow(
-                id: "restore-previous-tabs",
-                title: language.text(.restorePreviousTabs),
-                subtitle: language.text(.restorePreviousTabsSubtitle),
-                isOn: $restorePreviousTabs
-            )
-        }
-    }
-
+    @ViewBuilder
     private var readingSection: some View {
-        SettingsPanel(title: language.text(.reading)) {
+        SettingsPanel(title: language.text(.openingDocumentsGroup)) {
             VStack(spacing: 0) {
                 GeneralOptionRow(id: "default-open-mode", title: language.text(.defaultOpenMode), subtitle: language.text(.defaultOpenModeSubtitle)) {
                     GeneralSegmentedControl(
@@ -73,7 +72,16 @@ struct GeneralSettingsView: View {
                         language: language
                     )
                 }
-                GeneralOptionRow(id: "double-click-action", title: language.text(.doubleClickAction), subtitle: language.text(.doubleClickActionSubtitle)) {
+                VellumDivider(axis: .horizontal)
+                GeneralOptionRow(id: "open-file-zoom", title: language.text(.openFileZoom)) {
+                    OpenFileZoomSegmentedControl(selection: $openFileZoomBehavior, language: language)
+                }
+            }
+        }
+
+        SettingsPanel(title: language.text(.selectionAndAnnotationGroup)) {
+            VStack(spacing: 0) {
+                GeneralOptionRow(id: "double-click-action", title: language.text(.doubleClickAction)) {
                     HStack(spacing: 4) {
                         ForEach(DoubleClickActionPreference.allCases) { option in
                             GeneralSegmentButton(
@@ -89,11 +97,7 @@ struct GeneralSettingsView: View {
                     .padding(3)
                     .background(VellumColors.backgroundDeepColor.opacity(0.7), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
-
-                GeneralOptionRow(id: "open-file-zoom", title: language.text(.openFileZoom), subtitle: language.text(.openFileZoomSubtitle)) {
-                    OpenFileZoomSegmentedControl(selection: $openFileZoomBehavior, language: language)
-                }
-
+                VellumDivider(axis: .horizontal)
                 GeneralOptionRow(id: "default-highlight", title: language.text(.defaultHighlight), subtitle: language.text(.defaultHighlightSubtitle)) {
                     HighlightColorPicker(selection: $defaultHighlightColor, language: language)
                 }
@@ -101,13 +105,15 @@ struct GeneralSettingsView: View {
         }
     }
 
+    @ViewBuilder
     private var dictionarySection: some View {
-        SettingsPanel(title: language.text(.localDictionary)) {
+        let locations = dictionaryLocations
+        SettingsPanel(title: language.text(.dictionaryFilesGroup)) {
             VStack(spacing: 0) {
                 GeneralOptionRow(
                     id: "dictionary-file",
                     title: language.text(.dictionaryFile),
-                    subtitle: dictionaryLocations.isEmpty ? language.text(.dictionaryNotAdded) : language.text(.dictionaryFileSubtitle)
+                    subtitle: locations.isEmpty ? language.text(.dictionaryNotAdded) : language.text(.dictionaryFileSubtitle)
                 ) {
                     Button(action: chooseDictionaryFile) {
                         Label(language.text(.dictionaryAdd), systemImage: "folder.badge.plus")
@@ -116,7 +122,7 @@ struct GeneralSettingsView: View {
                     .settingsControl("choose-dictionary", action: chooseDictionaryFile)
                 }
 
-                ForEach(Array(dictionaryLocations.enumerated()), id: \.element) { index, location in
+                ForEach(Array(locations.enumerated()), id: \.element) { index, location in
                     VellumDivider(axis: .horizontal)
                     HStack(spacing: 8) {
                         VStack(alignment: .leading, spacing: 3) {
@@ -137,7 +143,7 @@ struct GeneralSettingsView: View {
                             dictionaryAction("arrow.up", .dictionaryMoveUp, id: "dictionary-up-\(location.path)", enabled: index > 0) {
                                 moveDictionary(location, by: -1)
                             }
-                            dictionaryAction("arrow.down", .dictionaryMoveDown, id: "dictionary-down-\(location.path)", enabled: index + 1 < dictionaryLocations.count) {
+                            dictionaryAction("arrow.down", .dictionaryMoveDown, id: "dictionary-down-\(location.path)", enabled: index + 1 < locations.count) {
                                 moveDictionary(location, by: 1)
                             }
                             dictionaryAction("key", .dictionaryPasscode, id: "dictionary-passcode-\(location.path)") {
@@ -152,22 +158,22 @@ struct GeneralSettingsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .settingsRow("dictionary-\(location.path)")
                 }
+            }
+        }
 
-                if !dictionaryLocations.isEmpty {
-                    VellumDivider(axis: .horizontal)
-                }
-
+        SettingsPanel(title: language.text(.pronunciationGroup)) {
+            VStack(spacing: 0) {
                 GeneralToggleRow(
                     id: "dictionary-auto-pronunciation",
                     title: language.text(.dictionaryAutoPronunciation),
                     subtitle: language.text(.dictionaryAutoPronunciationSubtitle),
                     isOn: $dictionaryAutoPronunciation
                 )
+                VellumDivider(axis: .horizontal)
 
                 GeneralOptionRow(
                     id: "dictionary-pronunciation-accent",
-                    title: language.text(.dictionaryPronunciationAccent),
-                    subtitle: language.text(.dictionaryPronunciationAccentSubtitle)
+                    title: language.text(.dictionaryPronunciationAccent)
                 ) {
                     HStack(spacing: 4) {
                         ForEach(AIPronunciationAccentPreference.allCases) { option in
@@ -279,7 +285,7 @@ struct GeneralSettingsView: View {
     }
 
     private var diagnosticsSection: some View {
-        SettingsPanel(title: language.text(.diagnostics)) {
+        SettingsPanel(title: language.text(.troubleshootingGroup)) {
             GeneralOptionRow(id: "ai-request-logs", title: language.text(.aiRequestLogs), subtitle: language.text(.aiRequestLogsSubtitle)) {
                 HStack(spacing: 8) {
                     Button(action: openAIRequestLog) {
@@ -336,16 +342,18 @@ private struct DictionaryActionButtonStyle: ButtonStyle {
 
 private struct SettingsRowLabel: View {
     let title: String
-    let subtitle: String
+    let subtitle: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(VellumColors.foregroundColor)
-            Text(subtitle)
-                .font(.system(size: 13))
-                .foregroundStyle(VellumColors.mutedColor)
+            if let subtitle {
+                Text(subtitle)
+                    .font(.system(size: 12))
+                    .foregroundStyle(VellumColors.mutedColor)
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -385,27 +393,62 @@ struct GeneralToggleRow: View {
 struct GeneralOptionRow<Content: View>: View {
     let id: String
     let title: String
-    let subtitle: String
+    var subtitle: String?
     @ViewBuilder let content: Content
-    @State private var isCompact = false
 
     var body: some View {
-        let layout = isCompact
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-            : AnyLayout(HStackLayout(alignment: .center, spacing: 18))
-        layout {
+        SettingsOptionBand {
             SettingsRowLabel(title: title, subtitle: subtitle)
 
             content
                 .fixedSize(horizontal: true, vertical: false)
         }
-        .padding(.vertical, 12)
+        .padding(.vertical, subtitle == nil ? 8 : 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(minHeight: 58)
-        .onGeometryChange(for: Bool.self) { geometry in
-            geometry.size.width < 540
-        } action: { isCompact = $0 }
         .settingsRow(id)
+    }
+}
+
+// Keep the same control subtree when wrapping so resizing never interrupts focus.
+struct SettingsOptionBand: Layout {
+    let expandingField: Bool
+    private let gap: CGFloat = 16
+
+    init(expandingField: Bool = false) {
+        self.expandingField = expandingField
+    }
+
+    private func arrange(width: CGFloat, subviews: Subviews) -> (label: CGSize, control: CGSize, inline: Bool) {
+        if expandingField {
+            let label = subviews[0].sizeThatFits(.init(width: width, height: nil))
+            let remaining = width - label.width - gap
+            let inline = remaining >= 200
+            let field = subviews[1].sizeThatFits(.init(width: inline ? remaining : width, height: nil))
+            return (label, field, inline)
+        }
+        let control = subviews[1].sizeThatFits(.unspecified)
+        let idealLabel = subviews[0].sizeThatFits(.unspecified)
+        let remaining = width - control.width - gap
+        // Short descriptions may fit in less space; longer ones need a readable measure.
+        let inline = remaining >= min(166, idealLabel.width)
+        let label = subviews[0].sizeThatFits(.init(width: inline ? remaining : width, height: nil))
+        return (label, control, inline)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil }
+            ?? (subviews[0].sizeThatFits(.unspecified).width + gap + subviews[1].sizeThatFits(.unspecified).width)
+        let band = arrange(width: width, subviews: subviews)
+        return CGSize(width: width, height: band.inline ? max(band.label.height, band.control.height) : band.label.height + 8 + band.control.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let band = arrange(width: bounds.width, subviews: subviews)
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: band.inline ? bounds.midY - band.label.height / 2 : bounds.minY),
+                          proposal: ProposedViewSize(band.label))
+        subviews[1].place(at: CGPoint(x: band.inline ? bounds.maxX - band.control.width : bounds.minX,
+                                      y: band.inline ? bounds.midY - band.control.height / 2 : bounds.minY + band.label.height + 8),
+                          proposal: ProposedViewSize(band.control))
     }
 }
 

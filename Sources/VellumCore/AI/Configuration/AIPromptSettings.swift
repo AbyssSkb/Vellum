@@ -15,11 +15,12 @@ struct AIPromptConfiguration: Equatable, Sendable {
     )
 }
 
-struct AIPromptVariableDescription: Identifiable, Equatable, Sendable {
-    let name: String
-    let description: String
+enum AIPromptVariableDescription: String, CaseIterable, Identifiable, Sendable {
+    case targetLanguage, selectedText, fileName, directoryName, outlineTitle, pageNumbers
+    case previousParagraph, currentParagraph, nextParagraph, nearbyText, anchoredContext
 
-    var id: String { name }
+    var name: String { rawValue }
+    var id: Self { self }
 }
 
 enum AIPromptProfile: Sendable {
@@ -61,19 +62,7 @@ enum AIPromptSettings {
     static let conversationPromptTemplateKey = "AIConversationPromptTemplate"
     static let defaultTargetLanguage = "Chinese"
 
-    static let variableDescriptions: [AIPromptVariableDescription] = [
-        AIPromptVariableDescription(name: "targetLanguage", description: "Target output language from Settings."),
-        AIPromptVariableDescription(name: "selectedText", description: "The exact highlighted text."),
-        AIPromptVariableDescription(name: "fileName", description: "Current PDF file name."),
-        AIPromptVariableDescription(name: "directoryName", description: "Parent folder name when available."),
-        AIPromptVariableDescription(name: "outlineTitle", description: "Nearest PDF outline title when available."),
-        AIPromptVariableDescription(name: "pageNumbers", description: "Pages covered by the selection."),
-        AIPromptVariableDescription(name: "previousParagraph", description: "Paragraph before the selected text."),
-        AIPromptVariableDescription(name: "currentParagraph", description: "Paragraph containing the selected text."),
-        AIPromptVariableDescription(name: "nextParagraph", description: "Paragraph after the selected text."),
-        AIPromptVariableDescription(name: "nearbyText", description: "Extracted nearby text for disambiguation."),
-        AIPromptVariableDescription(name: "anchoredContext", description: "Context window with the actual selected occurrence marked as <selected>...</selected> when available.")
-    ]
+    static let variableDescriptions = AIPromptVariableDescription.allCases
 
     static let defaultTemplate = """
 You are Vellum's PDF reading assistant.

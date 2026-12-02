@@ -88,7 +88,7 @@ Letter shortcuts apply to the focused reading surface. The [user guide](docs/USE
 
 ## Preferences and updates
 
-Settings include English and Chinese UI, default file-opening behavior, initial page fit, highlight color, local dictionaries, optional session restoration, and AI configuration. Session restoration is off by default. Choose a category with `j` / `k` and enter it with `l`. Inside a page, `h` / `j` / `k` / `l` moves focus, and `Enter` or `Space` activates the focused control. Press `Enter` to edit a text field and `Esc` to leave editing. **About & Updates** shows the installed version’s bundled release notes offline.
+Settings cover the interface language, how PDFs open, highlights, local dictionaries, session restoration (off by default), and optional AI. Use `j` / `k` to choose a category, then `l` to enter. On a page, `j` / `k` moves between settings and `h` / `l` browses choices without applying them. See the [settings key reference](docs/USER_GUIDE.md#settings-and-updates). **About & Updates** includes the installed version’s release notes offline.
 
 Sparkle handles automatic updates, with checks enabled by default. A new version downloads and prepares in the background, then Vellum offers to restart and update now or install when you normally quit. Manual checks from the Vellum menu or **Settings → About & Updates** use the same update window, with Vim-style release-note scrolling and letter shortcuts shown on its buttons. See the [update controls](docs/USER_GUIDE.md#settings-and-updates).
 

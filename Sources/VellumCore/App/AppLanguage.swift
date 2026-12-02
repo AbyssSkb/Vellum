@@ -45,6 +45,24 @@ public enum AppUILanguage: String, CaseIterable, Identifiable, Sendable {
     public func text(_ key: AppText) -> String {
         key.localized(in: self)
     }
+
+    func description(of variable: AIPromptVariableDescription) -> String {
+        switch variable {
+        case .targetLanguage: self == .english ? "Output language set in Settings." : "设置的输出语言。"
+        case .selectedText: self == .english ? "The exact selected text." : "选中的原文。"
+        case .fileName: self == .english ? "Current PDF file name." : "当前 PDF 文件名。"
+        case .directoryName: self == .english ? "Parent folder name, if available." : "所在文件夹名称（如有）。"
+        case .outlineTitle: self == .english ? "Nearest outline title, if available." : "最近的大纲标题（如有）。"
+        case .pageNumbers: self == .english ? "Pages covered by the selection." : "选区涉及的页码。"
+        case .previousParagraph: self == .english ? "Paragraph before the selection." : "选区前一段。"
+        case .currentParagraph: self == .english ? "Paragraph containing the selection." : "选区所在段落。"
+        case .nextParagraph: self == .english ? "Paragraph after the selection." : "选区后一段。"
+        case .nearbyText: self == .english ? "Nearby text used to resolve ambiguity." : "用于消除歧义的附近文本。"
+        case .anchoredContext: self == .english
+            ? "Surrounding text with the selection marked as <selected>...</selected>, if available."
+            : "选区上下文；如可用，以 <selected>...</selected> 标记选中的位置。"
+        }
+    }
 }
 
 public enum AppText {
@@ -52,6 +70,15 @@ public enum AppText {
     case aboutAndUpdates
     case currentReleaseNotes
     case localReleaseNotesUnavailable
+    case readerSettingsGroup
+    case referenceGroup
+    case preferencesGroup
+    case troubleshootingGroup
+    case openingDocumentsGroup
+    case selectionAndAnnotationGroup
+    case dictionaryFilesGroup
+    case pronunciationGroup
+    case providerAndModelGroup
     case developmentBuild
     case readingHeaderSubtitle
     case dictionaryHeaderSubtitle
@@ -114,7 +141,6 @@ public enum AppText {
     case aiExplanationLoadingStage
     case aiExplanationPronunciation
     case aiExplanationPronunciationAccent
-    case aiExplanationPronunciationAccentSubtitle
     case aiExplanationAutoPronunciation
     case aiExplanationAutoPronunciationSubtitle
     case aiHeaderSubtitle
@@ -127,8 +153,6 @@ public enum AppText {
     case aiProvidersHeaderSubtitle
     case apiKey
     case appLanguage
-    case appLanguageSubtitle
-    case appUI
     case americanEnglish
     case askingTarget(String)
     case automaticallyCheck
@@ -180,7 +204,6 @@ public enum AppText {
     case dictionaryAutoPronunciation
     case dictionaryAutoPronunciationSubtitle
     case dictionaryPronunciationAccent
-    case dictionaryPronunciationAccentSubtitle
     case dictionaryLoading
     case dictionaryNoSelection
     case dictionaryNotFound(String)
@@ -192,7 +215,6 @@ public enum AppText {
     case dictionaryAudioUnavailable
     case dictionaryClose
     case doubleClickAction
-    case doubleClickActionSubtitle
     case doubleClickNone
     case doubleClickTranslate
     case doubleClickTranslateSubtitle
@@ -241,7 +263,6 @@ public enum AppText {
     case notChecked
     case notSet
     case openFileZoom
-    case openFileZoomSubtitle
     case openGitHub
     case openDiskImage
     case openLog
@@ -334,7 +355,6 @@ public enum AppText {
     case shortcutsHeaderSubtitle
     case speakAmericanPronunciation
     case speakBritishPronunciation
-    case startup
     case testCodex
     case testEndpoint
     case testModel
@@ -453,7 +473,6 @@ public extension AppText {
         case .aiExplanationLoadingStage: return "Stage"
         case .aiExplanationPronunciation: return "Pronunciation"
         case .aiExplanationPronunciationAccent: return "Accent"
-        case .aiExplanationPronunciationAccentSubtitle: return "Choose which voice is used when auto-pronunciation is enabled."
         case .aiExplanationAutoPronunciation: return "Auto Pronunciation"
         case .aiExplanationAutoPronunciationSubtitle: return "Automatically speak the selected word or term after an AI explanation is shown."
         case .aiHeaderSubtitle: return "Choose a provider, enter its key, then pick the model Vellum should use."
@@ -466,8 +485,6 @@ public extension AppText {
         case .aiProvidersHeaderSubtitle: return "Configure shared endpoints, API keys, and local provider access."
         case .apiKey: return "API Key"
         case .appLanguage: return "App Language"
-        case .appLanguageSubtitle: return "Choose the language used by Vellum's interface."
-        case .appUI: return "App UI"
         case .americanEnglish: return "US"
         case .askingTarget(let target): return "Asking \(target)..."
         case .automaticallyCheck: return "Automatically Check"
@@ -519,7 +536,6 @@ public extension AppText {
         case .dictionaryAutoPronunciation: return "Auto Pronunciation"
         case .dictionaryAutoPronunciationSubtitle: return "Play the dictionary's recording automatically when a word opens."
         case .dictionaryPronunciationAccent: return "Accent"
-        case .dictionaryPronunciationAccentSubtitle: return "Choose American or British recordings for automatic pronunciation."
         case .dictionaryLoading: return "Loading dictionary…"
         case .dictionaryNoSelection: return "Select a word to look it up."
         case .dictionaryNotFound(let word): return "No entry for “\(word)”"
@@ -531,7 +547,6 @@ public extension AppText {
         case .dictionaryAudioUnavailable: return "This pronunciation recording is unavailable."
         case .dictionaryClose: return "Close dictionary"
         case .doubleClickAction: return "Double-Click Action"
-        case .doubleClickActionSubtitle: return "Choose what opens after double-clicking a word. Use Shift+K to select and look up a word."
         case .doubleClickNone: return "Off"
         case .doubleClickTranslate: return "Double-Click Translate"
         case .doubleClickTranslateSubtitle: return "Translate the selected word after a text double-click."
@@ -553,6 +568,15 @@ public extension AppText {
         case .generalHeaderSubtitle: return "Set interface, startup, and diagnostic preferences."
         case .aboutVellum: return "About Vellum"
         case .aboutAndUpdates: return "About & Updates"
+        case .readerSettingsGroup: return "Reader"
+        case .referenceGroup: return "Reference"
+        case .preferencesGroup: return "Interface & startup"
+        case .troubleshootingGroup: return "Troubleshooting"
+        case .openingDocumentsGroup: return "Opening documents"
+        case .selectionAndAnnotationGroup: return "Selection & annotation"
+        case .dictionaryFilesGroup: return "Dictionary files"
+        case .pronunciationGroup: return "Pronunciation"
+        case .providerAndModelGroup: return "Provider & model"
         case .currentReleaseNotes: return "What’s New"
         case .localReleaseNotesUnavailable: return "Release notes are not included in this build."
         case .developmentBuild: return "Development"
@@ -598,7 +622,6 @@ public extension AppText {
         case .notChecked: return "Not checked"
         case .notSet: return "Not set"
         case .openFileZoom: return "Open File Zoom"
-        case .openFileZoomSubtitle: return "Choose the initial zoom for newly opened PDFs."
         case .openGitHub: return "Open GitHub"
         case .openDiskImage: return "Open Disk Image"
         case .openLog: return "Open Log"
@@ -688,10 +711,9 @@ public extension AppText {
         case .settings: return "Settings"
         case .settingsMenu: return "Settings..."
         case .shortcuts: return "Shortcuts"
-        case .shortcutsHeaderSubtitle: return "Keyboard commands available in the reader."
+        case .shortcutsHeaderSubtitle: return "Keyboard commands for reading, navigation, and settings."
         case .speakAmericanPronunciation: return "Speak American pronunciation"
         case .speakBritishPronunciation: return "Speak British pronunciation"
-        case .startup: return "Startup"
         case .testCodex: return "Test Codex"
         case .testEndpoint: return "Test Endpoint"
         case .testModel: return "Test Model"
@@ -801,7 +823,6 @@ public extension AppText {
         case .aiExplanationLoadingStage: return "阶段"
         case .aiExplanationPronunciation: return "发音"
         case .aiExplanationPronunciationAccent: return "口音"
-        case .aiExplanationPronunciationAccentSubtitle: return "选择自动发音使用美式还是英式。"
         case .aiExplanationAutoPronunciation: return "自动发音"
         case .aiExplanationAutoPronunciationSubtitle: return "AI 解释显示后，自动朗读选中的单词或术语。"
         case .aiHeaderSubtitle: return "选择服务商，填写密钥，然后选择 Vellum 使用的模型。"
@@ -814,8 +835,6 @@ public extension AppText {
         case .aiProvidersHeaderSubtitle: return "配置共享端点、API 密钥和本地服务商访问方式。"
         case .apiKey: return "API 密钥"
         case .appLanguage: return "应用语言"
-        case .appLanguageSubtitle: return "选择 Vellum 界面使用的语言。"
-        case .appUI: return "应用界面"
         case .americanEnglish: return "美式"
         case .askingTarget(let target): return "正在请求 \(target)..."
         case .automaticallyCheck: return "自动检查"
@@ -867,7 +886,6 @@ public extension AppText {
         case .dictionaryAutoPronunciation: return "自动发音"
         case .dictionaryAutoPronunciationSubtitle: return "打开词条后自动播放词典自带的录音。"
         case .dictionaryPronunciationAccent: return "口音"
-        case .dictionaryPronunciationAccentSubtitle: return "选择自动发音使用美式还是英式录音。"
         case .dictionaryLoading: return "正在加载词典…"
         case .dictionaryNoSelection: return "请先选中要查询的单词。"
         case .dictionaryNotFound(let word): return "没有“\(word)”的词条"
@@ -879,7 +897,6 @@ public extension AppText {
         case .dictionaryAudioUnavailable: return "此发音录音不可用。"
         case .dictionaryClose: return "关闭词典"
         case .doubleClickAction: return "双击动作"
-        case .doubleClickActionSubtitle: return "选择双击单词后打开的内容。也可以按 Shift+K 选词查词。"
         case .doubleClickNone: return "关闭"
         case .doubleClickTranslate: return "双击翻译"
         case .doubleClickTranslateSubtitle: return "双击选中单词后自动翻译。"
@@ -901,6 +918,15 @@ public extension AppText {
         case .generalHeaderSubtitle: return "设置界面、启动和诊断偏好。"
         case .aboutVellum: return "关于 Vellum"
         case .aboutAndUpdates: return "关于与更新"
+        case .readerSettingsGroup: return "阅读器"
+        case .referenceGroup: return "参考"
+        case .preferencesGroup: return "界面与启动"
+        case .troubleshootingGroup: return "故障排查"
+        case .openingDocumentsGroup: return "打开文档"
+        case .selectionAndAnnotationGroup: return "选择与批注"
+        case .dictionaryFilesGroup: return "词典文件"
+        case .pronunciationGroup: return "发音"
+        case .providerAndModelGroup: return "服务商与模型"
         case .currentReleaseNotes: return "本次更新"
         case .localReleaseNotesUnavailable: return "此构建未附带更新说明。"
         case .developmentBuild: return "开发版"
@@ -946,7 +972,6 @@ public extension AppText {
         case .notChecked: return "未检查"
         case .notSet: return "未设置"
         case .openFileZoom: return "打开文件缩放"
-        case .openFileZoomSubtitle: return "选择新打开 PDF 的初始缩放方式。"
         case .openGitHub: return "打开 GitHub"
         case .openDiskImage: return "打开磁盘镜像"
         case .openLog: return "打开日志"
@@ -1036,10 +1061,9 @@ public extension AppText {
         case .settings: return "设置"
         case .settingsMenu: return "设置..."
         case .shortcuts: return "快捷键"
-        case .shortcutsHeaderSubtitle: return "阅读器中可用的键盘命令。"
+        case .shortcutsHeaderSubtitle: return "阅读、导航与设置的按键操作。"
         case .speakAmericanPronunciation: return "朗读美式发音"
         case .speakBritishPronunciation: return "朗读英式发音"
-        case .startup: return "启动"
         case .testCodex: return "测试 Codex"
         case .testEndpoint: return "测试端点"
         case .testModel: return "测试模型"

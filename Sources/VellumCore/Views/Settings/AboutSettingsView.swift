@@ -9,6 +9,7 @@ struct AboutSettingsView: View {
     var body: some View {
         SettingsPageBody {
             header
+        } content: {
             updatesSection
             releaseNotesSection
         }
@@ -34,6 +35,7 @@ struct AboutSettingsView: View {
                     subtitle: language.text(.automaticallyCheckSubtitle),
                     isOn: $automaticallyCheckForUpdates
                 )
+                VellumDivider(axis: .horizontal)
 
                 HStack {
                     Button(action: checkForUpdates) {
@@ -60,12 +62,21 @@ struct AboutSettingsView: View {
                         .foregroundStyle(VellumColors.mutedColor)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
-                    ForEach(Array(releaseNotes.enumerated()), id: \.offset) { _, section in
-                        ForEach(Array(section.notes.enumerated()), id: \.offset) { _, note in
+                    ForEach(releaseNotes.indices, id: \.self) { index in
+                        let section = releaseNotes[index]
+                        if let version = section.version {
+                            Text(verbatim: version)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(VellumColors.foregroundColor)
+                                .accessibilityAddTraits(.isHeader)
+                        }
+                        ForEach(section.notes.indices, id: \.self) { noteIndex in
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 Text("•")
                                     .foregroundStyle(VellumColors.mutedColor)
-                                Text(note)
+                                    .accessibilityHidden(true)
+                                Text(section.notes[noteIndex])
+                                    .lineSpacing(3)
                                     .foregroundStyle(VellumColors.foregroundColor)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -75,7 +86,8 @@ struct AboutSettingsView: View {
                     }
                 }
             }
-            .padding(.vertical, 14)
+            .padding(.vertical, 6)
+            .frame(maxWidth: 660, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .settingsReadingArea("release-notes")
         }

@@ -53,7 +53,14 @@ struct AIProviderSettingsDetailView: View {
     var body: some View {
         SettingsPageBody {
             header
-            providerSection
+        } content: {
+            SettingsPanel(title: language.text(.provider)) {
+                ProviderChoiceGroup(selection: providerID) { id in
+                    guard id != providerID else { return }
+                    loadProviderSettings(for: id)
+                    UserDefaults.standard.set(providerID, forKey: AISettingsKeys.providerSettingsSelectionID)
+                }
+            }
             if selectedPreset.format.usesCodexExecutable {
                 codexSection
             } else {
@@ -68,9 +75,6 @@ struct AIProviderSettingsDetailView: View {
         .onDisappear {
             validation.invalidate()
         }
-        .onChange(of: providerID) { _, newValue in
-            loadProviderSettings(for: newValue)
-        }
     }
 
     var isBusy: Bool {
@@ -81,49 +85,11 @@ struct AIProviderSettingsDetailView: View {
         AIProviderPreset.preset(for: providerID)
     }
 
-    var chatEndpointText: String {
-        guard let configuration = try? currentConfiguration(requireModel: false) else {
-            return "Invalid base URL"
-        }
-
-        switch configuration.providerFormat {
-        case .openAICompatible:
-            return configuration.chatCompletionsURL.absoluteString
-        case .anthropicMessages:
-            return configuration.messagesURL.absoluteString
-        case .codexCLI:
-            return configuration.codexExecutablePath
-        }
-    }
-
-    var modelsEndpointText: String {
-        guard let configuration = try? currentConfiguration(requireModel: false) else {
-            return "Invalid base URL"
-        }
-        return configuration.modelsURL.absoluteString
-    }
-
     private var header: some View {
         SettingsHeader(
             title: language.text(.aiProviders),
             subtitle: language.text(.aiProvidersHeaderSubtitle), systemImage: SettingsPage.aiProviders.systemImage
         )
-    }
-
-    private var providerSection: some View {
-        SettingsPanel(title: language.text(.provider)) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 8)], spacing: 8) {
-                ForEach(AIProviderPreset.presets) { preset in
-                    ProviderPresetRow(
-                        preset: preset,
-                        isSelected: preset.id == providerID
-                    ) {
-                        providerID = preset.id
-                    }
-                }
-            }
-            .settingsRow("providers")
-        }
     }
 
     private var endpointSection: some View {
@@ -190,15 +156,12 @@ struct AIProviderSettingsDetailView: View {
                     .buttonStyle(SettingsActionButtonStyle())
                     .settingsControl("fetch-models", action: fetchModels)
                     .disabled(isBusy)
-
-                    Text(modelsSummary)
-                        .font(.system(size: 12))
-                        .foregroundStyle(VellumColors.mutedColor)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    Spacer()
                 }
                 .settingsRow("validation")
+                Text(modelsSummary)
+                    .font(.system(size: 12))
+                    .foregroundStyle(VellumColors.mutedColor)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 if validation.status.isIdle || isBusy {
                     AIConnectionStatusRow(status: validation.status, isBusy: isBusy)
@@ -208,12 +171,8 @@ struct AIProviderSettingsDetailView: View {
                     ModelPreviewGrid(models: validation.availableModels)
                 }
 
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(diagnosticRows, id: \.title) { row in
-                        diagnosticRow(row.title, row.value)
-                    }
-                }
-                .padding(.top, 2)
+                ConnectionDiagnostics(preset: selectedPreset, address: baseURL,
+                                      codexProfile: selectedPreset.format.usesCodexExecutable ? apiKey : "")
             }
         }
     }
@@ -224,9 +183,7 @@ struct AIProviderSettingsDetailView: View {
         }
 
         if validation.availableModels.isEmpty {
-            return selectedPreset.format.usesCodexExecutable
-                ? language.text(.providerModelsHint)
-                : language.text(.providerModelsHint)
+            return language.text(.providerModelsHint)
         }
 
         return language.text(.modelsLoaded(validation.availableModels.count))
@@ -238,35 +195,6 @@ struct AIProviderSettingsDetailView: View {
 
     var connectionTestIcon: String {
         selectedPreset.format.usesCodexExecutable ? "terminal" : "point.3.connected.trianglepath.dotted"
-    }
-
-    var diagnosticRows: [(title: String, value: String)] {
-        if selectedPreset.format.usesCodexExecutable {
-            return [
-                (language.text(.command), baseURL.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? selectedPreset.baseURL),
-                (language.text(.profile), apiKey.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? language.text(.defaultStatus))
-            ]
-        }
-
-        return [
-            (language.text(.diagnosticsRequest), chatEndpointText),
-            (language.text(.diagnosticsModels), modelsEndpointText)
-        ]
-    }
-
-    private func diagnosticRow(_ title: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(title)
-                .font(.system(size: 11, weight: .regular))
-                .foregroundStyle(VellumColors.mutedColor)
-                .frame(width: 58, alignment: .leading)
-
-            Text(value)
-                .font(.system(size: 11.5, design: .monospaced))
-                .foregroundStyle(VellumColors.foregroundColor)
-                .lineLimit(2)
-                .textSelection(.enabled)
-        }
     }
 
     func currentConfiguration(requireModel: Bool) throws -> AIConfiguration {
@@ -301,7 +229,6 @@ struct AIProviderSettingsDetailView: View {
             baseURL = defaults.string(forKey: AISettingsKeys.baseURLKey(for: preset.id)) ?? preset.baseURL
             reportCredentialFailure(error)
         }
-        defaults.set(preset.id, forKey: AISettingsKeys.providerSettingsSelectionID)
     }
 
     private var baseURLBinding: Binding<String> {
@@ -346,20 +273,21 @@ struct AISettingsDetailView: View {
     @StateObject var validation = AISettingsValidation()
     @State var targetLanguage = AIPromptSettings.defaultTargetLanguage
     @State var promptTemplate = AIPromptSettings.defaultTemplate
-    @State private var didLoadProviderSettings = false
-    @State private var didLoadPromptSettings = false
+    @State private var providerAddress = ""
+    @State private var codexProfile = ""
+    @State private var isVariableReferenceExpanded = false
     @State private var isDiagnosticsExpanded = false
 
     var body: some View {
         SettingsPageBody {
             header
-            providerSection
+        } content: {
             modelSection
             validationSection
-            promptSection
             if page == .explanation {
                 pronunciationSection
             }
+            promptSection
         }
         .toast(validation.notification)
         .onAppear {
@@ -372,33 +300,6 @@ struct AISettingsDetailView: View {
         }
         .onDisappear {
             validation.invalidate()
-        }
-        .onChange(of: providerID) { _, newValue in
-            loadProviderSelection(for: newValue)
-        }
-        .onChange(of: model) { _, _ in
-            guard didLoadProviderSettings else { return }
-            saveUsageSettings()
-            validation.invalidate(clearModels: false)
-        }
-        .onChange(of: reasoningEffort) { _, _ in
-            guard didLoadProviderSettings else { return }
-            saveUsageSettings()
-            validation.invalidate(clearModels: false)
-        }
-        .task(id: [page.rawValue, providerID]) {
-            guard didLoadProviderSettings,
-                  selectedPreset.format.usesCodexExecutable,
-                  validation.codexSettings == nil else { return }
-            fetchModels()
-        }
-        .onChange(of: targetLanguage) { _, _ in
-            guard didLoadPromptSettings else { return }
-            savePromptSettings()
-        }
-        .onChange(of: promptTemplate) { _, _ in
-            guard didLoadPromptSettings else { return }
-            savePromptSettings()
         }
     }
 
@@ -415,50 +316,12 @@ struct AISettingsDetailView: View {
         return trimmed.isEmpty ? language.text(.notSet) : trimmed
     }
 
-    var chatEndpointText: String {
-        guard let configuration = try? currentConfiguration(requireModel: false) else {
-            return "Invalid base URL"
-        }
-
-        switch configuration.providerFormat {
-        case .openAICompatible:
-            return configuration.chatCompletionsURL.absoluteString
-        case .anthropicMessages:
-            return configuration.messagesURL.absoluteString
-        case .codexCLI:
-            return configuration.codexExecutablePath
-        }
-    }
-
-    var modelsEndpointText: String {
-        guard let configuration = try? currentConfiguration(requireModel: false) else {
-            return "Invalid base URL"
-        }
-        return configuration.modelsURL.absoluteString
-    }
-
     private var header: some View {
         SettingsHeader(
             title: page.title(language: language),
             subtitle: page.subtitle(language: language),
             systemImage: (page == .explanation ? SettingsPage.aiExplanation : .aiConversation).systemImage
         )
-    }
-
-    private var providerSection: some View {
-        SettingsPanel(title: language.text(.provider)) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 8)], spacing: 8) {
-                ForEach(AIProviderPreset.presets) { preset in
-                    ProviderPresetRow(
-                        preset: preset,
-                        isSelected: preset.id == providerID
-                    ) {
-                        providerID = preset.id
-                    }
-                }
-            }
-            .settingsRow("providers")
-        }
     }
 
     private var modelFieldTitle: String {
@@ -473,18 +336,24 @@ struct AISettingsDetailView: View {
     }
 
     private var modelSection: some View {
-        SettingsPanel(title: language.text(.model)) {
+        SettingsPanel(title: language.text(.providerAndModelGroup)) {
             VStack(alignment: .leading, spacing: 14) {
+                ProviderChoiceGroup(selection: providerID) { id in
+                    guard id != providerID else { return }
+                    loadProviderSelection(for: id)
+                    saveUsageSettings()
+                }
+                VellumDivider(axis: .horizontal)
                 LabeledSettingsField(id: "model", title: modelFieldTitle) {
                     StyledTextField(
-                        text: $model,
+                        text: modelBinding,
                         placeholder: modelFieldPlaceholder,
                         systemImage: "cube"
                     )
                 }
 
                 if !validation.availableModels.isEmpty {
-                    ModelChoiceGrid(models: validation.availableModels, selection: $model)
+                    ModelChoiceGrid(models: validation.availableModels, selection: modelBinding)
                 }
 
                 HStack(spacing: 10) {
@@ -514,12 +383,12 @@ struct AISettingsDetailView: View {
     }
 
     private var reasoningEffortField: some View {
-        LabeledSettingsField(id: "reasoning", title: language.text(.reasoningDepth)) {
+        LabeledSettingsField(id: "reasoning", title: language.text(.reasoningDepth), fullWidth: true) {
             VStack(alignment: .leading, spacing: 8) {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 8)], spacing: 8) {
+                SettingsChoiceGrid(minimumWidth: 100) {
                     ForEach(reasoningEffortChoices, id: \.self) { effort in
                         Button {
-                            reasoningEffort = effort
+                            selectReasoningEffort(effort)
                         } label: {
                             HStack(spacing: 6) {
                                 Text(language.text(.reasoningEffortValue(effort)))
@@ -533,7 +402,7 @@ struct AISettingsDetailView: View {
                             }
                         }
                         .buttonStyle(SettingsActionButtonStyle())
-                        .settingsControl("reasoning-\(effort)", isSelected: reasoningEffort == effort, action: { reasoningEffort = effort })
+                        .settingsControl("reasoning-\(effort)", isSelected: reasoningEffort == effort, action: { selectReasoningEffort(effort) })
                         .overlay {
                             RoundedRectangle(cornerRadius: 7, style: .continuous)
                                 .stroke(reasoningEffort == effort ? VellumColors.borderColor.opacity(0.65) : .clear, lineWidth: 1)
@@ -554,7 +423,7 @@ struct AISettingsDetailView: View {
     }
 
     private var knownModelReasoningEfforts: [String]? {
-        guard let configuration = try? currentConfiguration(requireModel: false) else { return nil }
+        guard let configuration = displayedCodexConfiguration else { return nil }
         return validation.codexSettings?.model(for: configuration)?.supportedReasoningEfforts
     }
 
@@ -570,8 +439,7 @@ struct AISettingsDetailView: View {
     }
 
     private var unsupportedReasoningEffort: String? {
-        guard selectedPreset.format.usesCodexExecutable,
-              let configuration = try? currentConfiguration(requireModel: false) else { return nil }
+        guard let configuration = displayedCodexConfiguration else { return nil }
         return validation.unsupportedReasoningEffort(configuration: configuration)
     }
 
@@ -580,33 +448,29 @@ struct AISettingsDetailView: View {
             VStack(alignment: .leading, spacing: 14) {
                 LabeledSettingsField(id: "target-language", title: language.text(.promptTargetLanguage)) {
                     StyledTextField(
-                        text: $targetLanguage,
+                        text: promptBinding($targetLanguage),
                         placeholder: AIPromptSettings.defaultTargetLanguage,
                         systemImage: "globe"
                     )
                 }
 
-                LabeledSettingsField(id: "prompt-template", title: language.text(.promptTemplate)) {
-                    StyledPromptEditor(text: $promptTemplate)
+                LabeledSettingsField(id: "prompt-template", title: language.text(.promptTemplate), fullWidth: true) {
+                    StyledPromptEditor(text: promptBinding($promptTemplate))
                 }
 
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "curlybraces")
-                            .font(.system(size: 11, weight: .regular))
-                            .foregroundStyle(VellumColors.mutedColor)
-
-                        Text(language.text(.promptVariables))
-                            .font(.system(size: 11.5, weight: .regular))
-                            .foregroundStyle(VellumColors.mutedColor)
-                    }
-
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 168), spacing: 8)], spacing: 8) {
+                DisclosureGroup(language.text(.promptVariables), isExpanded: $isVariableReferenceExpanded) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 168), spacing: 12)], spacing: 4) {
                         ForEach(AIPromptSettings.variableDescriptions) { variable in
                             PromptVariableChip(variable: variable)
                         }
                     }
+                    .padding(.top, 6)
                 }
+                .font(.system(size: 12))
+                .foregroundStyle(VellumColors.mutedColor)
+                .tint(VellumColors.mutedColor)
+                .settingsControl("prompt-variables", action: { isVariableReferenceExpanded.toggle() })
+                .settingsRow("prompt-variables")
 
                 HStack(spacing: 10) {
                     Button {
@@ -640,10 +504,10 @@ struct AISettingsDetailView: View {
                 )
 
                 if autoPronunciationEnabled {
+                    VellumDivider(axis: .horizontal)
                     GeneralOptionRow(
                         id: "pronunciation-accent",
-                        title: language.text(.aiExplanationPronunciationAccent),
-                        subtitle: language.text(.aiExplanationPronunciationAccentSubtitle)
+                        title: language.text(.aiExplanationPronunciationAccent)
                     ) {
                         AIPronunciationAccentSegmentedControl(
                             selection: $autoPronunciationAccent,
@@ -677,13 +541,9 @@ struct AISettingsDetailView: View {
                 }
 
                 DisclosureGroup(language.text(.diagnostics), isExpanded: $isDiagnosticsExpanded) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(diagnosticRows, id: \.title) { row in
-                            diagnosticRow(row.title, row.value)
-                        }
-                        diagnosticRow(language.text(.selected), trimmedModelText)
-                    }
-                    .padding(.top, 8)
+                    ConnectionDiagnostics(preset: selectedPreset, address: providerAddress,
+                                          codexProfile: codexProfile, selectedModel: trimmedModelText)
+                        .padding(.top, 8)
                 }
                 .font(.system(size: 12))
                 .foregroundStyle(VellumColors.mutedColor)
@@ -709,33 +569,11 @@ struct AISettingsDetailView: View {
         return language.text(.modelsLoaded(validation.availableModels.count))
     }
 
-    var diagnosticRows: [(title: String, value: String)] {
-        if selectedPreset.format.usesCodexExecutable {
-            return [
-                (language.text(.command), (try? currentConfiguration(requireModel: false))?.codexExecutablePath ?? selectedPreset.baseURL),
-                (language.text(.profile), (try? currentConfiguration(requireModel: false))?.codexProfile.nilIfEmpty ?? language.text(.defaultStatus))
-            ]
-        }
-
-        return [
-            (language.text(.diagnosticsRequest), chatEndpointText),
-            (language.text(.diagnosticsModels), modelsEndpointText)
-        ]
-    }
-
-    private func diagnosticRow(_ title: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(title)
-                .font(.system(size: 11, weight: .regular))
-                .foregroundStyle(VellumColors.mutedColor)
-                .frame(width: 58, alignment: .leading)
-
-            Text(value)
-                .font(.system(size: 11.5, design: .monospaced))
-                .foregroundStyle(VellumColors.foregroundColor)
-                .lineLimit(2)
-                .textSelection(.enabled)
-        }
+    private var displayedCodexConfiguration: AIConfiguration? {
+        guard selectedPreset.format.usesCodexExecutable else { return nil }
+        return try? AIConfiguration(baseURLString: providerAddress, model: model, apiKey: codexProfile,
+                                    providerFormat: .codexCLI, reasoningEffort: page.profile.codexReasoningEffort(reasoningEffort),
+                                    requireModel: false)
     }
 
     func currentConfiguration(requireModel: Bool) throws -> AIConfiguration {
@@ -765,13 +603,36 @@ struct AISettingsDetailView: View {
         validation.invalidate()
         do { try AIConfiguration.migrateLegacyProviderSettings(for: preset, defaults: defaults) }
         catch { validation.finish(validation.begin(), status: .failure(error.localizedDescription)) }
-        didLoadProviderSettings = false
         providerID = preset.id
+        providerAddress = defaults.string(forKey: AISettingsKeys.baseURLKey(for: preset.id)) ?? preset.baseURL
+        codexProfile = preset.format.usesCodexExecutable ? defaults.string(forKey: AISettingsKeys.apiKeyKey(for: preset.id)) ?? "" : ""
         model = defaults.string(forKey: page.profile.modelKey(for: preset.id)) ?? preset.defaultModel
         let savedEffort = defaults.string(forKey: page.profile.reasoningEffortKey(for: preset.id))
         reasoningEffort = preset.format.usesCodexExecutable ? page.profile.codexReasoningEffort(savedEffort) : savedEffort ?? ""
-        didLoadProviderSettings = true
+    }
+
+    private var modelBinding: Binding<String> {
+        Binding(get: { model }, set: { value in
+            guard model != value else { return }
+            model = value
+            saveUsageSettings()
+            validation.invalidate(clearModels: false)
+        })
+    }
+
+    private func selectReasoningEffort(_ effort: String) {
+        guard effort != reasoningEffort else { return }
+        reasoningEffort = effort
         saveUsageSettings()
+        validation.invalidate(clearModels: false)
+    }
+
+    private func promptBinding(_ field: Binding<String>) -> Binding<String> {
+        Binding(get: { field.wrappedValue }, set: { value in
+            guard field.wrappedValue != value else { return }
+            field.wrappedValue = value
+            savePromptSettings()
+        })
     }
 
     private func saveUsageSettings() {
@@ -789,11 +650,9 @@ struct AISettingsDetailView: View {
     }
 
     private func loadPromptSettings() {
-        didLoadPromptSettings = false
         let configuration = AIPromptSettings.current(profile: page.promptProfile)
         targetLanguage = configuration.targetLanguage
         promptTemplate = configuration.template
-        didLoadPromptSettings = true
     }
 
     private func savePromptSettings() {
@@ -807,11 +666,9 @@ struct AISettingsDetailView: View {
     }
 
     private func resetPromptSettings() {
-        didLoadPromptSettings = false
         AIPromptSettings.reset(profile: page.promptProfile)
         targetLanguage = AIPromptSettings.defaultTargetLanguage
         promptTemplate = page.promptProfile.defaultTemplate
-        didLoadPromptSettings = true
     }
 }
 
@@ -837,13 +694,55 @@ private struct AIPronunciationAccentSegmentedControl: View {
     }
 }
 
+private struct ConnectionDiagnostics: View {
+    let preset: AIProviderPreset
+    let address: String
+    let codexProfile: String
+    var selectedModel: String?
+    @Environment(\.appUILanguage) private var language
+
+    var body: some View {
+        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
+            if preset.format.usesCodexExecutable {
+                row(.command, address.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? preset.baseURL)
+                row(.profile, codexProfile.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? language.text(.defaultStatus))
+            } else {
+                let baseURL = AIProviderEndpoint(address)?.url
+                row(.diagnosticsRequest, baseURL.map {
+                    AIProviderEndpoint.route(preset.format == .anthropicMessages ? .messages : .chatCompletions, from: $0).absoluteString
+                } ?? language.text(.aiInvalidBaseURL))
+                row(.diagnosticsModels, baseURL.map { AIProviderEndpoint.route(.models, from: $0).absoluteString }
+                    ?? language.text(.aiInvalidBaseURL))
+            }
+            if let selectedModel { row(.selected, selectedModel) }
+        }
+    }
+
+    private func row(_ label: AppText, _ value: String) -> some View {
+        GridRow(alignment: .firstTextBaseline) {
+            Text(language.text(label))
+                .font(.system(size: 11))
+                .foregroundStyle(VellumColors.mutedColor)
+            Text(verbatim: value)
+                .font(.system(size: 11.5, design: .monospaced))
+                .foregroundStyle(VellumColors.foregroundColor)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        }
+    }
+}
+
 private struct LabeledSettingsField<Content: View>: View {
     let id: String
     let title: String
+    var fullWidth = false
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        let layout = fullWidth
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 7))
+            : AnyLayout(SettingsOptionBand(expandingField: true))
+        layout {
             Text(title)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(VellumColors.foregroundColor)
@@ -927,6 +826,7 @@ private struct StyledPromptEditor: View {
 
 private struct PromptVariableChip: View {
     let variable: AIPromptVariableDescription
+    @Environment(\.appUILanguage) private var language
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -935,7 +835,7 @@ private struct PromptVariableChip: View {
                 .foregroundStyle(VellumColors.foregroundColor)
                 .lineLimit(1)
 
-            Text(variable.description)
+            Text(language.description(of: variable))
                 .font(.system(size: 12))
                 .foregroundStyle(VellumColors.mutedColor)
                 .fixedSize(horizontal: false, vertical: true)
@@ -959,6 +859,55 @@ private extension View {
     }
 }
 
+// Every interactive choice stays mounted, including options below the visible page.
+// All cells in a group share the same height, so layout doesn't depend on scroll position.
+private struct SettingsChoiceGrid: Layout {
+    let minimumWidth: CGFloat
+    private let gap: CGFloat = 6
+
+    private func metrics(width: CGFloat, count: Int) -> (columns: Int, cellWidth: CGFloat) {
+        let columns = max(1, Int(min(CGFloat(count), (width + gap) / (minimumWidth + gap))))
+        return (columns, max(0, (width - CGFloat(columns - 1) * gap) / CGFloat(columns)))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? minimumWidth
+        let (columns, cellWidth) = metrics(width: width, count: subviews.count)
+        let height = subviews[0].sizeThatFits(.init(width: cellWidth, height: nil)).height
+        let rows = (subviews.count + columns - 1) / columns
+        return CGSize(width: width, height: CGFloat(rows) * height + CGFloat(rows - 1) * gap)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let (columns, cellWidth) = metrics(width: bounds.width, count: subviews.count)
+        let rows = (subviews.count + columns - 1) / columns
+        let height = (bounds.height - CGFloat(rows - 1) * gap) / CGFloat(rows)
+        for (index, subview) in subviews.enumerated() {
+            subview.place(at: CGPoint(x: bounds.minX + CGFloat(index % columns) * (cellWidth + gap),
+                                      y: bounds.minY + CGFloat(index / columns) * (height + gap)),
+                          proposal: .init(width: cellWidth, height: height))
+        }
+    }
+}
+
+private struct ProviderChoiceGroup: View {
+    let selection: String
+    let select: (String) -> Void
+
+    var body: some View {
+        SettingsChoiceGrid(minimumWidth: 111) {
+            ForEach(AIProviderPreset.presets) { preset in
+                ProviderPresetRow(preset: preset, isSelected: preset.id == selection) {
+                    select(preset.id)
+                }
+            }
+        }
+        .settingsRow("providers")
+    }
+}
+
 private struct ProviderPresetRow: View {
     @Environment(\.appUILanguage) private var language
     let preset: AIProviderPreset
@@ -968,18 +917,12 @@ private struct ProviderPresetRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(preset.name)
-                        .font(.system(size: 13, weight: isSelected ? .medium : .regular))
-                        .foregroundStyle(VellumColors.foregroundColor)
-
-                    Text(preset.localizedSummary(language: language))
-                        .font(.system(size: 12))
-                        .foregroundStyle(VellumColors.mutedColor)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 5) {
+                Text(preset.name)
+                    .font(.system(size: 12, weight: isSelected ? .medium : .regular))
+                    .foregroundStyle(isSelected ? VellumColors.foregroundColor : VellumColors.mutedColor)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
 
                 Image(systemName: "checkmark")
                     .font(.system(size: 12, weight: .semibold))
@@ -988,10 +931,9 @@ private struct ProviderPresetRow: View {
                     .opacity(isSelected ? 1 : 0)
                     .accessibilityHidden(true)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 9)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(minHeight: 50)
+            .frame(height: 31)
             .background(
                 isSelected ? VellumColors.selectionColor.opacity(0.65) : (isHovered ? VellumColors.panelColor : .clear),
                 in: RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -999,6 +941,7 @@ private struct ProviderPresetRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(preset.localizedSummary(language: language))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .settingsControl("provider-\(preset.id)", isSelected: isSelected, action: action)
         .onHover { isHovered = $0 }
@@ -1029,17 +972,13 @@ private extension AIProviderPreset {
     }
 }
 
-private struct ModelChoiceGrid: View {
+struct ModelChoiceGrid: View {
     let models: [String]
     @Binding var selection: String
     @State private var hoveredModel: String?
 
-    private let columns = [
-        GridItem(.adaptive(minimum: 180), spacing: 8)
-    ]
-
     var body: some View {
-        LazyVGrid(columns: columns, spacing: 8) {
+        SettingsChoiceGrid(minimumWidth: 168) {
             ForEach(models, id: \.self) { model in
                 Button {
                     selection = model
@@ -1070,6 +1009,8 @@ private struct ModelChoiceGrid: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help(model)
+                .accessibilityAddTraits(selection == model ? .isSelected : [])
                 .settingsControl("model-\(model)", isSelected: selection == model, action: { selection = model })
                 .onHover { hoveredModel = $0 ? model : nil }
             }

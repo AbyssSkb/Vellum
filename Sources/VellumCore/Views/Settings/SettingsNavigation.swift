@@ -1,6 +1,5 @@
 @preconcurrency import AppKit
 import SwiftUI
-import QuartzCore
 
 @MainActor
 public final class SettingsNavigation: ObservableObject {
@@ -12,7 +11,7 @@ public final class SettingsNavigation: ObservableObject {
             level = .sidebar
             rowID = rememberedRows[page]
             controlID = nil
-            scrollTarget = nil
+            pendingG = false
         }
     }
     @Published private(set) var level: Level = .sidebar
@@ -20,9 +19,10 @@ public final class SettingsNavigation: ObservableObject {
     @Published private(set) var controlID: String?
     private var rememberedRows: [SettingsPage: String] = [:]
     private var rememberedTargets: [SettingsPage: String] = [:]
-    private var anchors: [UUID: WeakSettingsAnchor] = [:]
+    private var anchors: [AnchorID: WeakSettingsAnchor] = [:]
+    fileprivate var rowOrder: [String] = []
     weak var keyboardView: NSView?
-    fileprivate var scrollTarget: NSPoint?
+    fileprivate var pendingG = false
     fileprivate var interactionRevision = 0
 
     public init() {}
@@ -43,9 +43,10 @@ public final class SettingsNavigation: ObservableObject {
     }
 
     public func focusSidebar() {
+        pendingG = false
         level = .sidebar
         controlID = nil
-        if let item = anchors.values.compactMap(\.view).first(where: { $0.role == .sidebar && $0.id == page.rawValue && $0.window != nil }) {
+        if let item = anchor(.sidebar(page)) {
             item.focus?()
         } else {
             keyboardView?.window?.makeFirstResponder(keyboardView)
@@ -53,18 +54,40 @@ public final class SettingsNavigation: ObservableObject {
     }
 
     func didFocusSidebar(_ page: SettingsPage) {
+        if self.page != page || level != .sidebar { pendingG = false }
         selectPage(page)
         level = .sidebar
         controlID = nil
     }
 
-    fileprivate func register(_ anchor: SettingsAnchorView) {
-        anchors[anchor.token] = WeakSettingsAnchor(anchor)
+    fileprivate enum AnchorID: Hashable {
+        case sidebar(SettingsPage)
+        case row(SettingsPage, String)
+        case control(SettingsPage, String, String)
+    }
+
+    fileprivate func register(_ view: SettingsAnchorView, as id: AnchorID) {
+        guard view.registeredID != id || view.navigation !== self else { return }
+        view.navigation?.unregister(view)
+        view.registeredID = id
+        view.navigation = self
+        anchors[id] = WeakSettingsAnchor(view)
+    }
+
+    fileprivate func unregister(_ view: SettingsAnchorView) {
+        if let id = view.registeredID, anchors[id]?.view === view { anchors[id] = nil }
+        view.registeredID = nil
+    }
+
+    private func anchor(_ id: AnchorID) -> SettingsAnchorView? {
+        guard let view = anchors[id]?.view, view.window != nil, view.enabled,
+              !view.isHiddenOrHasHiddenAncestor else { return nil }
+        return view
     }
 
     func controlBecameUnavailable(_ anchor: SettingsAnchorView) {
-        guard level != .sidebar, controlID == anchor.id, let row = parentRow(of: anchor) else { return }
-        let rowID = row.id
+        guard level != .sidebar, controlID == anchor.id,
+              let rowID = anchor.parentID, self.rowID == rowID else { return }
         let page = page
         let revision = interactionRevision
         let window = anchor.window
@@ -72,78 +95,59 @@ public final class SettingsNavigation: ObservableObject {
         DispatchQueue.main.async { [weak self, weak window] in
             guard let self, window?.isKeyWindow == true, self.page == page, self.level != .sidebar,
                   self.interactionRevision == revision,
-                  let row = self.rows.first(where: { $0.id == rowID }) else { return }
+                  let row = self.anchor(.row(page, rowID)) else { return }
             self.focusRow(row)
         }
     }
 
-    private var currentAnchors: [SettingsAnchorView] {
-        anchors = anchors.filter { $0.value.view != nil }
-        return anchors.values.compactMap(\.view).filter {
-            $0.page == page && $0.window != nil && !$0.isHiddenOrHasHiddenAncestor && $0.enabled
-        }
+    private var currentRow: SettingsAnchorView? {
+        rowID.flatMap { anchor(.row(page, $0)) }
     }
 
-    private func sorted(_ items: [SettingsAnchorView]) -> [SettingsAnchorView] {
-        items.sorted {
-            let a = $0.convert($0.bounds, to: nil)
-            let b = $1.convert($1.bounds, to: nil)
-            if abs(a.maxY - b.maxY) > 3 { return a.maxY > b.maxY }
-            return a.minX < b.minX
-        }
+    private var currentControl: SettingsAnchorView? {
+        guard let rowID, let controlID else { return nil }
+        return anchor(.control(page, rowID, controlID))
     }
 
-    private var rows: [SettingsAnchorView] {
-        sorted(currentAnchors.filter { $0.role == .row || $0.role == .reading })
+    private func control(in row: SettingsAnchorView, id: String) -> SettingsAnchorView? {
+        anchor(.control(page, row.id, id))
     }
 
-    private func parentRow(of control: SettingsAnchorView) -> SettingsAnchorView? {
-        let rect = control.convert(control.bounds, to: nil)
-        let center = NSPoint(x: rect.midX, y: rect.midY)
-        return rows.filter { $0.convert($0.bounds, to: nil).insetBy(dx: -1, dy: -1).contains(center) }
-            .min { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }
-    }
-
-    private func controls(in row: SettingsAnchorView) -> [SettingsAnchorView] {
-        sorted(currentAnchors.filter {
-            ($0.role == .control || $0.role == .field) && parentRow(of: $0) === row
-        })
-    }
-
-    private var targets: [SettingsAnchorView] {
-        sorted(currentAnchors.filter { $0.role == .control || $0.role == .field || $0.role == .reading })
-    }
-
-    private var currentTarget: SettingsAnchorView? {
-        if let controlID { return targets.first { $0.id == controlID } }
-        return rows.first { $0.id == rowID }
+    private func canNavigate(to row: SettingsAnchorView) -> Bool {
+        row.role == .reading || row.optionOrder.contains { control(in: row, id: $0) != nil }
     }
 
     fileprivate func didFocus(_ anchor: SettingsAnchorView, editing: Bool = false) {
         guard anchor.page == page else { return }
-        rememberedTargets[page] = anchor.id
+        let parent = anchor.parentID ?? anchor.id
+        let target = anchor.role == .control || anchor.role == .field ? anchor.id : nil
+        if rowID != parent || controlID != target || (anchor.role == .field && editing) { pendingG = false }
+        rowID = parent
+        rememberedRows[page] = parent
         if anchor.role == .row || anchor.role == .reading {
-            remember(anchor)
+            rememberedTargets[page] = nil
             controlID = nil
             level = anchor.role == .reading ? .reading : .rows
-        } else if let row = parentRow(of: anchor) {
-            remember(row)
+        } else {
+            rememberedTargets[page] = anchor.id
             controlID = anchor.id
             level = anchor.role == .field && editing ? .controls : .rows
         }
     }
 
-    private func remember(_ row: SettingsAnchorView) {
-        rowID = row.id
-        rememberedRows[page] = row.id
-    }
-
-    private func focusRow(_ row: SettingsAnchorView) {
-        remember(row)
-        let items = controls(in: row)
-        if let control = items.first(where: { $0.id == rememberedTargets[page] })
-            ?? items.first(where: { $0.isSelected == true }) ?? items.first {
-            focusControl(control)
+    private func focusRow(_ row: SettingsAnchorView, restoring: Bool = false) {
+        if restoring, let id = rememberedTargets[page], let option = control(in: row, id: id) {
+            focusControl(option)
+            return
+        }
+        var first: SettingsAnchorView?
+        for id in row.optionOrder {
+            guard let option = control(in: row, id: id) else { continue }
+            if option.isSelected == true { focusControl(option); return }
+            if first == nil { first = option }
+        }
+        if let first {
+            focusControl(first)
             return
         }
         didFocus(row)
@@ -158,53 +162,36 @@ public final class SettingsNavigation: ObservableObject {
         reveal(control)
     }
 
-    private func focusTarget(_ target: SettingsAnchorView) {
-        if target.role == .control || target.role == .field { focusControl(target) }
-        else { focusRow(target) }
-    }
-
-    private func rect(of anchor: SettingsAnchorView) -> NSRect { anchor.convert(anchor.bounds, to: nil) }
-
-    private func sameVisualRow(_ first: NSRect, _ second: NSRect) -> Bool {
-        min(first.maxY, second.maxY) - max(first.minY, second.minY) > min(first.height, second.height) / 2
-    }
-
-    private func moveTargetVertically(_ delta: Int, revealMore: Bool = true) {
-        guard let current = currentTarget else { return }
-        let origin = rect(of: current)
-        let candidates = targets.filter {
-            let candidate = rect(of: $0)
-            return !sameVisualRow(origin, candidate) && (delta > 0 ? candidate.maxY < origin.maxY : candidate.maxY > origin.maxY)
-        }
-        if revealMore, let group = parentRow(of: current), controls(in: group).count > 1,
-           !candidates.contains(where: { parentRow(of: $0) === group }),
-           delta > 0 ? rect(of: group).minY < origin.minY - 8 : rect(of: group).maxY > origin.maxY + 8,
-           let scroll = scrollView(for: current) {
-            let start = scrollTarget ?? scroll.contentView.bounds.origin
-            let direction: CGFloat = scroll.documentView?.isFlipped == false ? -1 : 1
-            let proposed = NSPoint(x: start.x, y: start.y + direction * CGFloat(delta) * scroll.contentView.bounds.height / 2)
-            let target = scroll.contentView.constrainBoundsRect(NSRect(origin: proposed, size: scroll.contentView.bounds.size)).origin
-            if abs(target.y - start.y) > 1 {
-                let page = page
-                let id = current.id
-                let role = current.role
-                let window = current.window
-                let revision = interactionRevision
-                self.scroll(to: target, in: scroll) { [weak self, weak window] in
-                    guard let self, let window, window.isKeyWindow, self.page == page, self.level != .controls,
-                          self.interactionRevision == revision,
-                          self.currentTarget?.id == id, self.currentTarget?.role == role else { return }
-                    window.contentView?.layoutSubtreeIfNeeded()
-                    self.moveTargetVertically(delta, revealMore: false)
-                }
+    /// A step traverses semantic siblings, never a line of a wrapped group.
+    private func moveRow(_ delta: Int, from index: Int) {
+        var next = index + delta
+        while rowOrder.indices.contains(next) {
+            if let row = anchor(.row(page, rowOrder[next])), canNavigate(to: row) {
+                focusRow(row)
                 return
             }
+            next += delta
         }
-        guard let closest = candidates.min(by: { abs(rect(of: $0).maxY - origin.maxY) < abs(rect(of: $1).maxY - origin.maxY) }) else { return }
-        let y = rect(of: closest).maxY
-        if let next = candidates.filter({ abs(rect(of: $0).maxY - y) < 3 })
-            .min(by: { abs(rect(of: $0).midX - origin.midX) < abs(rect(of: $1).midX - origin.midX) }) {
-            focusTarget(next)
+    }
+
+    private func jump(toLast last: Bool) {
+        switch level {
+        case .sidebar:
+            let pages = SettingsPage.allCases
+            if let target = last ? pages.last : pages.first {
+                selectPage(target)
+                focusSidebar()
+            }
+        case .rows:
+            moveRow(last ? -1 : 1, from: last ? rowOrder.endIndex : -1)
+        case .reading:
+            guard let scroll = currentRow?.enclosingScrollView else { return }
+            let clip = scroll.contentView
+            let rect = clip.documentRect
+            let y = (last == clip.isFlipped) ? rect.maxY - clip.bounds.height : rect.minY
+            scrollVertically(to: y, in: scroll)
+        case .controls:
+            break
         }
     }
 
@@ -215,30 +202,33 @@ public final class SettingsNavigation: ObservableObject {
             guard let index = pages.firstIndex(of: page) else { return }
             selectPage(pages[min(max(index + delta, 0), pages.count - 1)])
             focusSidebar()
-        case .rows, .controls:
-            moveTargetVertically(delta)
-        case .reading:
-            guard let row = rows.first(where: { $0.id == rowID }), let scroll = scrollView(for: row) else { return }
-            let origin = scrollTarget ?? scroll.contentView.bounds.origin
-            let proposed = NSPoint(x: origin.x, y: origin.y + (scroll.documentView?.isFlipped == false ? -1 : 1) * CGFloat(delta) * 48)
-            let target = scroll.contentView.constrainBoundsRect(NSRect(origin: proposed, size: scroll.contentView.bounds.size)).origin
-            if abs(target.y - origin.y) > 1 { self.scroll(to: target, in: scroll) }
-            else { moveTargetVertically(delta) }
+        case .rows, .reading:
+            if level == .reading, let scroll = currentRow?.enclosingScrollView {
+                let clip = scroll.contentView
+                let y = clip.bounds.minY + (clip.isFlipped ? 48 : -48) * CGFloat(delta)
+                if scrollVertically(to: y, in: scroll) { return }
+            }
+            if let rowID, let index = rowOrder.firstIndex(of: rowID) { moveRow(delta, from: index) }
+        case .controls:
+            break
         }
     }
 
     private func enter() {
         switch level {
         case .sidebar:
-            if let remembered = targets.first(where: { $0.id == rememberedTargets[page] }) { focusTarget(remembered) }
-            else if let row = rows.first { focusRow(row) }
-        case .rows, .controls:
-            guard let control = currentTarget else { return }
+            if let id = rememberedRows[page], let row = anchor(.row(page, id)), canNavigate(to: row) {
+                focusRow(row, restoring: true)
+            } else {
+                moveRow(1, from: -1)
+            }
+        case .rows:
+            guard let control = currentControl else { return }
             if control.role == .field {
                 level = .controls
                 control.focus?()
             } else if control.role == .control { control.action?() }
-        case .reading:
+        case .controls, .reading:
             break
         }
     }
@@ -248,44 +238,62 @@ public final class SettingsNavigation: ObservableObject {
             if delta > 0 { enter() }
             return
         }
-        guard let current = currentTarget else { return }
-        let origin = rect(of: current)
-        let next = targets.filter {
-            let candidate = rect(of: $0)
-            return $0 !== current && sameVisualRow(origin, candidate)
-                && (delta > 0 ? candidate.midX > origin.midX : candidate.midX < origin.midX)
-        }.min { abs(rect(of: $0).midX - origin.midX) < abs(rect(of: $1).midX - origin.midX) }
-        if let next { focusTarget(next) }
-        else if delta < 0 { focusSidebar() }
+        if let row = currentRow, let controlID, let index = row.optionOrder.firstIndex(of: controlID) {
+            var next = index + delta
+            while row.optionOrder.indices.contains(next) {
+                if let option = control(in: row, id: row.optionOrder[next]) { focusControl(option); return }
+                next += delta
+            }
+        }
+        if delta < 0 { focusSidebar() }
     }
 
     private func back() {
-        if level == .controls, let target = currentTarget { focusTarget(target) }
+        if level == .controls, let control = currentControl { focusControl(control) }
         else { focusSidebar() }
     }
 
     fileprivate func mouseDown(_ event: NSEvent) {
-        interactionRevision += 1
-        let targets = currentAnchors.filter { $0.convert($0.bounds, to: nil).contains(event.locationInWindow) }
+        let targets = anchors.values.lazy.compactMap(\.view).filter {
+            $0.page == self.page && $0.window === event.window && $0.enabled && !$0.isHiddenOrHasHiddenAncestor
+                && $0.bounds.intersection($0.visibleRect).contains($0.convert(event.locationInWindow, from: nil))
+        }
         if let control = targets.first(where: { $0.role == .control || $0.role == .field }) {
             didFocus(control, editing: control.role == .field)
         } else if let row = targets.filter({ $0.role == .row || $0.role == .reading })
             .min(by: { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }) {
-            focusRow(row)
+            if row.role == .reading {
+                row.window?.makeFirstResponder(row)
+            } else {
+                focusRow(row)
+            }
         }
     }
 
     @discardableResult
     func handle(_ event: NSEvent, in window: NSWindow) -> Bool {
+        let hadG = pendingG
+        pendingG = false
         guard event.window === window, window.isKeyWindow else { return false }
         interactionRevision += 1
-        guard event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty else { return false }
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
         if let editor = window.firstResponder as? NSTextView, editor.isEditable {
-            guard event.keyCode == 53, !editor.hasMarkedText() else { return false }
+            guard modifiers.isEmpty, event.keyCode == 53, !editor.hasMarkedText(),
+                  level == .controls, currentControl?.role == .field else { return false }
             back()
             return true
         }
         if let field = window.firstResponder as? NSTextField, field.isEditable { return false }
+        if level == .controls {
+            guard modifiers.isEmpty, event.keyCode == 53 else { return false }
+            back()
+            return true
+        }
+        if event.characters == "G", modifiers.subtracting(.shift).isEmpty {
+            jump(toLast: true)
+            return true
+        }
+        guard modifiers.isEmpty else { return false }
         switch event.keyCode {
         case 53: back()
         case 123: moveControl(-1)
@@ -295,50 +303,49 @@ public final class SettingsNavigation: ObservableObject {
         case 36, 76:
             if !event.isARepeat { enter() }
         case 49:
-            if !event.isARepeat, currentTarget?.role != .field { enter() }
+            if !event.isARepeat, currentControl?.role != .field { enter() }
         default:
             switch event.charactersIgnoringModifiers {
             case "j": move(1)
             case "k": move(-1)
             case "h": moveControl(-1)
             case "l": moveControl(1)
+            case "g":
+                if !event.isARepeat {
+                    if hadG { jump(toLast: false) } else { pendingG = true }
+                } else { pendingG = hadG }
+            case "i":
+                guard level == .rows, currentControl?.role == .field else { return false }
+                if !event.isARepeat { enter() }
             default: return false
             }
         }
         return true
     }
 
-    private func scrollView(for anchor: NSView) -> NSScrollView? {
-        if let scroll = anchor.enclosingScrollView { return scroll }
-        func descendants(_ view: NSView) -> [NSScrollView] {
-            (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(descendants)
-        }
-        return anchor.window?.contentView.flatMap { descendants($0).max { $0.bounds.height * $0.bounds.width < $1.bounds.height * $1.bounds.width } }
-    }
-
-    private func reveal(_ anchor: NSView) {
-        scrollTarget = nil
-        guard let scroll = scrollView(for: anchor), let document = scroll.documentView else { return }
-        let rect = anchor.convert(anchor.bounds, to: document).insetBy(dx: 0, dy: -10)
+    private func reveal(_ anchor: SettingsAnchorView) {
+        guard let scroll = anchor.enclosingScrollView, let document = scroll.documentView else { return }
+        let rect = anchor.convert(anchor.bounds, to: document).insetBy(dx: 0, dy: -8)
         let visible = scroll.documentVisibleRect
-        var y = visible.minY
-        if rect.minY < visible.minY { y = rect.minY }
-        else if rect.maxY > visible.maxY { y = min(rect.minY, rect.maxY - visible.height) }
-        guard abs(y - visible.minY) > 1 else { return }
-        self.scroll(to: NSPoint(x: visible.minX, y: y), in: scroll)
+        if rect.height > visible.height {
+            scrollVertically(to: document.isFlipped ? rect.minY : rect.maxY - visible.height, in: scroll)
+        } else if rect.minY < visible.minY {
+            scrollVertically(to: rect.minY, in: scroll)
+        } else if rect.maxY > visible.maxY {
+            scrollVertically(to: rect.maxY - visible.height, in: scroll)
+        }
     }
 
-    private func scroll(to origin: NSPoint, in scroll: NSScrollView, completion: (@MainActor () -> Void)? = nil) {
-        let target = scroll.contentView.constrainBoundsRect(NSRect(origin: origin, size: scroll.contentView.bounds.size)).origin
-        scrollTarget = target
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.10
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            scroll.contentView.animator().setBoundsOrigin(target)
-        } completionHandler: {
-            if let completion { DispatchQueue.main.async { completion() } }
-        }
+    @discardableResult
+    private func scrollVertically(to y: CGFloat, in scroll: NSScrollView) -> Bool {
+        let clip = scroll.contentView
+        var bounds = clip.bounds
+        bounds.origin.y = y
+        let origin = clip.constrainBoundsRect(bounds).origin
+        guard abs(origin.y - clip.bounds.minY) > 0.5 else { return false }
+        clip.scroll(to: origin)
         scroll.reflectScrolledClipView(scroll.contentView)
+        return true
     }
 }
 
@@ -350,7 +357,9 @@ private final class WeakSettingsAnchor {
 @MainActor
 final class SettingsAnchorView: NSView {
     enum Role { case sidebar, row, control, field, reading }
-    let token = UUID()
+    fileprivate var registeredID: SettingsNavigation.AnchorID?
+    var parentID: String?
+    var optionOrder: [String] = []
     var id = ""
     var page = SettingsPage.general
     var role = Role.row
@@ -369,27 +378,67 @@ final class SettingsAnchorView: NSView {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var settingsContentPage: SettingsPage? = nil
+}
+
+private struct SettingsParentRow: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+
+private extension EnvironmentValues {
+    var settingsParentRow: String? {
+        get { self[SettingsParentRow.self] }
+        set { self[SettingsParentRow.self] = newValue }
+    }
+}
+
+// SwiftUI reduces preferences in declaration order, including options on a wrapped line.
+private enum RowOrder: PreferenceKey {
+    static let defaultValue: [String] = []
+    static func reduce(value: inout [String], nextValue: () -> [String]) { value += nextValue() }
+}
+
+private enum OptionOrder: PreferenceKey {
+    static let defaultValue: [String] = []
+    static func reduce(value: inout [String], nextValue: () -> [String]) { value += nextValue() }
+}
+
 private struct SettingsAnchor: NSViewRepresentable {
     @EnvironmentObject private var navigation: SettingsNavigation
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.settingsParentRow) private var parent
+    @Environment(\.settingsContentPage) private var contentPage
     let id: String
     let role: SettingsAnchorView.Role
+    var optionOrder: [String] = []
     var isSelected: Bool? = nil
     var action: (() -> Void)? = nil
     var focus: (() -> Void)? = nil
 
     func makeNSView(context: Context) -> SettingsAnchorView { SettingsAnchorView() }
+    static func dismantleNSView(_ view: SettingsAnchorView, coordinator: ()) {
+        view.navigation?.unregister(view)
+    }
     func updateNSView(_ view: SettingsAnchorView, context: Context) {
         let becameDisabled = view.enabled && !enabled
         view.id = id
-        view.page = navigation.page
+        view.page = contentPage ?? navigation.page
         view.role = role
         view.enabled = enabled
         view.isSelected = isSelected
         view.action = action
         view.focus = focus
-        view.navigation = navigation
-        navigation.register(view)
+        view.parentID = parent
+        view.optionOrder = optionOrder
+        switch role {
+        case .sidebar:
+            if let page = SettingsPage(rawValue: id) { navigation.register(view, as: .sidebar(page)) }
+        case .row, .reading:
+            navigation.register(view, as: .row(view.page, id))
+        case .control, .field:
+            if let parent { navigation.register(view, as: .control(view.page, parent, id)) }
+        }
         if becameDisabled { navigation.controlBecameUnavailable(view) }
     }
 }
@@ -401,18 +450,25 @@ private struct SettingsRowModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .background(SettingsAnchor(id: id, role: reading ? .reading : .row))
+            .environment(\.settingsParentRow, id)
+            .backgroundPreferenceValue(OptionOrder.self) { options in
+                SettingsAnchor(id: id, role: reading ? .reading : .row, optionOrder: options)
+            }
+            .preference(key: RowOrder.self, value: [id])
             .overlay {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .stroke(navigation.focusedRowID == id ? VellumColors.blueColor.opacity(0.65) : .clear, lineWidth: 1)
-                    .padding(-4)
-                    .allowsHitTesting(false)
+                if !reading && navigation.focusedRowID == id {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .stroke(VellumColors.blueColor.opacity(0.65), lineWidth: 1)
+                        .padding(-4)
+                        .allowsHitTesting(false)
+                }
             }
     }
 }
 
 private struct SettingsControlModifier: ViewModifier {
     @EnvironmentObject private var navigation: SettingsNavigation
+    @Environment(\.settingsParentRow) private var parent
     @FocusState private var focused: Bool
     let id: String
     let isSelected: Bool?
@@ -424,21 +480,23 @@ private struct SettingsControlModifier: ViewModifier {
             .focused($focused)
             .focusEffectDisabled()
             .background(SettingsAnchor(id: id, role: .control, isSelected: isSelected, action: action, focus: { focused = true }))
+            .preference(key: OptionOrder.self, value: [id])
             .overlay {
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .stroke(navigation.focusedControlID == id ? VellumColors.blueColor : .clear, lineWidth: 1)
+                    .stroke(navigation.rowID == parent && navigation.focusedControlID == id ? VellumColors.blueColor : .clear, lineWidth: 1)
                     .padding(-2)
                     .allowsHitTesting(false)
             }
             .onChange(of: focused) { _, value in
-                if value { navigation.focusedControl(id) }
+                if value { navigation.focusedControl(id, in: parent) }
             }
-            .simultaneousGesture(TapGesture().onEnded { focused = true; navigation.focusedControl(id) })
+            .simultaneousGesture(TapGesture().onEnded { focused = true; navigation.focusedControl(id, in: parent) })
     }
 }
 
 private struct SettingsFieldModifier: ViewModifier {
     @EnvironmentObject private var navigation: SettingsNavigation
+    @Environment(\.settingsParentRow) private var parent
     let id: String
     let focused: FocusState<Bool>.Binding
 
@@ -446,21 +504,28 @@ private struct SettingsFieldModifier: ViewModifier {
         content
             .focused(focused)
             .background(SettingsAnchor(id: id, role: .field, focus: { focused.wrappedValue = true }))
+            .preference(key: OptionOrder.self, value: [id])
             .onChange(of: focused.wrappedValue) { _, value in
-                if value { navigation.focusedControl(id, editing: true) }
+                if value { navigation.focusedControl(id, in: parent, editing: true) }
             }
     }
 }
 
 private extension SettingsNavigation {
-    func focusedControl(_ id: String, editing: Bool = false) {
-        if let anchor = currentAnchors.first(where: { $0.id == id && ($0.role == .control || $0.role == .field) }) {
+    func focusedControl(_ id: String, in parent: String?, editing: Bool = false) {
+        if let parent, let anchor = anchor(.control(page, parent, id)) {
             didFocus(anchor, editing: editing && anchor.window?.firstResponder !== anchor)
         }
     }
 }
 
 extension View {
+    func settingsKeyboardNavigation(_ navigation: SettingsNavigation) -> some View {
+        backgroundPreferenceValue(RowOrder.self) { order in
+            SettingsKeyboardBridge(navigation: navigation, rowOrder: order)
+        }
+    }
+
     func settingsSidebarItem(_ page: SettingsPage, focused: FocusState<Bool>.Binding) -> some View {
         background(SettingsAnchor(id: page.rawValue, role: .sidebar, focus: { focused.wrappedValue = true }))
     }
@@ -472,15 +537,17 @@ extension View {
     func settingsField(_ id: String, focused: FocusState<Bool>.Binding) -> some View { modifier(SettingsFieldModifier(id: id, focused: focused)) }
 }
 
-struct SettingsKeyboardBridge: NSViewRepresentable {
+private struct SettingsKeyboardBridge: NSViewRepresentable {
     let navigation: SettingsNavigation
+    let rowOrder: [String]
 
     func makeNSView(context: Context) -> KeyboardView { KeyboardView(navigation: navigation) }
-    func updateNSView(_ nsView: KeyboardView, context: Context) {}
+    func updateNSView(_ nsView: KeyboardView, context: Context) { navigation.rowOrder = rowOrder }
 
     final class KeyboardView: NSView {
         private let navigation: SettingsNavigation
         nonisolated(unsafe) private var monitor: Any?
+        private weak var observedWindow: NSWindow?
 
         init(navigation: SettingsNavigation) {
             self.navigation = navigation
@@ -495,20 +562,30 @@ struct SettingsKeyboardBridge: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
-            guard window != nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel, .leftMouseDown]) { [weak self] event in
+            if let observedWindow { NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: observedWindow) }
+            observedWindow = window
+            interruptSequence()
+            guard let window else { return }
+            NotificationCenter.default.addObserver(self, selector: #selector(windowResignedKey(_:)), name: NSWindow.didResignKeyNotification, object: window)
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged, .scrollWheel, .leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
                 let handled = MainActor.assumeIsolated {
                     guard let self, let window = self.window, event.window === window else { return false }
-                    if event.type == .scrollWheel {
-                        self.navigation.interactionRevision += 1
-                        self.navigation.scrollTarget = nil
+                    if event.type != .keyDown {
+                        self.interruptSequence()
+                        if event.type == .leftMouseDown { self.navigation.mouseDown(event) }
                         return false
                     }
-                    if event.type == .leftMouseDown { self.navigation.mouseDown(event); return false }
                     return self.navigation.handle(event, in: window)
                 }
                 return handled ? nil : event
             }
+        }
+
+        @objc private func windowResignedKey(_ notification: Notification) { interruptSequence() }
+
+        private func interruptSequence() {
+            navigation.pendingG = false
+            navigation.interactionRevision += 1
         }
 
         deinit { if let monitor { NSEvent.removeMonitor(monitor) } }

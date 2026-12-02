@@ -13,12 +13,14 @@ enum ShortcutCatalog {
             title: "Settings",
             systemImage: "gearshape",
             items: [
-                ShortcutItem(keys: ["j", "k"], action: "Move focus vertically through categories and controls"),
-                ShortcutItem(keys: ["l"], action: "Enter the selected category"),
-                ShortcutItem(keys: ["h", "l"], action: "Move focus horizontally; h at the left edge returns to categories"),
-                ShortcutItem(keys: ["Enter", "Space"], action: "Apply the focused option, toggle a switch, or activate a button; Enter edits a field"),
-                ShortcutItem(keys: ["Esc"], action: "Return to categories; leave text editing first"),
-                ShortcutItem(keys: ["j", "k"], action: "Scroll reading content; continue to adjacent controls at its edges")
+                ShortcutItem(keys: ["j", "k"], action: "Next or previous category or setting"),
+                ShortcutItem(keys: ["l", "Enter"], action: "Enter a category at its last focused setting"),
+                ShortcutItem(keys: ["h", "l"], action: "Browse choices within one setting; h at the first choice returns to categories"),
+                ShortcutItem(keys: ["Enter", "Space"], action: "Apply the focused choice, switch, or button"),
+                ShortcutItem(keys: ["i", "Enter"], action: "Edit the focused text field"),
+                ShortcutItem(keys: ["Esc"], action: "Leave text editing, or return to categories"),
+                ShortcutItem(keys: ["gg", "G"], action: "Jump to the beginning or end of the category list, page, or reading area"),
+                ShortcutItem(keys: ["j", "k"], action: "Scroll shortcut lists and release notes; continue to a setting at the edge")
             ]
         ),
         ShortcutGroup(
@@ -199,12 +201,14 @@ enum ShortcutCatalog {
             title: "设置",
             systemImage: "gearshape",
             items: [
-                ShortcutItem(keys: ["j", "k"], action: "在分类和控件之间上下移动焦点"),
-                ShortcutItem(keys: ["l"], action: "进入选中的分类"),
-                ShortcutItem(keys: ["h", "l"], action: "左右移动焦点；最左侧按 h 返回分类"),
-                ShortcutItem(keys: ["Enter", "Space"], action: "应用当前选项、切换开关或执行按钮；Enter 编辑输入框"),
-                ShortcutItem(keys: ["Esc"], action: "返回分类；文字编辑时先退出编辑"),
-                ShortcutItem(keys: ["j", "k"], action: "滚动阅读内容；到边缘后继续移到相邻控件")
+                ShortcutItem(keys: ["j", "k"], action: "移到下一个或上一个分类、设置项"),
+                ShortcutItem(keys: ["l", "Enter"], action: "进入分类，回到上次浏览的设置项"),
+                ShortcutItem(keys: ["h", "l"], action: "浏览同一项里的选项；在第一项按 h 返回分类"),
+                ShortcutItem(keys: ["Enter", "Space"], action: "应用当前选项、切换开关或执行按钮"),
+                ShortcutItem(keys: ["i", "Enter"], action: "编辑当前输入框"),
+                ShortcutItem(keys: ["Esc"], action: "退出文字编辑，或返回分类"),
+                ShortcutItem(keys: ["gg", "G"], action: "跳到首末分类、设置项或阅读内容的首尾"),
+                ShortcutItem(keys: ["j", "k"], action: "滚动快捷键列表和更新说明；到边缘后移到相邻设置项")
             ]
         ),
         ShortcutGroup(

@@ -26,7 +26,7 @@ struct SettingsNavigationTests {
         #expect(fixture.navigation.focusedRowID == nil)
         #expect(try fixture.press("j"))
         #expect(fixture.navigation.rowID == "choices-row")
-        #expect(["first-choice", "second-choice"].contains(fixture.navigation.focusedControlID ?? ""))
+        #expect(fixture.navigation.focusedControlID == "first-choice")
         #expect(fixture.navigation.focusedRowID == nil)
         #expect(try fixture.press("k"))
         #expect(fixture.navigation.rowID == "toggle-row")
@@ -245,26 +245,26 @@ struct SettingsNavigationTests {
         #expect(try fixture.press(" "))
         #expect(fixture.window.firstResponder === fixture.anchor(field))
         #expect(fixture.model.text(for: field).isEmpty)
-        #expect(try fixture.press("\r"))
+        #expect(try fixture.press(field == "secure" ? "\r" : "i"))
         let editor = try await fixture.readyEditor(field)
         #expect(fixture.navigation.level == .controls)
         #expect(fixture.navigation.focusedRowID == nil)
         #expect(fixture.navigation.focusedControlID == field)
 
-        for key in ["h", "j", "k", "l", " "] {
+        for key in ["h", "j", "k", "l", "g", "i", " "] {
             let event = try fixture.event(key)
             #expect(!fixture.navigation.handle(event, in: fixture.window))
             editor.keyDown(with: event)
         }
         try await waitForTestCondition("The \(field) binding receives normal text input") {
-            fixture.model.text(for: field) == "hjkl "
+            fixture.model.text(for: field) == "hjklgi "
         }
         if field == "editor" {
             let event = try fixture.event("\r")
             #expect(!fixture.navigation.handle(event, in: fixture.window))
             editor.keyDown(with: event)
             try await waitForTestCondition("Return adds a line to the multiline editor") {
-                fixture.model.editor == "hjkl \n"
+                fixture.model.editor == "hjklgi \n"
             }
         }
         #expect(try fixture.press("\u{1b}"))
@@ -289,16 +289,21 @@ struct SettingsNavigationTests {
         defer { fixture.close() }
         try await fixture.ready()
         try fixture.enterRow("text-row")
-        #expect(try fixture.press("\r"))
+        #expect(try fixture.press("g"))
+        #expect(try fixture.press("i"))
         let editor = try await fixture.readyEditor("text")
         editor.setMarkedText("测", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
         #expect(editor.hasMarkedText())
+        #expect(try !fixture.press("g"))
+        #expect(try !fixture.press("G", modifiers: .shift))
         #expect(try !fixture.press("\u{1b}"))
         #expect(fixture.window.firstResponder === editor)
         #expect(fixture.navigation.level == .controls)
         editor.unmarkText()
         #expect(try fixture.press("\u{1b}"))
         #expect(fixture.navigation.level == .rows)
+        #expect(try fixture.press("g"))
+        #expect(fixture.navigation.rowID == "text-row")
     }
 
     @Test
@@ -473,46 +478,74 @@ struct SettingsNavigationTests {
         #expect(fixture.preferences.defaults.object(forKey: AppPreferenceKeys.restorePreviousTabs) == nil)
     }
 
-    @Test
-    func providerGridDirectionsFollowVisibleRowsAndColumnsWithoutChangingTheProvider() async throws {
+    @Test(arguments: [720, 1080])
+    func providerPickerBrowsesWrappedOptionsAndSkipsTheEntireGroup(width: Int) async throws {
         let defaults = UserDefaults.standard
         let presets = AIProviderPreset.presets
-        let keys = [AISettingsKeys.providerSettingsSelectionID, AISettingsKeys.providerID,
+        let involved = presets.prefix(3)
+        let keys = [AISettingsKeys.providerSettingsSelectionID, AISettingsKeys.providerID, AISettingsKeys.providerFormat,
                     AISettingsKeys.baseURL, AISettingsKeys.model, AISettingsKeys.apiKey]
-            + presets.flatMap { [AISettingsKeys.baseURLKey(for: $0.id), AISettingsKeys.modelKey(for: $0.id),
-                                 AISettingsKeys.apiKeyKey(for: $0.id), AISettingsKeys.conversationBaseURLKey(for: $0.id),
-                                 AISettingsKeys.conversationAPIKeyKey(for: $0.id)] }
+            + involved.flatMap { [AISettingsKeys.baseURLKey(for: $0.id), AISettingsKeys.modelKey(for: $0.id),
+                                  AISettingsKeys.apiKeyKey(for: $0.id), AISettingsKeys.conversationBaseURLKey(for: $0.id),
+                                  AISettingsKeys.conversationAPIKeyKey(for: $0.id), "AIProvider.\($0.id).originCredentialsMigrated"] }
         let saved = keys.map { ($0, defaults.object(forKey: $0)) }
         defer { for (key, value) in saved { defaults.set(value, forKey: key) } }
-        defaults.set(presets[0].id, forKey: AISettingsKeys.providerSettingsSelectionID)
-        let fixture = try AppFixture()
+        // Do not migrate existing credentials or look up a real account while mounting the app's picker.
+        for key in keys { defaults.removeObject(forKey: key) }
+        for preset in involved {
+            defaults.set(true, forKey: "AIProvider.\(preset.id).originCredentialsMigrated")
+            defaults.set("https://settings-navigation.invalid", forKey: AISettingsKeys.baseURLKey(for: preset.id))
+        }
+        // Show a non-first provider through the fallback; browsing must not persist that fallback.
+        defaults.set(presets[1].id, forKey: AISettingsKeys.providerID)
+        let fixture = try AppFixture(width: CGFloat(width))
         defer { fixture.close() }
         try await fixture.ready()
         for page in SettingsPage.allCases.dropFirst().prefix(while: { $0 != .aiExplanation }) {
             try await fixture.post("j") { fixture.navigation.page == page }
         }
-        try await waitForTestCondition("The six provider cards are mounted in the real settings grid", dispatchAppKitEvents: true) {
+        try await waitForTestCondition("All provider choices and the selected fallback are mounted", dispatchAppKitEvents: true) {
             fixture.host.layoutSubtreeIfNeeded()
-            return presets.allSatisfy { preset in
-                fixture.anchors.contains { $0.page == .aiProviders && $0.id == "provider-\(preset.id)" && $0.role == .control }
-            }
+            let anchors = fixture.anchors
+            return anchors.contains { $0.id == "provider-\(presets[1].id)" && $0.isSelected == true }
+                && presets.allSatisfy { preset in
+                    anchors.contains { $0.page == .aiProviders && $0.id == "provider-\(preset.id)" && $0.role == .control }
+                }
         }
-        let cards = try presets.map { preset in
-            try #require(fixture.anchors.first { $0.id == "provider-\(preset.id)" && $0.role == .control })
+        let nav = fixture.navigation
+        try await fixture.post("\r") { nav.controlID == "provider-\(presets[1].id)" }
+        try await fixture.post("h") { nav.controlID == "provider-\(presets[0].id)" }
+        for preset in presets.dropFirst() {
+            try await fixture.post("l") { nav.controlID == "provider-\(preset.id)" }
         }
-        let positions = cards.map { $0.convert($0.bounds, to: nil) }
-        #expect(abs(positions[0].maxY - positions[1].maxY) < 3)
-        #expect(abs(positions[0].midX - positions[2].midX) < 3)
-        #expect(positions[2].maxY < positions[0].minY)
-        try await fixture.post("l") { fixture.navigation.controlID == "provider-\(presets[0].id)" }
-        try await fixture.post("j") { fixture.navigation.controlID == "provider-\(presets[2].id)" }
-        try await fixture.post("l") { fixture.navigation.controlID == "provider-\(presets[3].id)" }
-        try await fixture.post("l") { fixture.navigation.controlID == "provider-\(presets[3].id)" }
-        try await fixture.post("k") { fixture.navigation.controlID == "provider-\(presets[1].id)" }
-        try await fixture.post("h") { fixture.navigation.controlID == "provider-\(presets[0].id)" }
-        #expect(defaults.string(forKey: AISettingsKeys.providerSettingsSelectionID) == presets[0].id)
-        try await fixture.post("j") { fixture.navigation.controlID == "provider-\(presets[2].id)" }
+        let last = try #require(presets.last)
+        try await fixture.post("l") { nav.controlID == "provider-\(last.id)" }
+        try await fixture.post("\u{1b}") { nav.isSidebarFocused }
+        try await fixture.post("\r") { nav.controlID == "provider-\(last.id)" }
+        try await fixture.post("j") { nav.rowID == "base-url" }
+        try await fixture.post("k") { nav.controlID == "provider-\(presets[1].id)" }
+        #expect(defaults.object(forKey: AISettingsKeys.providerSettingsSelectionID) == nil)
+        try await fixture.post("l") { nav.controlID == "provider-\(presets[2].id)" }
         try await fixture.post(" ") { defaults.string(forKey: AISettingsKeys.providerSettingsSelectionID) == presets[2].id }
+
+        // The profile reuses the picker, but its next setting is the model editor, not an endpoint.
+        try await fixture.post("\u{1b}") { nav.isSidebarFocused }
+        try await fixture.post("j") { nav.page == .aiExplanation }
+        try await waitForTestCondition("The AI Explanation provider and model settings are mounted", dispatchAppKitEvents: true) {
+            fixture.host.layoutSubtreeIfNeeded()
+            return fixture.anchors.contains { $0.page == .aiExplanation && $0.id == "model" && $0.role == .row }
+        }
+        try await fixture.post("l") { nav.controlID == "provider-\(presets[1].id)" }
+        try await fixture.post("l") { nav.controlID == "provider-\(presets[2].id)" }
+        try await fixture.post("j") { nav.rowID == "model" && nav.level == .rows }
+        try await fixture.post("i") { nav.level == .controls && (fixture.window.firstResponder as? NSTextView)?.isEditable == true }
+        try await fixture.post("\u{1b}") { nav.rowID == "model" && nav.level == .rows }
+        try await fixture.post("k") { nav.controlID == "provider-\(presets[1].id)" }
+        #expect(defaults.string(forKey: AISettingsKeys.providerID) == presets[1].id)
+        #expect(defaults.object(forKey: AISettingsKeys.modelKey(for: presets[1].id)) == nil)
+        try await fixture.post("\u{1b}") { nav.isSidebarFocused }
+        try await fixture.post("k") { nav.page == .aiProviders }
+        try await fixture.post("\r") { nav.controlID == "provider-\(presets[2].id)" }
     }
 
     @Test
@@ -520,9 +553,7 @@ struct SettingsNavigationTests {
         let fixture = try AppFixture()
         defer { fixture.close() }
         try await fixture.ready()
-        for page in SettingsPage.allCases.dropFirst() {
-            try await fixture.post("j") { fixture.navigation.page == page }
-        }
+        try await fixture.post("G", modifiers: .shift) { fixture.navigation.page == .about }
         try await waitForTestCondition("About settings are mounted before browsing their targets", dispatchAppKitEvents: true) {
             fixture.host.layoutSubtreeIfNeeded()
             return fixture.anchors.contains { $0.page == .about && $0.id == "automatic-updates" && $0.role == .row }
@@ -532,12 +563,58 @@ struct SettingsNavigationTests {
         try await fixture.post("j") { fixture.navigation.rowID == "release-notes" }
         let notes = try #require(fixture.anchors.first { $0.id == "release-notes" && $0.role == .reading })
         let scroll = try #require(notes.enclosingScrollView)
-        let document = try #require(scroll.documentView)
-        let top = NSPoint(x: 0, y: document.isFlipped ? 0 : max(0, document.bounds.height - scroll.contentView.bounds.height))
-        scroll.contentView.setBoundsOrigin(top)
-        scroll.reflectScrolledClipView(scroll.contentView)
+        try await fixture.post("g") { fixture.navigation.level == .reading }
+        try await fixture.post("g") {
+            let visible = scroll.documentVisibleRect
+            guard let doc = scroll.documentView else { return false }
+            return doc.isFlipped ? visible.minY <= 1 : visible.maxY >= doc.bounds.maxY - 1
+        }
 
         try await fixture.post("k") { fixture.navigation.focusedControlID == "check-now" }
+    }
+
+    @Test
+    func firstAndLastUseTheFocusedPaneAndCancelInterruptedPrefixes() async throws {
+        let fixture = try AppFixture()
+        defer { fixture.close() }
+        try await fixture.ready()
+        let nav = fixture.navigation
+        try await fixture.post("G", modifiers: .shift) { nav.page == .about }
+        try await fixture.post("g") { nav.page == .about }
+        try await fixture.post("k") { nav.page == .shortcuts }
+        try await fixture.post("g") { nav.page == .shortcuts }
+        try await fixture.post("g") { nav.page == .general }
+        try await fixture.post("l") { nav.rowID == "app-language" }
+        try await fixture.post("G", modifiers: .shift) { nav.controlID == "open-log" }
+        try await fixture.post("g") { nav.rowID == "ai-request-logs" }
+        try await fixture.post("g") { nav.controlID == "en" }
+        #expect(fixture.preferences.defaults.object(forKey: AppPreferenceKeys.restorePreviousTabs) == nil)
+    }
+
+    @Test
+    func shortcutsScrollToBothDocumentEndsWithoutLosingReadingFocus() async throws {
+        let fixture = try AppFixture()
+        defer { fixture.close() }
+        try await fixture.ready()
+        let nav = fixture.navigation
+        try await fixture.post("G", modifiers: .shift) { nav.page == .about }
+        try await fixture.post("k") { nav.page == .shortcuts }
+        try await fixture.post("l") { nav.level == .reading }
+        let reading = try #require(fixture.anchors.first { $0.role == .reading && $0.page == .shortcuts })
+        let scroll = try #require(reading.enclosingScrollView)
+        let doc = try #require(scroll.documentView)
+        try #require(doc.bounds.height > scroll.documentVisibleRect.height)
+        try await fixture.post("G", modifiers: .shift) {
+            doc.isFlipped ? scroll.documentVisibleRect.maxY >= doc.bounds.maxY - 1 : scroll.documentVisibleRect.minY <= 1
+        }
+        let end = scroll.documentVisibleRect.minY
+        try await fixture.post("k") { abs(scroll.documentVisibleRect.minY - end) > 1 }
+        try await fixture.post("g") { nav.level == .reading }
+        try await fixture.post("g") {
+            doc.isFlipped ? scroll.documentVisibleRect.minY <= 1 : scroll.documentVisibleRect.maxY >= doc.bounds.maxY - 1
+        }
+        #expect(nav.level == .reading)
+        try await fixture.post("\u{1b}") { nav.isSidebarFocused }
     }
 
     @MainActor
@@ -547,12 +624,12 @@ struct SettingsNavigationTests {
         let window: NSWindow
         let host: NSHostingView<AnyView>
 
-        init() throws {
+        init(width: CGFloat = 900) throws {
             preferences = try TestPreferences()
             preferences.defaults.set(AppUILanguage.english.rawValue, forKey: AppPreferenceKeys.appLanguage)
             _ = NSApplication.shared
             NSApp.setActivationPolicy(.accessory)
-            window = NSWindow(contentRect: NSRect(x: 60, y: 60, width: 900, height: 640),
+            window = NSWindow(contentRect: NSRect(x: 60, y: 60, width: width, height: 640),
                 styleMask: [.titled, .closable], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             host = NSHostingView(rootView: AnyView(SettingsRootView(navigation: navigation)
@@ -582,7 +659,7 @@ struct SettingsNavigationTests {
         }
 
         func post(_ key: String, modifiers: NSEvent.ModifierFlags = [], until condition: () -> Bool) async throws {
-            let codes: [String: UInt16] = ["h": 4, "j": 38, "k": 40, "l": 37, " ": 49, "\t": 48, "\r": 36, "\u{1b}": 53]
+            let codes: [String: UInt16] = ["h": 4, "j": 38, "k": 40, "l": 37, "g": 5, "G": 5, "i": 34, " ": 49, "\t": 48, "\r": 36, "\u{1b}": 53]
             let previousPage = navigation.page
             let previousResponder = String(describing: window.firstResponder)
             let characters = key == "\t" && modifiers.contains(.shift) ? "\u{19}" : key
@@ -597,7 +674,7 @@ struct SettingsNavigationTests {
                 try await waitForTestCondition("The actual settings window handles \(key.debugDescription), modifiers=\(modifiers.rawValue)", dispatchAppKitEvents: true, condition)
             } catch {
                 let responder = window.firstResponder as? NSView
-                print("Settings event \(key.debugDescription), modifiers=\(modifiers.rawValue): page \(previousPage.rawValue) -> \(navigation.page.rawValue), level=\(navigation.level), fullKeyboardAccess=\(NSApp.isFullKeyboardAccessEnabled), key=\(window.isKeyWindow), responder \(previousResponder) -> \(String(describing: responder)), next=\(String(describing: responder?.nextValidKeyView)), previous=\(String(describing: responder?.previousValidKeyView))")
+                print("Settings event \(key.debugDescription), modifiers=\(modifiers.rawValue): page \(previousPage.rawValue) -> \(navigation.page.rawValue), level=\(navigation.level), row=\(navigation.rowID ?? "nil"), control=\(navigation.controlID ?? "nil"), key=\(window.isKeyWindow), responder \(previousResponder) -> \(String(describing: responder))")
                 throw error
             }
         }
@@ -634,6 +711,24 @@ struct SettingsNavigationTests {
     }
 
     @Test
+    func reopeningTheSettingsWindowDoesNotCompleteAnOldPrefix() async throws {
+        let fixture = Fixture()
+        defer { fixture.close() }
+        try await fixture.ready()
+        #expect(try fixture.press("j"))
+        #expect(try fixture.press("g"))
+        fixture.window.close()
+        fixture.window.makeKeyAndOrderFront(nil)
+        try await waitForTestCondition("The reopened settings window is key", dispatchAppKitEvents: true) {
+            fixture.window.isKeyWindow
+        }
+        #expect(try fixture.press("g"))
+        #expect(fixture.navigation.page == .reading)
+        #expect(try fixture.press("g"))
+        #expect(fixture.navigation.page == .general)
+    }
+
+    @Test
     func readingRegionRespondsToTheWindowMonitorAndMouseFocus() async throws {
         let fixture = Fixture(readingOnly: true)
         defer { fixture.close() }
@@ -651,6 +746,8 @@ struct SettingsNavigationTests {
         }
         #expect(fixture.navigation.level == .reading)
         try await fixture.monitoredPress("\u{1b}") { fixture.navigation.isSidebarFocused }
+        let readingPosition = scroll.documentVisibleRect.minY
+        #expect(try fixture.press("g"))
 
         let visible = notes.convert(notes.bounds, to: nil)
             .intersection(scroll.contentView.convert(scroll.contentView.bounds, to: nil))
@@ -666,24 +763,31 @@ struct SettingsNavigationTests {
         try await waitForTestCondition("Clicking notes restores their reading focus", dispatchAppKitEvents: true) {
             fixture.navigation.level == .reading && fixture.navigation.rowID == "notes-row"
         }
+        #expect(try fixture.press("g"))
+        #expect(abs(scroll.documentVisibleRect.minY - readingPosition) <= 1)
         #expect(!fixture.model.value)
         #expect(fixture.model.actions.isEmpty)
     }
 
     @Test
-    func aDirectionKeyContinuesIntoLazyGridItemsWithoutChangingAnyOption() async throws {
-        let fixture = Fixture(lazyGrid: true)
+    func selectedModelOffscreenIsReachableWithoutActivatingEarlierModels() async throws {
+        let models = (0..<64).map { "choice-\($0)" }
+        let fixture = Fixture(models: models)
         defer { fixture.close() }
+        fixture.model.text = models[61]
         try await fixture.ready()
-        try await fixture.monitoredPress("l") { fixture.navigation.controlID == "grid-0" }
-        let initial = Set(fixture.gridItemIndices)
-        let lastLeft = try #require(initial.filter { $0.isMultiple(of: 2) }.max())
-        #expect(lastLeft < 298)
-        for index in stride(from: 2, through: lastLeft + 2, by: 2) {
-            try await fixture.monitoredPress("j") { fixture.navigation.controlID == "grid-\(index)" }
-        }
-        #expect(!initial.contains(lastLeft + 2))
-        #expect(fixture.model.actions.isEmpty)
+        try await fixture.monitoredPress("l") { fixture.navigation.controlID == "model-choice-61" }
+        try await fixture.monitoredPress("l") { fixture.navigation.controlID == "model-choice-62" }
+        try await fixture.monitoredPress("l") { fixture.navigation.controlID == "model-choice-63" }
+        let last = try #require(fixture.anchor("model-choice-63"))
+        let scroll = try #require(last.enclosingScrollView)
+        let rect = last.convert(last.bounds, to: scroll.documentView)
+        #expect(scroll.documentVisibleRect.intersects(rect))
+        #expect(fixture.model.text == models[61])
+        try await fixture.monitoredPress("j") { fixture.navigation.controlID == "after-models" }
+        try await fixture.monitoredPress("k") { fixture.navigation.controlID == "model-choice-61" }
+        try await fixture.monitoredPress("h") { fixture.navigation.controlID == "model-choice-60" }
+        try await fixture.monitoredPress(" ") { fixture.model.text == models[60] }
     }
 
     @MainActor
@@ -782,19 +886,18 @@ struct SettingsNavigationTests {
         }
     }
 
-    private struct LazyGridContent: View {
+    private struct ModelGridContent: View {
         @ObservedObject var model: Model
+        let models: [String]
 
         var body: some View {
             ScrollView {
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                    ForEach(0..<300) { index in
-                        Button("Model \(index)") { model.actions.append("\(index)") }
-                            .frame(maxWidth: .infinity, minHeight: 50)
-                            .settingsControl("grid-\(index)", isSelected: index == 0) { model.actions.append("\(index)") }
-                    }
+                VStack {
+                    ModelChoiceGrid(models: models, selection: $model.text)
+                    Button("After models") { model.actions.append("after") }
+                        .settingsControl("after-models") { model.actions.append("after") }
+                        .settingsRow("after-models")
                 }
-                .settingsRow("grid")
                 .padding(20)
             }
         }
@@ -812,11 +915,11 @@ struct SettingsNavigationTests {
         let window: NSWindow
         let host: NSHostingView<AnyView>
         private let readingOnly: Bool
-        private let lazyGrid: Bool
+        private let modelGrid: Bool
 
-        init(readingOnly: Bool = false, lazyGrid: Bool = false) {
+        init(readingOnly: Bool = false, models: [String] = []) {
             self.readingOnly = readingOnly
-            self.lazyGrid = lazyGrid
+            modelGrid = !models.isEmpty
             _ = NSApplication.shared
             // The command-line test host must opt in before it can own a key window.
             NSApp.setActivationPolicy(.accessory)
@@ -824,10 +927,10 @@ struct SettingsNavigationTests {
             window = FixtureWindow(contentRect: NSRect(x: screenFrame.minX, y: screenFrame.maxY - 640, width: 620, height: 640), styleMask: [.titled, .closable], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             let content = readingOnly ? AnyView(ReadingContent())
-                : lazyGrid ? AnyView(LazyGridContent(model: model)) : AnyView(Content(model: model))
+                : modelGrid ? AnyView(ModelGridContent(model: model, models: models)) : AnyView(Content(model: model))
             host = NSHostingView(rootView: AnyView(content
                 .environmentObject(navigation)
-                .background(SettingsKeyboardBridge(navigation: navigation))))
+                .settingsKeyboardNavigation(navigation)))
             window.contentView = host
             window.setFrameTopLeftPoint(NSPoint(x: screenFrame.minX, y: screenFrame.maxY))
             window.makeKeyAndOrderFront(nil)
@@ -838,7 +941,7 @@ struct SettingsNavigationTests {
             do {
                 try await waitForTestCondition("Settings controls are mounted in an active key window", dispatchAppKitEvents: true) {
                     self.host.layoutSubtreeIfNeeded()
-                    let mounted = self.lazyGrid ? self.anchor("grid-0") != nil : self.readingOnly
+                    let mounted = self.modelGrid ? self.anchor("model-choices") != nil : self.readingOnly
                         ? self.anchor("notes-row")?.page == self.navigation.page
                         : self.anchor("editor-row")?.page == self.navigation.page && self.nativeFields.count >= 2
                     return NSApp.isActive && self.window.isKeyWindow && mounted
@@ -862,19 +965,11 @@ struct SettingsNavigationTests {
             descendants(of: NSTextField.self, in: host).filter(\.isEditable)
         }
 
-        var gridItemIndices: [Int] {
-            descendants(of: SettingsAnchorView.self, in: host)
-                .filter { $0.role == .control && $0.id.hasPrefix("grid-") }
-                .compactMap { Int($0.id.dropFirst(5)) }
-        }
-
         func enterRow(_ id: String) throws {
             navigation.focusSidebar()
             #expect(try press("l"))
             for _ in 0..<8 where navigation.rowID != id { #expect(try press("j")) }
             #expect(navigation.rowID == id)
-            if id == "choices-row", navigation.controlID == "second-choice" { #expect(try press("h")) }
-            if id == "actions-row", navigation.controlID == "clear-log" { #expect(try press("h")) }
         }
 
         func readyEditor(_ id: String) async throws -> NSTextView {
@@ -893,7 +988,7 @@ struct SettingsNavigationTests {
 
         func monitoredPress(_ key: String, until condition: () -> Bool) async throws {
             NSApp.postEvent(try event(key), atStart: false)
-            try await waitForTestCondition("The settings window monitor handles \(key)", dispatchAppKitEvents: true, condition)
+            try await waitForTestCondition("The settings window monitor handles \(key.debugDescription)", dispatchAppKitEvents: true, condition)
         }
 
         @discardableResult
@@ -902,7 +997,7 @@ struct SettingsNavigationTests {
         }
 
         func event(_ key: String, isRepeat: Bool = false, modifiers: NSEvent.ModifierFlags = [], window target: NSWindow? = nil) throws -> NSEvent {
-            let codes: [String: UInt16] = ["h": 4, "j": 38, "k": 40, "l": 37, " ": 49, "\r": 36, "\t": 48, "\u{1b}": 53]
+            let codes: [String: UInt16] = ["h": 4, "j": 38, "k": 40, "l": 37, "g": 5, "G": 5, "i": 34, " ": 49, "\r": 36, "\t": 48, "\u{1b}": 53]
             return try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
                 windowNumber: (target ?? window).windowNumber, context: nil, characters: key,
                 charactersIgnoringModifiers: key, isARepeat: isRepeat, keyCode: codes[key] ?? 0))

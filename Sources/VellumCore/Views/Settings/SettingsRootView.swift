@@ -34,6 +34,9 @@ public struct SettingsRootView: View {
                     AboutSettingsView()
                 }
             }
+            // The outgoing tree may still update while the next page registers the same row IDs.
+            .environment(\.settingsContentPage, navigation.page)
+            .id(navigation.page)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -44,7 +47,7 @@ public struct SettingsRootView: View {
         .preferredColorScheme(.dark)
         .environment(\.appUILanguage, language)
         .environmentObject(navigation)
-        .background(SettingsKeyboardBridge(navigation: navigation))
+        .settingsKeyboardNavigation(navigation)
         .ignoresSafeArea()
     }
 
@@ -53,50 +56,41 @@ public struct SettingsRootView: View {
     }
 
     private var settingsSidebar: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Color.clear
-                .frame(height: 46)
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Vellum")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(VellumColors.foregroundColor)
-
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 9) {
+                Image(nsImage: NSApplication.shared.applicationIconImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 24, height: 24)
+                    .accessibilityHidden(true)
                 Text(language.text(.settings))
-                    .font(.system(size: 12))
-                    .foregroundStyle(VellumColors.mutedColor)
+                    .font(.system(size: 16, weight: .medium))
             }
-            .padding(.horizontal, 20)
+            .padding(.leading, 16)
+            .padding(.top, 38)
+            .padding(.bottom, 20)
 
-            VStack(alignment: .leading, spacing: 16) {
-                sidebarGroup([.general, .reading, .dictionary])
-
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(language.text(.ai))
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(VellumColors.mutedColor)
-                        .padding(.horizontal, 10)
-                    sidebarGroup([.aiProviders, .aiExplanation, .aiConversation])
-                }
-
-                sidebarGroup([.shortcuts])
+            VStack(alignment: .leading, spacing: 21) {
+                sidebarGroup(.readerSettingsGroup, [.general, .reading, .dictionary])
+                sidebarGroup(.ai, [.aiProviders, .aiExplanation, .aiConversation])
+                sidebarGroup(.referenceGroup, [.shortcuts, .about])
             }
-            .padding(.horizontal, 10)
-
-            Spacer(minLength: 16)
-
-            sidebarGroup([.about])
-                .padding(.horizontal, 10)
-                .padding(.bottom, 14)
+            .padding(.horizontal, 8)
+            Spacer(minLength: 12)
         }
-        .frame(width: 192)
+        .frame(width: 176, alignment: .leading)
         .background(VellumColors.backgroundDeepColor)
         .ignoresSafeArea()
     }
 
-    private func sidebarGroup(_ pages: [SettingsPage]) -> some View {
-        VStack(spacing: 3) {
+    private func sidebarGroup(_ label: AppText, _ pages: [SettingsPage]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(language.text(label))
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(VellumColors.mutedColor)
+                .padding(.horizontal, 10)
+                .padding(.bottom, 3)
+                .accessibilityAddTraits(.isHeader)
             ForEach(pages) { page in
                 SettingsSidebarRow(
                     section: page,
@@ -112,20 +106,55 @@ public struct SettingsRootView: View {
 
 }
 
-struct SettingsPageBody<Content: View>: View {
+struct SettingsPageBody<Header: View, Content: View>: View {
+    @ViewBuilder let header: Header
     @ViewBuilder let content: Content
 
     var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 24) {
-                content
+        VStack(spacing: 0) {
+            header
+                .modifier(SettingsColumn())
+                .padding(.top, 25)
+                .padding(.bottom, 18)
+                .contentShape(Rectangle())
+                .gesture(WindowDragGesture())
+            SettingsHeaderDivider()
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 26) {
+                    content
+                }
+                .modifier(SettingsColumn())
+                .padding(.top, 21)
+                .padding(.bottom, 32)
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 26)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .scrollBounceBehavior(.basedOnSize)
         }
         .background(VellumColors.backgroundColor)
-        .background(SettingsScrollChromeConfigurator())
+    }
+}
+
+private struct SettingsHeaderDivider: View {
+    @EnvironmentObject private var navigation: SettingsNavigation
+
+    var body: some View {
+        VellumDivider(axis: .horizontal)
+            .overlay {
+                if navigation.level == .reading {
+                    Capsule().fill(VellumColors.blueColor)
+                        .frame(width: 22, height: 2)
+                        .modifier(SettingsColumn())
+                }
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+private struct SettingsColumn: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: 740, alignment: .leading)
+            .padding(.horizontal, 25)
+            .frame(maxWidth: .infinity)
     }
 }
 
@@ -135,24 +164,23 @@ struct SettingsHeader: View {
     var systemImage: String? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 12) {
+        HStack(alignment: .top, spacing: 12) {
+            if let systemImage {
+                Image(systemName: systemImage)
+                    .font(.system(size: 17, weight: .regular))
+                    .foregroundStyle(VellumColors.mutedColor)
+                    .frame(width: 20, height: 24)
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 4) {
                 Text(title)
                     .font(.system(size: 20, weight: .medium))
                     .foregroundStyle(VellumColors.foregroundColor)
                     .accessibilityAddTraits(.isHeader)
-                if let systemImage {
-                    Spacer(minLength: 0)
-                    Image(systemName: systemImage)
-                        .font(.system(size: 17, weight: .regular))
-                        .foregroundStyle(VellumColors.mutedColor)
-                        .accessibilityHidden(true)
-                }
+                Text(subtitle)
+                    .font(.system(size: 13))
+                    .foregroundStyle(VellumColors.mutedColor)
             }
-
-            Text(subtitle)
-                .font(.system(size: 13))
-                .foregroundStyle(VellumColors.mutedColor)
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -165,8 +193,8 @@ struct SettingsPanel<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 if let systemImage {
                     Image(systemName: systemImage)
                         .foregroundStyle(VellumColors.mutedColor)
@@ -177,10 +205,7 @@ struct SettingsPanel<Content: View>: View {
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(VellumColors.mutedColor)
                     .fixedSize(horizontal: false, vertical: true)
-                    .layoutPriority(1)
                     .accessibilityAddTraits(.isHeader)
-                VellumDivider(axis: .horizontal)
-                    .opacity(0.6)
             }
             content
         }
@@ -267,19 +292,22 @@ private struct SettingsSidebarRow: View {
                 Text(section.title(language: language))
                     .font(.system(size: 13, weight: isSelected ? .medium : .regular))
                     .foregroundStyle(isSelected ? VellumColors.foregroundColor : VellumColors.mutedColor)
-
-                Spacer()
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 34)
+            .frame(height: 32)
             .background(
-                isSelected ? VellumColors.selectionColor.opacity(0.65) : (isHovered ? VellumColors.panelColor : .clear),
-                in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                isSelected ? VellumColors.selectionColor : (isHovered ? VellumColors.panelColor : .clear),
+                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
             )
-            .overlay {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .stroke(isFocused ? VellumColors.blueColor.opacity(0.8) : .clear, lineWidth: 1)
+            .overlay(alignment: .leading) {
+                if isFocused {
+                    Capsule().fill(VellumColors.blueColor)
+                        .frame(width: 2, height: 14)
+                        .allowsHitTesting(false)
+                }
             }
             .contentShape(Rectangle())
         }

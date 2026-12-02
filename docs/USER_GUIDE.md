@@ -284,7 +284,18 @@ In a conversation, type a follow-up question and press `Enter` to send. `Shift-E
 
 **General** contains the interface language, tab restoration, and AI diagnostics. **Reading** contains the default open mode, text double-click action, initial page fit, and default highlight color. **Local Dictionary** contains the dictionary file, automatic pronunciation, and accent. The AI group contains **AI Providers**, **AI Explanation**, and **AI Conversation**. **Shortcuts** contains an in-app key reference. **About & Updates** shows the installed version, its bundled release notes, and update controls; **About Vellum** in the Vellum menu opens this same page. The bundled notes remain available offline.
 
-Use `j` / `k` to choose a category and `l` or `Enter` to enter its settings. In the content, `h` / `j` / `k` / `l` moves focus left, down, up, or right between controls, including the visible rows and columns of option grids. Moving focus leaves settings unchanged. Press `Enter` or `Space` to apply the focused option, toggle a switch, or activate a button. Press `Enter` to edit a text field; letters then type normally, and `Esc` leaves editing after the input method has handled any active composition. The same input keeps its focus outline before and during editing. At the left edge, `h` returns to categories; `Esc` also returns when you are not editing. Mouse and Tab navigation share the same focus. In the release notes and shortcut reference, `j` / `k` scroll smoothly; at a scroll edge, continuing in that direction moves to an adjacent control when one is available.
+Use `j` / `k` to choose a category in the sidebar. Press `l` or `Enter` to return to the last setting you used on that page. Mouse clicks and native `Tab` navigation share the same focus.
+
+| In a settings page | Action |
+| --- | --- |
+| `j` / `k` | Next / previous setting. A group of choices counts as one setting, even when it wraps. |
+| `h` / `l` | Previous / next choice within the setting, without applying it. At the first choice, `h` returns to the sidebar. |
+| `Enter` / `Space` | Apply the focused choice, toggle, or button. |
+| `i` / `Enter` on a field | Start typing. Navigation letters and input methods then work as ordinary text input. |
+| `Esc` | Leave editing on the same field. Outside editing, return directly to the sidebar. |
+| `gg` / `G` | First / last setting, or first / last category in the sidebar. |
+
+For example, in **Reading**, use `h` / `l` to compare opening modes, `Enter` to choose one, or `j` to leave the value alone and move to the zoom setting. In **Shortcuts** and the release notes, `j` / `k` scroll and `gg` / `G` go to the beginning or end. At a scroll edge, press `j` or `k` again to continue to an adjacent setting if there is one.
 
 Operation feedback appears as a Toast at the top of the window and disappears after a few seconds. It keeps the current keyboard focus, so you can continue reading or typing. Update check results use the same notifications; an error offers a details action. Ongoing update progress and annotation save recovery keep their interaction windows so you can finish or resolve them.
 
