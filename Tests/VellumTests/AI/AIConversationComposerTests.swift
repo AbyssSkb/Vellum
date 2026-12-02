@@ -32,26 +32,53 @@ struct AIConversationComposerTests {
     }
 
     @Test
-    func longComposerKeepsFullScrollableDocumentHeight() {
+    func pastedFollowUpKeepsCaretVisibleAndClearingRestoresCompactComposer() async throws {
         let window = makeWindow()
         defer { window.contentView = nil; window.close() }
-        let scrollView = NSScrollView(frame: window.contentView!.bounds)
-        window.contentView = scrollView
-        let textView = NSTextView(frame: scrollView.bounds)
-        textView.font = .systemFont(ofSize: 13)
-        textView.textContainerInset = NSSize(width: 0, height: 11)
-        textView.string = String(repeating: "Long draft line\n", count: 100)
-        scrollView.documentView = textView
-        var viewportHeight: CGFloat = 0
-        let coordinator = AIConversationInputTextView.Coordinator(
-            text: .constant(textView.string), isFocused: .constant(false), onHeightChange: { viewportHeight = $0 }
-        )
+        window.setContentSize(NSSize(width: AIConversationPopoverMetrics.width, height: AIConversationPopoverMetrics.maximumHeight))
+        let model = AIConversationPopoverModel(context: Self.context())
+        model.messages = [AIConversationMessage(role: .assistant, content: String(repeating: "Answer line\n", count: 80))]
+        let host = NSHostingView(rootView: AIConversationPopoverView(
+            model: model, onDismiss: {}, onSend: { _ in false }, onPreferredSizeChange: { _ in }
+        ))
+        window.contentView = host
+        try await waitForTestCondition("The conversation composer is ready for a paste") {
+            host.layoutSubtreeIfNeeded()
+            return composer(in: host)?.enclosingScrollView?.contentSize.width ?? 0 > 1
+        }
+        let editor = try #require(composer(in: host))
+        let scrollView = try #require(editor.enclosingScrollView)
+        let compactHeight = scrollView.contentSize.height
+        #expect(window.makeFirstResponder(editor))
+        let paste = String(repeating: "Long draft line\n", count: 100) + "End"
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.setString(paste, forType: .string)
+        #expect(editor.readSelection(from: pasteboard, type: .string))
 
-        coordinator.reportTextHeight(in: scrollView)
-        #expect(viewportHeight == AIConversationPopoverMetrics.maximumHeight - AIConversationPopoverMetrics.composerOuterVerticalPadding)
-        #expect(textView.frame.height > AIConversationPopoverMetrics.maximumHeight)
-        textView.scrollRangeToVisible(NSRange(location: textView.string.utf16.count, length: 0))
-        #expect(scrollView.contentView.bounds.minY > AIConversationPopoverMetrics.maximumHeight)
+        try await waitForTestCondition("The bounded editor shows the last pasted line") {
+            host.layoutSubtreeIfNeeded()
+            guard let layout = editor.layoutManager,
+                  let container = editor.textContainer,
+                  layout.numberOfGlyphs > 0 else { return false }
+            layout.ensureLayout(for: container)
+            let line = layout.lineFragmentRect(forGlyphAt: layout.numberOfGlyphs - 1, effectiveRange: nil)
+            let viewport = scrollView.contentView.bounds
+            return viewport.height == model.composerTextHeight
+                && viewport.height > AIConversationPopoverMetrics.composerTextMinimumHeight
+                && viewport.height < model.preferredHeight / 2
+                && viewport.minY > 0
+                && viewport.maxY >= editor.textContainerOrigin.y + line.maxY
+        }
+        #expect(model.draft == paste)
+        #expect(editor.selectedRange() == NSRange(location: paste.utf16.count, length: 0))
+        editor.selectAll(nil)
+        editor.deleteBackward(nil)
+        try await waitForTestCondition("Clearing the draft collapses its viewport without hiding the answer") {
+            host.layoutSubtreeIfNeeded()
+            return model.draft.isEmpty && scrollView.contentSize.height == compactHeight
+                && scrollView.contentView.bounds.minY == 0 && model.preferredHeight > model.composerHeight
+        }
     }
 
     @Test

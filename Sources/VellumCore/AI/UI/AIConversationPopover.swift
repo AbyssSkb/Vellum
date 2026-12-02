@@ -8,6 +8,7 @@ enum AIConversationPopoverMetrics {
     static let composerTextMinimumHeight: CGFloat = 40
     static let composerOuterVerticalPadding: CGFloat = 16
     static let dividerHeight: CGFloat = 1
+    static let followUpTextMaximumHeight = floor(maximumHeight * 0.4) - composerOuterVerticalPadding
 
     static var minimumComposerHeight: CGFloat {
         composerHeight(forTextHeight: composerTextMinimumHeight)
@@ -37,7 +38,7 @@ enum AIConversationPopoverMetrics {
 final class AIConversationPopoverModel: ObservableObject {
     @Published var messages: [AIConversationMessage] = [] {
         didSet {
-            measuredMessageContentHeight = nil
+            invalidateMessageHeight()
         }
     }
     @Published var draft = ""
@@ -45,12 +46,13 @@ final class AIConversationPopoverModel: ObservableObject {
     @Published var requestStatus: AIRequestVisualStatus = .idle
     @Published var errorMessage: String? {
         didSet {
-            measuredMessageContentHeight = nil
+            invalidateMessageHeight()
         }
     }
-    @Published private(set) var composerTextHeight = AIConversationPopoverMetrics.composerTextMinimumHeight
+    @Published private var naturalComposerTextHeight = AIConversationPopoverMetrics.composerTextMinimumHeight
     @Published private(set) var preferredHeight = AIConversationPopoverMetrics.minimumHeight
     @Published private(set) var transcriptScrollToBottomGeneration = 0
+    private(set) var hasConversationContent = false
     private var measuredMessageContentHeight: CGFloat?
     let historyID: UUID
     let context: AIExplanationContext
@@ -98,6 +100,12 @@ final class AIConversationPopoverModel: ObservableObject {
         NSSize(width: AIConversationPopoverMetrics.width, height: preferredHeight)
     }
 
+    var composerTextHeight: CGFloat {
+        hasConversationContent
+            ? min(naturalComposerTextHeight, AIConversationPopoverMetrics.followUpTextMaximumHeight)
+            : naturalComposerTextHeight
+    }
+
     var composerHeight: CGFloat {
         AIConversationPopoverMetrics.composerHeight(forTextHeight: composerTextHeight)
     }
@@ -114,9 +122,10 @@ final class AIConversationPopoverModel: ObservableObject {
     @discardableResult
     func updateComposerTextHeight(_ textHeight: CGFloat) -> Bool {
         let normalizedHeight = AIConversationPopoverMetrics.normalizedComposerTextHeight(textHeight)
-        guard abs(composerTextHeight - normalizedHeight) > 0.5 else { return false }
-
-        composerTextHeight = normalizedHeight
+        guard naturalComposerTextHeight != normalizedHeight else { return false }
+        let previousHeight = composerTextHeight
+        naturalComposerTextHeight = normalizedHeight
+        guard composerTextHeight != previousHeight else { return false }
         return recalculatePreferredHeight()
     }
 
@@ -155,6 +164,14 @@ final class AIConversationPopoverModel: ObservableObject {
         draft = ""
         requestTranscriptScrollToBottom()
         return true
+    }
+
+    private func invalidateMessageHeight() {
+        measuredMessageContentHeight = nil
+        let hasContent = !messages.isEmpty || errorMessage != nil
+        guard hasContent != hasConversationContent else { return }
+        hasConversationContent = hasContent
+        recalculatePreferredHeight()
     }
 
     @discardableResult
@@ -260,24 +277,16 @@ struct AIConversationPopoverView: View {
         .onChange(of: model.preferredHeight) { _, _ in
             onPreferredSizeChange(model.preferredSize)
         }
-        .onChange(of: model.errorMessage) { _, _ in
-            applyFallbackHeightIfNeeded()
-        }
         .onAppear {
             DispatchQueue.main.async {
-                applyFallbackHeightIfNeeded()
                 onPreferredSizeChange(model.preferredSize)
             }
         }
         .onExitCommand(perform: onDismiss)
     }
 
-    private var hasConversationContent: Bool {
-        !model.messages.isEmpty || model.errorMessage != nil
-    }
-
     private var messageViewportHeight: CGFloat {
-        guard hasConversationContent else { return 0 }
+        guard model.hasConversationContent else { return 0 }
         return max(
             0,
             model.preferredHeight
@@ -288,7 +297,7 @@ struct AIConversationPopoverView: View {
 
     private var visibleContent: some View {
         VStack(spacing: 0) {
-            if hasConversationContent {
+            if model.hasConversationContent {
                 messagesView
                 VellumDivider(axis: .horizontal)
             }
@@ -377,17 +386,8 @@ struct AIConversationPopoverView: View {
         inputFocusGeneration += 1
     }
 
-    private func applyFallbackHeightIfNeeded() {
-        guard hasConversationContent,
-              model.preferredHeight <= AIConversationPopoverMetrics.minimumHeight + 1 else { return }
-
-        if model.refreshPreferredHeight() {
-            onPreferredSizeChange(model.preferredSize)
-        }
-    }
-
     private func applyMeasuredContentHeight(_ messageContentHeight: CGFloat) {
-        guard hasConversationContent, messageContentHeight > 0 else { return }
+        guard model.hasConversationContent, messageContentHeight > 0 else { return }
         if model.updateMessageContentHeight(messageContentHeight) {
             onPreferredSizeChange(model.preferredSize)
         }
@@ -413,10 +413,11 @@ struct AIConversationInputTextView: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scrollView = NSScrollView()
+        let scrollView = ComposerScrollView()
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
-        scrollView.hasVerticalScroller = false
+        scrollView.scrollerStyle = .overlay
+        scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
         scrollView.verticalScrollElasticity = .none
@@ -448,7 +449,6 @@ struct AIConversationInputTextView: NSViewRepresentable {
         ]
 
         scrollView.documentView = textView
-        context.coordinator.textView = textView
         return scrollView
     }
 
@@ -477,6 +477,17 @@ struct AIConversationInputTextView: NSViewRepresentable {
         }
     }
 
+    private final class ComposerScrollView: NSScrollView {
+        override func setFrameSize(_ newSize: NSSize) {
+            let isShrinking = newSize.height < frame.height
+            super.setFrameSize(newSize)
+            if isShrinking, let editor = documentView as? AIConversationNSTextView,
+               editor.window?.firstResponder === editor {
+                editor.revealCaret()
+            }
+        }
+    }
+
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
         @Binding var text: String
@@ -484,7 +495,6 @@ struct AIConversationInputTextView: NSViewRepresentable {
         var onHeightChange: (CGFloat) -> Void
         var focusGeneration = 0
         private var lastReportedHeight: CGFloat?
-        weak var textView: NSTextView?
 
         init(text: Binding<String>, isFocused: Binding<Bool>, onHeightChange: @escaping (CGFloat) -> Void) {
             _text = text
@@ -494,9 +504,10 @@ struct AIConversationInputTextView: NSViewRepresentable {
         }
 
         func textDidChange(_ notification: Notification) {
-            guard let textView = notification.object as? NSTextView else { return }
+            guard let textView = notification.object as? AIConversationNSTextView else { return }
             text = textView.string
             reportTextHeight(in: textView.enclosingScrollView)
+            textView.revealCaret()
         }
 
         func textDidBeginEditing(_ notification: Notification) {
@@ -527,7 +538,7 @@ struct AIConversationInputTextView: NSViewRepresentable {
             )
             layoutManager.ensureLayout(for: textContainer)
 
-            let usedHeight = layoutManager.usedRect(for: textContainer).height
+            let usedHeight = max(layoutManager.usedRect(for: textContainer).maxY, layoutManager.extraLineFragmentRect.maxY)
             let measuredHeight = ceil(usedHeight + textView.textContainerInset.height * 2 + 1)
             let normalizedHeight = AIConversationPopoverMetrics.normalizedComposerTextHeight(measuredHeight)
             let documentHeight = max(measuredHeight, scrollView.contentSize.height)
@@ -550,6 +561,13 @@ final class AIConversationNSTextView: NSTextView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         requestFocusAndShowInsertionPoint()
+    }
+
+    fileprivate func revealCaret() {
+        let selection = selectedRange()
+        if selection.length == 0 {
+            scrollRangeToVisible(selection)
+        }
     }
 
     func requestFocusAndShowInsertionPoint() {

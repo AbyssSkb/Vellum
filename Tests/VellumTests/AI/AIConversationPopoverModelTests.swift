@@ -31,6 +31,33 @@ struct AIConversationPopoverModelTests {
         #expect(model.preferredHeight == 120 + AIConversationPopoverMetrics.dividerHeight + model.composerHeight)
     }
 
+    @Test(arguments: [false, true])
+    func longDraftReservesSpaceOnlyWhileAnAnswerOrErrorIsPresent(errorOnly: Bool) {
+        let model = AIConversationPopoverModel(context: Self.context())
+        let limit = AIConversationPopoverMetrics.maximumHeight
+        _ = model.updateComposerTextHeight(limit * 4)
+        #expect(model.composerHeight == limit)
+        #expect(model.preferredHeight == model.composerHeight)
+
+        if errorOnly {
+            model.errorMessage = "Unable to send"
+        } else {
+            model.messages = [AIConversationMessage(role: .assistant, content: "Existing response")]
+        }
+        #expect(model.preferredHeight > model.composerHeight)
+        _ = model.updateMessageContentHeight(limit * 2)
+        let transcriptHeight = model.preferredHeight - model.composerHeight - AIConversationPopoverMetrics.dividerHeight
+        #expect(transcriptHeight >= limit / 2)
+
+        // A short answer need not leave unused space above the same long draft.
+        _ = model.updateMessageContentHeight(55)
+        #expect(model.preferredHeight == 55 + AIConversationPopoverMetrics.dividerHeight + model.composerHeight)
+        model.messages = []
+        model.errorMessage = nil
+        #expect(model.preferredHeight == limit)
+        #expect(model.preferredHeight == model.composerHeight)
+    }
+
     @Test
     func transcriptScrollRequestOnlyChangesWhenExplicitlyRequested() {
         let model = AIConversationPopoverModel(context: Self.context())
