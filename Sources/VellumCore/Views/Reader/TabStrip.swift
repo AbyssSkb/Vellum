@@ -5,6 +5,7 @@ struct TabStrip: View {
     @EnvironmentObject private var appState: AppState
     let edgeInset: CGFloat
     private let preferredTabWidth: CGFloat = 220
+    static let canvasLipHeight: CGFloat = 3
 
     var body: some View {
         HStack(spacing: 10) {
@@ -39,6 +40,7 @@ struct TabStrip: View {
                                     .accessibilityHidden(true)
                             }
                         }
+                        .zIndex(tab.id == appState.selectedTabID ? 1 : 0)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -51,6 +53,9 @@ struct TabStrip: View {
                 .padding(.trailing, edgeInset)
         }
         .frame(height: 46)
+        .background(alignment: .bottom) {
+            VellumColors.panelColor.frame(height: Self.canvasLipHeight)
+        }
         .background(VellumColors.backgroundDeepColor)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(language.text(.filesAndTabs))

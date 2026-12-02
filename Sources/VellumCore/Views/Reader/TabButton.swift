@@ -11,7 +11,6 @@ struct TabButton: View {
     @State private var isCloseHovered = false
 
     var body: some View {
-        let surface = UnevenRoundedRectangle(topLeadingRadius: 7, topTrailingRadius: 7, style: .continuous)
         let showsCloseButton = isSelected || isHovered
 
         HStack(spacing: width < 70 ? 4 : 7) {
@@ -62,14 +61,42 @@ struct TabButton: View {
             appState.selectTab(tab.id)
         }
         .background {
-            surface
-                .fill(isSelected ? VellumColors.panelColor : isHovered ? VellumColors.panelColor.opacity(0.5) : .clear)
-                .padding(.top, 5)
-                .allowsHitTesting(false)
+            if isSelected {
+                JoinedTabShape()
+                    .fill(VellumColors.panelColor)
+                    .padding(.top, 5)
+                    .padding(.bottom, TabStrip.canvasLipHeight)
+                    .allowsHitTesting(false)
+            } else if isHovered {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(VellumColors.panelColor.opacity(0.5))
+                    .padding(.horizontal, 2)
+                    .padding(.vertical, 6)
+                    .allowsHitTesting(false)
+            }
         }
         .onHover { isHovered = $0 }
         .animation(.easeInOut(duration: 0.12), value: isHovered)
         .animation(.easeInOut(duration: 0.1), value: isCloseHovered)
+    }
+}
+
+/// Only the painted shoulders extend into the gutter; tab hit areas stay rectangular.
+private struct JoinedTabShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let r = min(7, rect.width / 3, rect.height / 2)
+        let (left, right, top, bottom) = (rect.minX, rect.maxX, rect.minY, rect.maxY)
+        var p = Path()
+        p.move(to: CGPoint(x: left - r, y: bottom))
+        p.addQuadCurve(to: CGPoint(x: left, y: bottom - r), control: CGPoint(x: left, y: bottom))
+        p.addLine(to: CGPoint(x: left, y: top + r))
+        p.addQuadCurve(to: CGPoint(x: left + r, y: top), control: CGPoint(x: left, y: top))
+        p.addLine(to: CGPoint(x: right - r, y: top))
+        p.addQuadCurve(to: CGPoint(x: right, y: top + r), control: CGPoint(x: right, y: top))
+        p.addLine(to: CGPoint(x: right, y: bottom - r))
+        p.addQuadCurve(to: CGPoint(x: right + r, y: bottom), control: CGPoint(x: right, y: bottom))
+        p.closeSubpath()
+        return p
     }
 }
 

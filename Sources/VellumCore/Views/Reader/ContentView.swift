@@ -11,16 +11,10 @@ public struct ContentView: View {
         GeometryReader { geometry in
             let emptyLayout = EmptyReaderLayout(size: geometry.size)
             let edgeInset = emptyLayout.inset
-            let cornerRadius = emptyLayout.cornerRadius
+            // Round the empty canvas, not the corners of a full-width sheet of paper.
+            let cornerRadius: CGFloat = appState.hasOpenTabs ? 0 : emptyLayout.cornerRadius
             let readerShape = UnevenRoundedRectangle(
                 topLeadingRadius: cornerRadius,
-                bottomLeadingRadius: 0,
-                bottomTrailingRadius: 0,
-                topTrailingRadius: cornerRadius,
-                style: .circular
-            )
-            let contentShape = UnevenRoundedRectangle(
-                topLeadingRadius: appState.isOutlineVisible && appState.hasOpenTabs ? 0 : cornerRadius,
                 bottomLeadingRadius: 0,
                 bottomTrailingRadius: 0,
                 topTrailingRadius: cornerRadius,
@@ -45,17 +39,17 @@ public struct ContentView: View {
                             .background(VellumColors.panelColor)
                     }
                     .background(VellumColors.backgroundDeepColor)
-                    .clipShape(contentShape)
+                    .clipShape(readerShape)
                     .overlay {
-                        contentShape
-                            .strokeBorder(
+                        if !appState.hasOpenTabs {
+                            readerShape.strokeBorder(
                                 LinearGradient(colors: [VellumColors.foregroundColor.opacity(0.045),
                                                         VellumColors.foregroundColor.opacity(0.015)],
                                                startPoint: .top, endPoint: .bottom),
                                 lineWidth: 0.5
                             )
-                            .mask(Rectangle().padding(.top, appState.hasOpenTabs ? 1 : 0))
                             .allowsHitTesting(false)
+                        }
                     }
                     .background(VellumColors.backgroundDeepColor)
                 }

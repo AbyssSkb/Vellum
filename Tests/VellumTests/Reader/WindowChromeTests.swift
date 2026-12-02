@@ -40,7 +40,7 @@ struct WindowChromeTests {
         #expect(abs(top.blueComponent - edge.blueComponent) < 0.02)
     }
     @Test(arguments: [false, true])
-    func readerCornersRevealTheTitleBarBackground(hasDocument: Bool) async throws {
+    func chromeFramesTheEmptyCanvasButLeavesDocumentCornersSquare(hasDocument: Bool) async throws {
         _ = NSApplication.shared
         let preferences = try TestPreferences()
         defer { preferences.cleanup() }
@@ -70,12 +70,22 @@ struct WindowChromeTests {
         func pixel(x: CGFloat, fromTop: CGFloat) throws -> NSColor {
             try #require(bitmap.colorAt(x: Int(x * scaleX), y: Int(fromTop * scaleY))?.usingColorSpace(.sRGB))
         }
+        func expectSameColor(_ a: NSColor, _ b: NSColor) {
+            #expect(abs(a.redComponent - b.redComponent) < 0.01)
+            #expect(abs(a.greenComponent - b.greenComponent) < 0.01)
+            #expect(abs(a.blueComponent - b.blueComponent) < 0.01)
+        }
         for x in [CGFloat(4), host.bounds.width - 4] {
-            let title = try pixel(x: x, fromTop: 40)
             let corner = try pixel(x: x, fromTop: 48)
-            #expect(abs(title.redComponent - corner.redComponent) < 0.01)
-            #expect(abs(title.greenComponent - corner.greenComponent) < 0.01)
-            #expect(abs(title.blueComponent - corner.blueComponent) < 0.01)
+            if hasDocument {
+                let activeTab = try pixel(x: 180, fromTop: 36)
+                let lip = try pixel(x: x, fromTop: 45)
+                expectSameColor(activeTab, lip)
+                let innerX = x < host.bounds.midX ? x + 20 : x - 20
+                expectSameColor(corner, try pixel(x: innerX, fromTop: 48))
+            } else {
+                expectSameColor(corner, try pixel(x: x, fromTop: 40))
+            }
         }
     }
 
