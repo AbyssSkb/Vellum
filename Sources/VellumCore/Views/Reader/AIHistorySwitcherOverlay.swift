@@ -111,13 +111,14 @@ private struct AIHistorySwitcherOverlay: View {
         }
     }
 
-    private var listHeight: CGFloat {
-        let visibleRows = matches.isEmpty ? 1 : min(matches.count, 6)
+    private func listHeight(count: Int) -> CGFloat {
+        let visibleRows = max(1, min(count, 6))
         return CGFloat(visibleRows) * AIHistorySwitcherRow.metricsHeight + CGFloat(visibleRows - 1) * 2 + 12
     }
 
     var body: some View {
-        ZStack(alignment: .top) {
+        let matches = self.matches
+        return ZStack(alignment: .top) {
             Rectangle()
                 .fill(VellumColors.backgroundDeepColor.opacity(0.48))
                 .ignoresSafeArea()
@@ -125,19 +126,14 @@ private struct AIHistorySwitcherOverlay: View {
                 .onTapGesture(perform: dismiss)
 
             VStack(spacing: 0) {
-                searchHeader
+                searchHeader(count: matches.count)
 
                 VellumDivider(axis: .horizontal)
 
-                historyList
+                historyList(matches)
             }
             .frame(maxWidth: 620)
-            .background {
-                ZStack {
-                    AIHistoryVisualEffectBackground()
-                    VellumColors.panelColor.opacity(0.98)
-                }
-            }
+            .background(VellumColors.panelColor)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -148,20 +144,12 @@ private struct AIHistorySwitcherOverlay: View {
             .padding(.horizontal, 28)
             .padding(.top, 76)
         }
-        .transition(.opacity.combined(with: .scale(scale: 0.985)))
-        .onChange(of: query) { _, _ in
-            selectedIndex = 0
-        }
-        .onChange(of: matches.map(\.id)) { _, ids in
-            guard !ids.isEmpty else {
-                selectedIndex = 0
-                return
-            }
-            selectedIndex = min(selectedIndex, ids.count - 1)
+        .onChange(of: matches.count) { _, count in
+            selectedIndex = min(selectedIndex, max(0, count - 1))
         }
     }
 
-    private var searchHeader: some View {
+    private func searchHeader(count: Int) -> some View {
         HStack(spacing: 10) {
             Image(systemName: mode.systemImage)
                 .font(.system(size: 15))
@@ -170,18 +158,18 @@ private struct AIHistorySwitcherOverlay: View {
                 .accessibilityHidden(true)
 
             ListSearchField(
-                text: $query,
+                text: Binding(get: { query }, set: { query = $0; selectedIndex = 0 }),
                 placeholder: mode.placeholder(in: language),
                 font: .systemFont(ofSize: 15, weight: .regular),
                 canFocus: { [weak appState, list = mode.readerList] in appState?.presentedReaderList == list },
-                onMoveUp: { moveSelection(.up) },
-                onMoveDown: { moveSelection(.down) },
+                onMoveUp: { selectedIndex = max(0, selectedIndex - 1) },
+                onMoveDown: { selectedIndex = max(0, min(matches.count - 1, selectedIndex + 1)) },
                 onCommit: openSelectedMatch,
                 onCancel: dismiss
             )
             .frame(height: 30)
 
-            ListMatchCount(count: matches.count)
+            ListMatchCount(count: count)
                 .frame(minWidth: 24, alignment: .trailing)
             ListCloseButton(action: dismiss)
         }
@@ -190,17 +178,18 @@ private struct AIHistorySwitcherOverlay: View {
         .background(VellumColors.backgroundColor)
     }
 
-    private var historyList: some View {
-        ScrollViewReader { proxy in
+    private func historyList(_ matches: [AIHistorySwitcherItem]) -> some View {
+        let selectedID = matches.indices.contains(selectedIndex) ? matches[selectedIndex].id : nil
+        return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 2) {
                     if matches.isEmpty {
                         emptyRow
                     } else {
-                        ForEach(Array(matches.enumerated()), id: \.element.id) { index, item in
+                        ForEach(matches) { item in
                             AIHistorySwitcherRow(
                                 item: item,
-                                isSelected: index == selectedIndex
+                                isSelected: item.id == selectedID
                             )
                             .id(item.id)
                             .onTapGesture {
@@ -214,13 +203,10 @@ private struct AIHistorySwitcherOverlay: View {
                 .padding(6)
             }
             .scrollIndicators(.hidden)
-            .frame(height: listHeight)
+            .frame(height: listHeight(count: matches.count))
             .background(VellumColors.panelColor)
-            .onChange(of: selectedItemIDForScroll) { _, id in
-                guard let id else { return }
-                withAnimation(.easeOut(duration: 0.12)) {
-                    proxy.scrollTo(id, anchor: .center)
-                }
+            .onChange(of: selectedID) { _, id in
+                if let id { proxy.scrollTo(id) }
             }
         }
     }
@@ -234,25 +220,8 @@ private struct AIHistorySwitcherOverlay: View {
             .frame(height: AIHistorySwitcherRow.metricsHeight)
     }
 
-    private var selectedItemIDForScroll: AIHistorySwitcherItem.ID? {
-        guard matches.indices.contains(selectedIndex) else { return nil }
-        return matches[selectedIndex].id
-    }
-
-    private func moveSelection(_ direction: MoveCommandDirection) {
-        guard !matches.isEmpty else { return }
-
-        switch direction {
-        case .up:
-            selectedIndex = max(0, selectedIndex - 1)
-        case .down:
-            selectedIndex = min(matches.count - 1, selectedIndex + 1)
-        default:
-            break
-        }
-    }
-
     private func openSelectedMatch() {
+        let matches = self.matches
         guard matches.indices.contains(selectedIndex) else { return }
         onOpen(matches[selectedIndex])
     }
@@ -316,20 +285,3 @@ private struct AIHistorySwitcherRow: View {
     }
 }
 
-private struct AIHistoryVisualEffectBackground: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = .hudWindow
-        view.blendingMode = .withinWindow
-        view.state = .active
-        view.isEmphasized = false
-        return view
-    }
-
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
-        nsView.material = .hudWindow
-        nsView.blendingMode = .withinWindow
-        nsView.state = .active
-        nsView.isEmphasized = false
-    }
-}

@@ -83,14 +83,14 @@ extension AppState {
 
     func focusActiveReaderSoon(restoring responder: NSResponder? = nil, from sourceTabID: PDFTab.ID? = nil) {
         let tabID = selectedTabID
+        // Release the list's field editor before the next keyboard event is routed.
+        if canFocusReaderContent, sourceTabID == tabID, let view = responder as? NSView,
+           let window = readerWindow, view.window === window,
+           !(view is PDFOutlineKeyView) || isOutlineVisible, window.makeFirstResponder(view) {
+            return
+        }
         let prefersOutline = isOutlineVisible && (responder ?? readerWindow?.firstResponder) is PDFOutlineKeyView
-        queueReaderFocus { [weak responder] state in
-            if sourceTabID == tabID, let view = responder as? NSView,
-               let window = state.readerWindow, view.window === window,
-               !(view is PDFOutlineKeyView) || state.isOutlineVisible,
-               window.makeFirstResponder(view) {
-                return
-            }
+        queueReaderFocus { state in
             if prefersOutline, state.isOutlineVisible {
                 state.focusOutlineSidebar()
             } else {

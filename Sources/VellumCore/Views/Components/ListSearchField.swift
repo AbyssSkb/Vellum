@@ -104,7 +104,6 @@ final class ListSearchTextField: NSTextField {
 
     func configure(placeholder: String, font: NSFont) {
         cell = ListSearchTextFieldCell(textCell: "")
-        self.font = font
         textColor = VellumColors.foreground
         configurePlaceholder(placeholder, font: font)
         backgroundColor = .clear
@@ -121,6 +120,8 @@ final class ListSearchTextField: NSTextField {
     }
 
     func configurePlaceholder(_ placeholder: String, font: NSFont) {
+        guard self.font != font || placeholderAttributedString?.string != placeholder else { return }
+        self.font = font
         placeholderAttributedString = NSAttributedString(
             string: placeholder,
             attributes: [

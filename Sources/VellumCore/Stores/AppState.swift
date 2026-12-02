@@ -18,6 +18,7 @@ public final class AppState: ObservableObject {
     @Published var tabStore = TabStore()
     @Published var isOutlineVisible = false
     @Published private(set) var presentedReaderList: ReaderList?
+    private(set) var readerListGeneration = 0
     @Published var aiConversationHistory: [AIConversationHistoryItem] = []
     @Published var aiExplanationHistory: [AIExplanationHistoryItem] = []
     @Published var highlightItems: [HighlightListItem] = []
@@ -223,6 +224,7 @@ public final class AppState: ObservableObject {
             }
             tabBeforeSwitcher = selectedTabID
         }
+        readerListGeneration &+= 1
         setPresentedReaderList(list)
     }
 
@@ -245,8 +247,11 @@ public final class AppState: ObservableObject {
     }
 
     func showTabSwitcher() {
-        guard hasOpenTabs else { return }
-        saveActiveReaderState()
+        guard hasOpenTabs, presentedReaderList != .tabs else { return }
+        // The preview needs the live page, not a write of the entire window session.
+        if let id = selectedTabID, let snapshot = activeReaderController?.snapshot(), snapshot != selectedTab?.snapshot {
+            tabStore.saveSnapshot(snapshot, for: id)
+        }
         presentReaderList(.tabs)
     }
 

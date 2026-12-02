@@ -22,11 +22,24 @@ struct TabSwitcherInteractionTests {
         #expect(fixture.state.presentedReaderList == .tabs)
 
         #expect(field.delegate?.control?(field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))) == true)
-        try await waitForTestCondition("Return did not commit and dismiss the switcher") {
-            fixture.state.selectedTabID == fixture.tabs[1].id && fixture.state.presentedReaderList != .tabs
-        }
         #expect(fixture.state.selectedTabID == fixture.tabs[1].id)
         #expect(fixture.state.presentedReaderList != .tabs)
+    }
+
+    @Test
+    func immediateReopenStartsWithAnEmptyFocusedQuery() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        let field = try await fixture.readySearchField()
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        editor.insertText("first", replacementRange: editor.selectedRange)
+        #expect(field.delegate?.control?(field, textView: editor, doCommandBy: #selector(NSResponder.cancelOperation(_:))) == true)
+        #expect(fixture.window.firstResponder === fixture.originalFocus)
+        fixture.state.showTabSwitcher()
+        await fixture.drainUpdates()
+        let reopened = try await fixture.readySearchField()
+        #expect(reopened.stringValue.isEmpty)
+        #expect(fixture.state.presentedReaderList == .tabs)
     }
 
     @Test
@@ -54,13 +67,11 @@ struct TabSwitcherInteractionTests {
         await fixture.drainUpdates()
 
         #expect(field.delegate?.control?(field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))) == true)
-        // Observe beyond the 150 ms dismissal so Escape cannot mask an erroneous Return close.
-        try await Task.sleep(for: .milliseconds(180))
-        await fixture.drainUpdates()
         #expect(fixture.state.presentedReaderList == .tabs)
         #expect(fixture.state.selectedTabID == fixture.tabs[0].id)
 
         #expect(field.delegate?.control?(field, textView: editor, doCommandBy: #selector(NSResponder.cancelOperation(_:))) == true)
+        #expect(!fixture.state.hasBlockingReaderPresentation)
         try await waitForTestCondition("Escape did not dismiss the switcher and restore focus") {
             fixture.state.presentedReaderList != .tabs && fixture.window.firstResponder === fixture.originalFocus
         }
@@ -122,17 +133,6 @@ struct TabSwitcherInteractionTests {
         #expect(releasedFocus)
     }
 
-    private struct Presentation: View {
-        @ObservedObject var state: AppState
-        var body: some View {
-            if state.presentedReaderList == .tabs {
-                TabSwitcherOverlay().environmentObject(state)
-            } else {
-                Color.clear
-            }
-        }
-    }
-
     private final class FocusWindow: NSWindow {
         override var isKeyWindow: Bool { true }
     }
@@ -170,7 +170,7 @@ struct TabSwitcherInteractionTests {
             state.readerWindow = window
             #expect(window.makeFirstResponder(originalFocus))
             state.showTabSwitcher()
-            host = NSHostingView(rootView: AnyView(Presentation(state: state)))
+            host = NSHostingView(rootView: AnyView(ReaderListOverlay().environmentObject(state)))
             host.frame = window.contentView?.bounds ?? .zero
             window.contentView?.addSubview(host)
             host.layoutSubtreeIfNeeded()

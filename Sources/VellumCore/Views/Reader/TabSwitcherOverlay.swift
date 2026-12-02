@@ -3,14 +3,10 @@ import SwiftUI
 
 struct TabSwitcherOverlay: View {
     @Environment(\.appUILanguage) private var language
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var appState: AppState
     @StateObject private var previews = TabSwitcherPreviewStore()
     @State private var query = ""
     @State private var selectedIndex = 0
-    @State private var isVisible = false
-    @State private var isClosing = false
-    @State private var transitionTask: Task<Void, Never>?
 
     private var matches: [PDFTab] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -20,19 +16,21 @@ struct TabSwitcherOverlay: View {
         }
     }
 
-    private var selectedTab: PDFTab? {
+    private func selectedTab(in matches: [PDFTab]) -> PDFTab? {
         matches.indices.contains(selectedIndex) ? matches[selectedIndex] : nil
     }
 
     var body: some View {
         GeometryReader { geometry in
             let layout = TabSwitcherLayout(size: geometry.size)
+            let matches = self.matches
+            let selected = selectedTab(in: matches)
             VStack(spacing: 20) {
-                searchHeader
+                searchHeader(count: matches.count)
                 HStack(spacing: 26) {
-                    tabList
+                    tabList(matches, selectedID: selected?.id)
                         .frame(width: layout.listWidth)
-                    pagePreview(layout: layout)
+                    pagePreview(tab: selected, layout: layout)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .overlay(alignment: .leading) {
                             Rectangle().fill(VellumColors.borderColor.opacity(0.45)).frame(width: 1)
@@ -43,33 +41,20 @@ struct TabSwitcherOverlay: View {
             .padding(layout.padding)
             .frame(width: geometry.size.width, height: geometry.size.height)
             .background(VellumColors.backgroundColor)
-            .opacity(isVisible ? 1 : 0)
-            .allowsHitTesting(!isClosing)
             .onAppear {
                 selectedIndex = appState.tabs.firstIndex { $0.id == appState.selectedTabID } ?? 0
-                updatePreviews(layout: layout)
-                withAnimation(.easeOut(duration: 0.15)) { isVisible = true }
+                updatePreviews(for: selectedTab(in: matches), layout: layout)
             }
-            .onChange(of: query) { _, _ in
-                select(0)
-                updatePreviews(layout: layout)
+            .onChange(of: matches.count) { _, count in
+                selectedIndex = min(selectedIndex, max(0, count - 1))
             }
-            .onChange(of: appState.tabs) { _, _ in
-                selectedIndex = min(selectedIndex, max(0, matches.count - 1))
-                if !isClosing { updatePreviews(layout: layout) }
-            }
-            .onChange(of: selectedIndex) { _, _ in updatePreviews(layout: layout) }
-            .onChange(of: geometry.size) { _, _ in
-                if !isClosing { updatePreviews(layout: layout) }
-            }
+            .onChange(of: selected) { _, tab in updatePreviews(for: tab, layout: layout) }
+            .onChange(of: geometry.size) { _, _ in updatePreviews(for: selected, layout: layout) }
         }
-        .onDisappear {
-            transitionTask?.cancel()
-            previews.cancel()
-        }
+        .onDisappear { previews.cancel() }
     }
 
-    private var searchHeader: some View {
+    private func searchHeader(count: Int) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 16))
@@ -77,17 +62,17 @@ struct TabSwitcherOverlay: View {
                 .frame(width: 20)
                 .accessibilityHidden(true)
             ListSearchField(
-                text: $query,
+                text: Binding(get: { query }, set: { query = $0; selectedIndex = 0 }),
                 placeholder: language.text(.searchOpenTabs),
                 font: .systemFont(ofSize: 18, weight: .regular),
                 canFocus: { [weak appState] in appState?.presentedReaderList == .tabs },
-                onMoveUp: { select(selectedIndex - 1) },
-                onMoveDown: { select(selectedIndex + 1) },
-                onCommit: { if let tab = selectedTab { dismiss(committing: tab) } },
+                onMoveUp: { selectedIndex = max(0, selectedIndex - 1) },
+                onMoveDown: { selectedIndex = max(0, min(matches.count - 1, selectedIndex + 1)) },
+                onCommit: { if let tab = selectedTab(in: matches) { dismiss(committing: tab) } },
                 onCancel: { dismiss(committing: nil) }
             )
             .frame(height: 36)
-            ListMatchCount(count: matches.count)
+            ListMatchCount(count: count)
                 .frame(minWidth: 24, alignment: .trailing)
                 .accessibilityHidden(true)
             ListCloseButton { dismiss(committing: nil) }
@@ -99,7 +84,7 @@ struct TabSwitcherOverlay: View {
         }
     }
 
-    private var tabList: some View {
+    private func tabList(_ matches: [PDFTab], selectedID: PDFTab.ID?) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 2) {
@@ -110,30 +95,32 @@ struct TabSwitcherOverlay: View {
                             .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
                             .padding(.horizontal, 14)
                     }
-                    ForEach(Array(matches.enumerated()), id: \.element.id) { index, tab in
-                        TabSwitcherRow(tab: tab, isSelected: index == selectedIndex,
+                    ForEach(matches) { tab in
+                        let choose = {
+                            if let index = matches.firstIndex(where: { $0.id == tab.id }) { selectedIndex = index }
+                        }
+                        TabSwitcherRow(tab: tab, isSelected: tab.id == selectedID,
                                        isCurrent: tab.id == appState.selectedTabID)
                             .id(tab.id)
                             .onTapGesture(count: 2) { dismiss(committing: tab) }
-                            .onTapGesture { select(index) }
+                            .onTapGesture(perform: choose)
                             .accessibilityAddTraits(.isButton)
-                            .accessibilityAction { select(index) }
+                            .accessibilityAction { choose() }
                     }
                 }
             }
             .scrollIndicators(.hidden)
-            .onAppear { if let id = selectedTab?.id { proxy.scrollTo(id, anchor: .center) } }
-            .onChange(of: selectedTab?.id) { _, id in
-                guard let id else { return }
-                withAnimation(.easeOut(duration: reduceMotion ? 0 : 0.15)) { proxy.scrollTo(id, anchor: .center) }
+            .onAppear { if let selectedID { proxy.scrollTo(selectedID, anchor: .center) } }
+            .onChange(of: selectedID) { _, id in
+                if let id { proxy.scrollTo(id) }
             }
         }
     }
 
-    private func pagePreview(layout: TabSwitcherLayout) -> some View {
+    private func pagePreview(tab: PDFTab?, layout: TabSwitcherLayout) -> some View {
         VStack(spacing: 16) {
             ZStack {
-                if let tab = selectedTab {
+                if let tab {
                     let size = layout.paperSize(for: tab)
                     paper(tab: tab)
                         .frame(width: size.width, height: size.height)
@@ -142,14 +129,11 @@ struct TabSwitcherOverlay: View {
                         .accessibilityLabel(tab.title)
                         .accessibilityAddTraits(.isButton)
                         .accessibilityAction { dismiss(committing: tab) }
-                        .id(tab.id)
-                        .transition(.opacity)
                 }
             }
             .frame(width: layout.paperBox.width, height: layout.paperBox.height)
-            .animation(.easeOut(duration: 0.14), value: selectedTab?.id)
             Group {
-                if let tab = selectedTab, let document = tab.document, document.pageCount > 0 {
+                if let tab, let document = tab.document, document.pageCount > 0 {
                     let index = min(max(tab.snapshot?.pageIndex ?? 0, 0), document.pageCount - 1)
                     Text("\(index + 1) / \(document.pageCount)")
                         .font(.system(size: 11, design: .monospaced))
@@ -178,29 +162,19 @@ struct TabSwitcherOverlay: View {
         }
     }
 
-    private func select(_ index: Int) {
-        guard !isClosing else { return }
-        selectedIndex = min(max(index, 0), max(0, matches.count - 1))
-    }
-
-    private func updatePreviews(layout: TabSwitcherLayout) {
+    private func updatePreviews(for tab: PDFTab?, layout: TabSwitcherLayout) {
+        guard appState.presentedReaderList == .tabs else { return }
         let scale = appState.readerWindow?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-        previews.update(tabs: selectedTab.map { [$0] } ?? [], maximumPixelSize: NSSize(
+        previews.update(tabs: tab.map { [$0] } ?? [], maximumPixelSize: NSSize(
             width: layout.paperBox.width * scale,
             height: layout.paperBox.height * scale
         ))
     }
 
     private func dismiss(committing tab: PDFTab?) {
-        guard !isClosing, appState.presentedReaderList == .tabs else { return }
-        isClosing = true
+        guard appState.presentedReaderList == .tabs else { return }
         if let tab { appState.selectTab(tab.id, keepingTabSwitcherOpen: true) }
-        withAnimation(.easeOut(duration: 0.15)) { isVisible = false }
-        transitionTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(150))
-            guard !Task.isCancelled else { return }
-            appState.dismissReaderList(.tabs)
-        }
+        appState.dismissReaderList(.tabs)
     }
 }
 

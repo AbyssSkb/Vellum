@@ -48,22 +48,7 @@ public struct ContentView: View {
                 .allowsHitTesting(appState.presentedReaderList?.blocksBackgroundInteraction != true)
                 .accessibilityHidden(appState.presentedReaderList?.blocksBackgroundInteraction == true)
 
-                switch appState.presentedReaderList {
-                case .tabs:
-                    TabSwitcherOverlay()
-                        .clipped()
-                        .padding(.top, 46)
-                case .conversationHistory:
-                    AIConversationHistorySwitcherOverlay()
-                case .explanationHistory:
-                    AIExplanationHistorySwitcherOverlay()
-                case .highlights:
-                    HighlightSwitcherOverlay()
-                case .quickOpen:
-                    PDFQuickOpenOverlay(search: appState.pdfQuickOpenSearch)
-                case nil:
-                    EmptyView()
-                }
+                ReaderListOverlay()
             }
             .overlay(alignment: .top) {
                 TitlebarDragRegion(hasOpenTabs: appState.hasOpenTabs)
@@ -85,6 +70,31 @@ public struct ContentView: View {
             appState.restorePreviousTabsIfNeeded()
             appState.pdfQuickOpenSearch.startIndexing()
         }
+    }
+}
+
+struct ReaderListOverlay: View {
+    @EnvironmentObject private var appState: AppState
+
+    var body: some View {
+        Group {
+            switch appState.presentedReaderList {
+            case .tabs:
+                TabSwitcherOverlay().clipped().padding(.top, 46)
+            case .conversationHistory:
+                AIConversationHistorySwitcherOverlay()
+            case .explanationHistory:
+                AIExplanationHistorySwitcherOverlay()
+            case .highlights:
+                HighlightSwitcherOverlay()
+            case .quickOpen:
+                PDFQuickOpenOverlay(search: appState.pdfQuickOpenSearch)
+            case nil:
+                EmptyView()
+            }
+        }
+        // Escape and the same shortcut can arrive before SwiftUI draws the closed state.
+        .id(appState.readerListGeneration)
     }
 }
 
