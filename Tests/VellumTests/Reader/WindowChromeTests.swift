@@ -40,7 +40,7 @@ struct WindowChromeTests {
         #expect(abs(top.blueComponent - edge.blueComponent) < 0.02)
     }
     @Test(arguments: [false, true])
-    func chromeFramesTheEmptyCanvasButLeavesDocumentCornersSquare(hasDocument: Bool) async throws {
+    func chromeIsContinuousWhenEmptyAndPreservesTheDocumentEdge(hasDocument: Bool) async throws {
         _ = NSApplication.shared
         let preferences = try TestPreferences()
         defer { preferences.cleanup() }
@@ -75,16 +75,21 @@ struct WindowChromeTests {
             #expect(abs(a.greenComponent - b.greenComponent) < 0.01)
             #expect(abs(a.blueComponent - b.blueComponent) < 0.01)
         }
-        for x in [CGFloat(4), host.bounds.width - 4] {
-            let corner = try pixel(x: x, fromTop: 48)
-            if hasDocument {
+        if hasDocument {
+            for x in [CGFloat(4), host.bounds.width - 4] {
+                let corner = try pixel(x: x, fromTop: 48)
                 let activeTab = try pixel(x: 180, fromTop: 36)
                 let lip = try pixel(x: x, fromTop: 45)
                 expectSameColor(activeTab, lip)
                 let innerX = x < host.bounds.midX ? x + 20 : x - 20
                 expectSameColor(corner, try pixel(x: innerX, fromTop: 48))
-            } else {
-                expectSameColor(corner, try pixel(x: x, fromTop: 40))
+            }
+        } else {
+            let canvas = try pixel(x: host.bounds.midX, fromTop: 100)
+            for x in [CGFloat(4), host.bounds.midX, host.bounds.width - 4] {
+                for y: CGFloat in [23, 45.5, 46, 46.5, 48, 65] {
+                    expectSameColor(canvas, try pixel(x: x, fromTop: y))
+                }
             }
         }
     }

@@ -3,7 +3,6 @@ import SwiftUI
 struct EmptyReaderLayout {
     let scale: CGFloat
     var inset: CGFloat { 8 * scale }
-    var cornerRadius: CGFloat { 14 }
 
     init(size: CGSize) {
         scale = min(max(min(size.width / 900, size.height / 650), 0.9), 1.2)
@@ -84,7 +83,6 @@ struct EmptyReader: View {
         // Follow native window resizing without a second animation trailing its frame.
         .scaleEffect(scale)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(VellumColors.panelColor)
         .background(KeyboardCapture(appState: appState))
     }
 }

@@ -10,23 +10,11 @@ public struct ContentView: View {
     public var body: some View {
         GeometryReader { geometry in
             let emptyLayout = EmptyReaderLayout(size: geometry.size)
-            let edgeInset = emptyLayout.inset
-            // Round the empty canvas, not the corners of a full-width sheet of paper.
-            let cornerRadius: CGFloat = appState.hasOpenTabs ? 0 : emptyLayout.cornerRadius
-            let readerShape = UnevenRoundedRectangle(
-                topLeadingRadius: cornerRadius,
-                bottomLeadingRadius: 0,
-                bottomTrailingRadius: 0,
-                topTrailingRadius: cornerRadius,
-                style: .circular
-            )
 
             ZStack {
                 VStack(spacing: 0) {
                     if appState.hasOpenTabs {
-                        TabStrip(edgeInset: edgeInset)
-                    } else {
-                        VellumColors.backgroundDeepColor.frame(height: 46)
+                        TabStrip(edgeInset: emptyLayout.inset)
                     }
 
                     HStack(spacing: 0) {
@@ -36,31 +24,16 @@ public struct ContentView: View {
                         }
 
                         ReaderStack(emptyScale: emptyLayout.scale)
-                            .background(VellumColors.panelColor)
                     }
-                    .background(VellumColors.backgroundDeepColor)
-                    .clipShape(readerShape)
-                    .overlay {
-                        if !appState.hasOpenTabs {
-                            readerShape.strokeBorder(
-                                LinearGradient(colors: [VellumColors.foregroundColor.opacity(0.045),
-                                                        VellumColors.foregroundColor.opacity(0.015)],
-                                               startPoint: .top, endPoint: .bottom),
-                                lineWidth: 0.5
-                            )
-                            .allowsHitTesting(false)
-                        }
-                    }
-                    .background(VellumColors.backgroundDeepColor)
+                    .clipped()
                 }
-
                 .allowsHitTesting(appState.presentedReaderList?.blocksBackgroundInteraction != true)
                 .accessibilityHidden(appState.presentedReaderList?.blocksBackgroundInteraction == true)
 
                 switch appState.presentedReaderList {
                 case .tabs:
                     TabSwitcherOverlay()
-                        .clipShape(readerShape)
+                        .clipped()
                         .padding(.top, 46)
                 case .conversationHistory:
                     AIConversationHistorySwitcherOverlay()
@@ -80,7 +53,7 @@ public struct ContentView: View {
             }
             .foregroundStyle(VellumColors.foregroundColor)
             .tint(VellumColors.blueColor)
-            .background(VellumColors.backgroundColor)
+            .background(appState.hasOpenTabs ? VellumColors.panelColor : VellumColors.backgroundColor)
             .preferredColorScheme(.dark)
             .environment(\.appUILanguage, AppUILanguage.saved(rawValue: appLanguage))
             .background(WindowChromeConfigurator(appState: appState))
