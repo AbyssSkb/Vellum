@@ -412,7 +412,7 @@ struct PDFDictionaryInteractionTests {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: directory) }
             let mdx = directory.appendingPathComponent("fixture.mdx")
-            try MDictFixture(entries: [("hello", Data("<div style='height:300px'>Definition <a id='missing' href='entry://missing'>Missing entry</a></div>".utf8))]).data.write(to: mdx)
+            try MDictFixture(entries: [("hello", Data("<div style='height:1200px'>Definition <a id='missing' href='entry://missing'>Missing entry</a></div>".utf8))]).data.write(to: mdx)
             UserDefaults.standard.set(mdx.path, forKey: AppPreferenceKeys.dictionaryPath)
 
             view.vimLookupDictionary()
@@ -440,14 +440,76 @@ struct PDFDictionaryInteractionTests {
             #expect(overlay.alphaValue == 1)
             #expect(overlay.frame.height > 300)
 
+            let originalURL = popover.webView.url
+            let selection = view.currentSelection?.string
+            let originalFrame = overlay.frame
+            let position = try #require(try await popover.webView.evaluateJavaScript("window.scrollTo(0, 200); window.scrollY") as? Double)
+            #expect(position > 0)
             _ = try await popover.webView.evaluateJavaScript("document.getElementById('missing').click()")
-            try await waitForTestCondition("A missing entry closes the popover and shows a toast", dispatchAppKitEvents: true) {
+            try await waitForTestCondition("A missing linked entry shows a toast", dispatchAppKitEvents: true) {
                 currentToast(in: window)?.message == AppUILanguage.saved().text(.dictionaryNotFound("missing"))
             }
-            #expect(!view.isDictionaryInteractionActive)
-            #expect(overlay.superview == nil)
-            #expect(view.currentSelection == nil)
-            #expect(window.firstResponder === view)
+            #expect(view.dictionaryPopover === popover)
+            #expect(view.isDictionaryInteractionActive)
+            #expect(overlay.alphaValue == 1)
+            #expect(overlay.frame == originalFrame)
+            #expect(popover.webView.url == originalURL)
+            #expect(try await popover.webView.evaluateJavaScript("window.scrollY") as? Double == position)
+            #expect(view.currentSelection?.string == selection)
+            #expect(window.firstResponder === overlay)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func commandBracketReturnsToTheLiveEntryWithoutHijackingAnEditor(multiple: Bool) async throws {
+        try await withReader { window, view, _ in
+            let location = try #require(AppPreferences.dictionaryLocation())
+            let linked = "<input id='editor'><p>Linked definition</p>"
+            let root = "<p><a href='entry://next'>Next</a></p><input id='editor'>"
+            let data = try MDictFixture(entries: [("hello", Data(root.utf8)), ("next", Data(linked.utf8))]).data
+            try data.write(to: location)
+            let second = FileManager.default.temporaryDirectory.appendingPathComponent("VellumTrail-\(UUID().uuidString).mdx")
+            defer { try? FileManager.default.removeItem(at: second) }
+            if multiple {
+                try data.write(to: second)
+                AppPreferences.setDictionaryLocations([location, second])
+            }
+            view.vimLookupDictionary()
+            @MainActor func visibleEntry() -> DictionaryPopoverView? {
+                if let entry = view.dictionaryPopover { return entry }
+                return view.dictionaryResults?.results.first
+            }
+            try await waitForTestCondition("The source entries are ready", dispatchAppKitEvents: true) {
+                visibleEntry()?.hasPresentedEntry == true && view.dictionaryResults?.isLoading != true
+            }
+            let source = try #require(visibleEntry())
+            let sourceURL = source.webView.url
+            _ = try await source.webView.evaluateJavaScript("document.querySelector('input').value='keep this'; document.querySelector('a').click()")
+            try await waitForTestCondition("The visible definition changes", dispatchAppKitEvents: true) {
+                visibleEntry() != nil && visibleEntry() !== source
+            }
+            let target = try #require(visibleEntry())
+            let keyboard = KeyboardController(installsKeyMonitor: false)
+            let delegate = DictionaryKeyboardDelegate(reader: view)
+            keyboard.delegate = delegate
+            defer { keyboard.cancelInput() }
+            func back(_ type: NSEvent.EventType) throws -> NSEvent {
+                try #require(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: .command,
+                    timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                    characters: "[", charactersIgnoringModifiers: "[", isARepeat: false, keyCode: 33))
+            }
+            _ = try await target.webView.evaluateJavaScript("document.querySelector('input').focus()")
+            try await waitForTestCondition("The dictionary editor is focused", dispatchAppKitEvents: true) { target.isEditingContent }
+            #expect(try !keyboard.routeKeyEvent(back(.keyDown)))
+            #expect(visibleEntry() === target)
+            _ = try await target.webView.evaluateJavaScript("document.querySelector('input').blur()")
+            try await waitForTestCondition("Editing ends", dispatchAppKitEvents: true) { !target.isEditingContent }
+            #expect(try keyboard.routeKeyEvent(back(.keyDown)))
+            #expect(try keyboard.routeKeyEvent(back(.keyUp)))
+            #expect(visibleEntry() === source)
+            #expect(source.webView.url == sourceURL)
+            #expect(try await source.webView.evaluateJavaScript("document.querySelector('input').value") as? String == "keep this")
+            #expect(view.currentSelection?.string == "hello")
         }
     }
 

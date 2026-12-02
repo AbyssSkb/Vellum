@@ -4,7 +4,7 @@ import SwiftUI
 import WebKit
 
 @MainActor
-final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessageHandler {
+final class DictionaryPopoverView: NSView, DictionaryLookupPage, WKNavigationDelegate, WKScriptMessageHandler {
     // Keep one closed page ready so the next lookup can reuse WebKit's loaded resources.
     static var reusable: DictionaryPopoverView?
 
@@ -13,7 +13,14 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
     var onLookupError: ((String, Bool) -> Void)?
     var onPreferredHeightChange: ((CGFloat) -> Void)?
     var onLoadingChange: ((Bool) -> Void)?
-    var onLinkedWord: ((String, String?) -> Void)?
+    var onLinkedWord: ((String, String?, URL?) -> Void)?
+    var onBack: (() -> Void)? {
+        didSet { model.onBack = onBack }
+    }
+    var allowsEntryActions = true
+    var hasPresentedEntry: Bool { presentedEntry != nil }
+    var webViewCount: Int { 1 }
+    var failureMessage: String? { model.message }
     var onPlay: (() -> Void)?
     var onEditingBegan: (() -> Void)?
     var automaticallyPlays = true
@@ -26,6 +33,7 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
     let webView: WKWebView
     private var lookupTask: Task<Void, Never>?
     private var audioTask: Task<Void, Never>?
+    private var audioGeneration = UUID()
     private(set) var player: AVAudioPlayer?
     private var activeNavigation: WKNavigation?
     private var lookupID = UUID()
@@ -106,10 +114,10 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
     }
 
     func lookup(_ text: String) {
-        lookup(text, anchor: nil)
+        lookup(text, anchor: nil, source: nil)
     }
 
-    func lookup(_ text: String, anchor: String?) {
+    func lookup(_ text: String, anchor: String?, source: URL?) {
         let previousEntry = presentedEntry
         stop()
         presentedEntry = previousEntry
@@ -129,7 +137,7 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
         }
         model.message = nil
         let id = lookupID
-        guard let location = configuredLocation ?? AppPreferences.dictionaryLocation() else {
+        guard let location = configuredLocation ?? source ?? AppPreferences.dictionaryLocation() else {
             showMessage(language.text(.dictionaryUnavailable))
             return
         }
@@ -179,20 +187,21 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
         }
     }
 
-    func stop() {
+    func stopPlaybackAndScrolling() {
         pendingG = false
-        isEditing = false
         scrollingKeyCode = nil
         scrollingKey = nil
         scroll("cancel()")
+        stopAudio()
+    }
+
+    func stop() {
+        stopPlaybackAndScrolling()
+        isEditing = false
         lookupID = UUID()
         presentedEntry = nil
         lookupTask?.cancel()
         lookupTask = nil
-        audioTask?.cancel()
-        audioTask = nil
-        player?.stop()
-        player = nil
         activeNavigation = nil
         webView.stopLoading()
         resourceHandler.stop()
@@ -301,7 +310,7 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
                 case let .failure(error): self.navigationFailed(error)
                 case .success:
                     self.presentEntry()
-                    if self.automaticallyPlays { self.pronounce(automatically: true) }
+                    if self.automaticallyPlays, self.allowsEntryActions { self.pronounce(automatically: true) }
                 }
             }
         }
@@ -323,8 +332,9 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
             guard AppPreferences.automaticallyPronouncesDictionary(), !didAutoPronounce else { return }
         }
         let id = lookupID
+        let audio = audioGeneration
         webView.evaluateJavaScript(DictionaryPage.pronunciationScript) { [weak self] result, _ in
-            guard let self, self.lookupID == id else { return }
+            guard let self, self.lookupID == id, self.audioGeneration == audio else { return }
             if automatically {
                 guard AppPreferences.automaticallyPronouncesDictionary(), !self.didAutoPronounce else { return }
             }
@@ -354,6 +364,7 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
     }
 
     func stopAudio() {
+        audioGeneration = UUID()
         audioTask?.cancel()
         audioTask = nil
         player?.stop()
@@ -409,8 +420,9 @@ final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessage
     private var language: AppUILanguage { AppUILanguage.saved() }
 
     private func follow(_ link: (kind: String, value: String, anchor: String?)) {
+        guard allowsEntryActions else { return }
         if link.kind == "entry" {
-            if let onLinkedWord { onLinkedWord(link.value, link.anchor) } else { lookup(link.value, anchor: link.anchor) }
+            onLinkedWord?(link.value, link.anchor, location)
         } else {
             play(link.value)
         }
@@ -499,6 +511,7 @@ private final class DictionaryPopoverModel: ObservableObject {
     @Published var resourceStatus: String?
     @Published var isLoading = false
     var onDismiss: (() -> Void)?
+    @Published var onBack: (() -> Void)?
 }
 
 private struct DictionaryPopoverSurface: View {
@@ -523,6 +536,7 @@ private struct DictionaryPopoverSurface: View {
                     Text(name).font(.system(size: 11, weight: .medium)).foregroundStyle(VellumColors.mutedColor).lineLimit(1)
                     Spacer(minLength: 4)
                 } else {
+                    if let back = model.onBack { DictionaryBackButton(action: back) }
                     Text(model.word.isEmpty ? language.text(.dictionaryTitle) : model.word)
                         .font(.system(size: 13, weight: .medium)).lineLimit(1)
                     Spacer(minLength: 4)

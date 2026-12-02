@@ -167,13 +167,14 @@ struct DictionaryPronunciationTests {
         fixture.view.lookup("hello")
         try await waitForTestCondition("Dictionary navigation finished", dispatchAppKitEvents: true) { probe.finished }
         try await waitForTestCondition("Dictionary page is ready for interaction", dispatchAppKitEvents: true) { !fixture.view.isLoading }
+        var restartedLookup = false
+        fixture.view.onLinkedWord = { _, _, _ in restartedLookup = true }
         fixture.view.dismiss()
 
         _ = try await fixture.view.webView.evaluateJavaScript("location.href='\(link)';null;")
         try await waitForTestCondition("Dismissed page navigation reached the real policy delegate", dispatchAppKitEvents: true) { !probe.decidedLinks.isEmpty }
         try await fixture.drainPendingWork()
         let restartedAudio = fixture.view.player != nil
-        let restartedLookup = probe.startedEntryLookup
         #expect(!restartedAudio)
         #expect(!restartedLookup)
     }
@@ -201,7 +202,6 @@ private final class DictionaryNavigationProbe: NSObject, WKNavigationDelegate {
     let view: DictionaryPopoverView
     var finished = false
     var decidedLinks: [String] = []
-    var startedEntryLookup = false
 
     init(view: DictionaryPopoverView) { self.view = view }
 
@@ -216,7 +216,6 @@ private final class DictionaryNavigationProbe: NSObject, WKNavigationDelegate {
         view.webView(webView, decidePolicyFor: navigationAction) { [self] policy in
             if let link {
                 decidedLinks.append(link.kind)
-                if link.kind == "entry" { startedEntryLookup = view.isLoading }
             }
             decisionHandler(policy)
         }

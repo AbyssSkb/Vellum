@@ -6,6 +6,9 @@ extension VellumPDFView {
         dictionaryOverlay?.superview != nil
     }
 
+    var dictionaryPopover: DictionaryPopoverView? { dictionaryTrail?.current as? DictionaryPopoverView }
+    var dictionaryResults: DictionaryResultsView? { dictionaryTrail?.current as? DictionaryResultsView }
+
     func vimLookupDictionary() {
         guard appState == nil || appState?.activeReaderController === self else { return }
         let locations = AppPreferences.dictionaryLocations()
@@ -33,15 +36,12 @@ extension VellumPDFView {
 
         dictionaryAccessTask?.cancel()
         dictionaryAccessCompletion = nil
-        if let dictionaryResults, locations.count > 1, dictionaryResults.locations == locations {
-            dictionaryResults.lookup(text)
+        if let dictionaryTrail, dictionaryResults?.locations == locations ||
+            (locations.count == 1 && dictionaryPopover?.location == locations.first) {
+            dictionaryTrail.lookup(text)
             return
         }
-        if let dictionaryPopover, locations.count == 1, dictionaryPopover.location == locations.first {
-            dictionaryPopover.lookup(text)
-            return
-        }
-        if dictionaryPopover != nil || dictionaryResults != nil { dismissDictionaryPopover(restoreFocus: false) }
+        if dictionaryTrail != nil { dismissDictionaryPopover(restoreFocus: false) }
 
         let document = document
         installDictionaryLifecycleObservers(observeFocus: false)
@@ -73,84 +73,41 @@ extension VellumPDFView {
 
     private func presentDictionaryLookup(_ text: String) {
         guard let window else { return }
+        let trail: DictionaryLookupTrail
         if AppPreferences.dictionaryLocations().count > 1 {
-            presentDictionaryResults(text, in: window)
-            return
-        }
-
-        let popover: DictionaryPopoverView
-        if let reusable = DictionaryPopoverView.reusable,
-           reusable.location == AppPreferences.dictionaryLocation() {
-            popover = reusable
+            trail = DictionaryLookupTrail(page: DictionaryResultsView()) { DictionaryResultsView() }
         } else {
-            popover = DictionaryPopoverView()
+            let reusable = DictionaryPopoverView.reusable
+            let page = reusable?.location == AppPreferences.dictionaryLocation() ? reusable : nil
+            DictionaryPopoverView.reusable = nil
+            trail = DictionaryLookupTrail(page: page ?? DictionaryPopoverView()) { DictionaryPopoverView() }
         }
-        DictionaryPopoverView.reusable = nil
-        popover.onDismiss = { [weak self] in self?.dismissDictionaryPopover() }
-        popover.onLookupMiss = { [weak self, weak popover] word in
-            guard let self, let popover, self.dictionaryPopover === popover else { return }
-            self.dismissDictionaryPopover(restoreFocus: false)
-            self.clearTextSelectionForVimNavigation()
-            self.showNotification(AppUILanguage.saved().text(.dictionaryNotFound(word)), kind: .warning)
-        }
-        popover.onLookupError = { [weak self, weak popover] message, retainedEntry in
-            guard let self, let popover, self.dictionaryPopover === popover else { return }
+        trail.onDismiss = { [weak self] in self?.dismissDictionaryPopover() }
+        trail.onFailure = { [weak self, weak trail] message, retainedEntry in
+            guard let self, self.dictionaryTrail === trail else { return }
             if !retainedEntry {
                 self.dismissDictionaryPopover(restoreFocus: false)
                 self.clearTextSelectionForVimNavigation()
             }
             self.showNotification(message, kind: .warning)
         }
-        popover.onPreferredHeightChange = { [weak self, weak popover] height in
-            guard let self, let popover, self.dictionaryPopover === popover else { return }
+        trail.onPreferredHeightChange = { [weak self, weak trail] height in
+            guard let self, self.dictionaryTrail === trail else { return }
             self.dictionaryPreferredHeight = height
             self.updateDictionaryOverlayFrame()
             self.dictionaryOverlay?.layoutSubtreeIfNeeded()
         }
-        popover.onLoadingChange = { [weak self, weak popover] loading in
-            guard let self, let popover, self.dictionaryPopover === popover else { return }
+        trail.onLoadingChange = { [weak self, weak trail] loading in
+            guard let self, self.dictionaryTrail === trail else { return }
             if !loading { self.dictionaryOverlay?.layoutSubtreeIfNeeded() }
             // Keep WebKit visible to its renderer while preparing the first painted frame.
             self.dictionaryOverlay?.alphaValue = loading ? 0 : 1
         }
-        let overlay = AIFloatingOverlayContainerView(contentView: popover)
-        dictionaryPopover = popover
+        let overlay = AIFloatingOverlayContainerView(contentView: trail)
+        dictionaryTrail = trail
         dictionaryOverlay = overlay
-        popover.lookup(text)
-        dictionaryPreferredHeight = popover.preferredHeight
-        updateDictionaryOverlayFrame()
-        addSubview(overlay)
-        selectionEndpointOverlay?.isHidden = true
-        window.makeFirstResponder(overlay)
-        installDictionaryDismissMonitor()
-        installDictionaryLifecycleObservers()
-    }
-
-    private func presentDictionaryResults(_ text: String, in window: NSWindow) {
-        let results = DictionaryResultsView()
-        results.onDismiss = { [weak self] in self?.dismissDictionaryPopover() }
-        results.onLookupMiss = { [weak self, weak results] word in
-            guard let self, let results, self.dictionaryResults === results else { return }
-            self.dismissDictionaryPopover(restoreFocus: false)
-            self.clearTextSelectionForVimNavigation()
-            self.showNotification(AppUILanguage.saved().text(.dictionaryNotFound(word)), kind: .warning)
-        }
-        results.onPreferredHeightChange = { [weak self, weak results] height in
-            guard let self, let results, self.dictionaryResults === results else { return }
-            self.dictionaryPreferredHeight = height
-            self.updateDictionaryOverlayFrame()
-            self.dictionaryOverlay?.layoutSubtreeIfNeeded()
-        }
-        results.onLoadingChange = { [weak self, weak results] loading in
-            guard let self, let results, self.dictionaryResults === results else { return }
-            if !loading { self.dictionaryOverlay?.layoutSubtreeIfNeeded() }
-            self.dictionaryOverlay?.alphaValue = loading ? 0 : 1
-        }
-        let overlay = AIFloatingOverlayContainerView(contentView: results)
-        dictionaryResults = results
-        dictionaryOverlay = overlay
-        results.lookup(text)
-        dictionaryPreferredHeight = results.preferredHeight
+        trail.lookup(text)
+        dictionaryPreferredHeight = trail.current.preferredHeight
         updateDictionaryOverlayFrame()
         addSubview(overlay)
         selectionEndpointOverlay?.isHidden = true
@@ -161,7 +118,7 @@ extension VellumPDFView {
 
     func handleDictionaryKeyEvent(_ event: NSEvent) -> Bool {
         guard isDictionaryInteractionActive else { return false }
-        let handled = dictionaryResults?.handleKeyEvent(event) ?? dictionaryPopover?.handleKeyEvent(event) ?? false
+        let handled = dictionaryTrail?.handleKeyEvent(event) ?? false
         if handled, event.type == .keyDown, event.charactersIgnoringModifiers == "\u{1b}",
            !isDictionaryInteractionActive {
             clearTextSelectionForVimNavigation()
@@ -175,12 +132,10 @@ extension VellumPDFView {
         dictionaryAccessCompletion = nil
         dictionaryLifecycleObservers.forEach(NotificationCenter.default.removeObserver)
         dictionaryLifecycleObservers = []
-        guard dictionaryPopover != nil || dictionaryResults != nil else { return }
-        dictionaryPopover?.stop()
+        guard let dictionaryTrail else { return }
+        dictionaryTrail.stop()
         DictionaryPopoverView.reusable = dictionaryPopover
-        dictionaryPopover = nil
-        dictionaryResults?.stop()
-        dictionaryResults = nil
+        self.dictionaryTrail = nil
         if let overlay = dictionaryOverlay, let responder = window?.firstResponder as? NSView,
            responder === overlay || responder.isDescendant(of: overlay) {
             window?.makeFirstResponder(self)

@@ -8,7 +8,7 @@ import Testing
 struct DictionaryMultiLookupTests {
     @Test(.timeLimit(.minutes(1)))
     func reportsMissingPronunciationAcrossAllResults() async throws {
-        try await withDictionaries { view, first, second, _, _ in
+        try await withDictionaries { view, _, first, second, _, _ in
             AppPreferences.setDictionaryLocations([first, second])
             view.lookup("hello")
             try await waitForTestCondition("Dictionary entries finish loading", timeout: .seconds(20), dispatchAppKitEvents: true) {
@@ -25,7 +25,7 @@ struct DictionaryMultiLookupTests {
 
     @Test(.timeLimit(.minutes(1)))
     func horizontalKeysScrollTheVisibleResult() async throws {
-        try await withDictionaries { view, first, second, _, _ in
+        try await withDictionaries { view, _, first, second, _, _ in
             AppPreferences.setDictionaryLocations([first, second])
             view.lookup("tall")
             try await waitForTestCondition("Wide entries finish loading", timeout: .seconds(20), dispatchAppKitEvents: true) {
@@ -51,7 +51,7 @@ struct DictionaryMultiLookupTests {
 
     @Test(.timeLimit(.minutes(1)))
     func keyboardReachesTheEndOfLongEntries() async throws {
-        try await withDictionaries { view, first, second, _, _ in
+        try await withDictionaries { view, _, first, second, _, _ in
             AppPreferences.setDictionaryLocations([first, second])
             view.lookup("tall")
             try await waitForTestCondition("Long entries finish loading", timeout: .seconds(20), dispatchAppKitEvents: true) {
@@ -82,7 +82,7 @@ struct DictionaryMultiLookupTests {
 
     @Test(.timeLimit(.minutes(1)))
     func linkedAnchorScrollsToTheSourceDictionary() async throws {
-        try await withDictionaries { view, first, second, _, _ in
+        try await withDictionaries { view, trail, first, second, _, _ in
             AppPreferences.setDictionaryLocations([first, second])
             view.lookup("hello")
             try await waitForTestCondition("Dictionary entries finish loading", timeout: .seconds(20), dispatchAppKitEvents: true) {
@@ -91,22 +91,41 @@ struct DictionaryMultiLookupTests {
             let previous = try #require(view.results.first)
             _ = try await previous.webView.evaluateJavaScript("document.getElementById('next').click()")
             try await waitForTestCondition("Linked entries finish loading", timeout: .seconds(20), dispatchAppKitEvents: true) {
-                !view.isLoading && view.results.count == 2 && view.results.first !== previous
+                trail.current !== view
             }
-            let source = try #require(view.results.first)
-            let scroll = try #require(view.subviews.compactMap { $0 as? NSScrollView }.first)
+            let linked = try #require(trail.current as? DictionaryResultsView)
+            let source = try #require(linked.results.first)
+            let scroll = try #require(linked.subviews.compactMap { $0 as? NSScrollView }.first)
             let deadline = ContinuousClock.now.advanced(by: .seconds(5))
             while scroll.contentView.bounds.minY < 100 && ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(30))
             }
             #expect(scroll.contentView.bounds.minY > source.frame.minY + 100)
-            #expect(scroll.contentView.bounds.minY < view.results[1].frame.minY)
+            #expect(scroll.contentView.bounds.minY < linked.results[1].frame.minY)
+            let anchorPosition = scroll.contentView.bounds.origin
+            var failure: String?
+            trail.onFailure = { message, _ in failure = message }
+            _ = try await source.webView.evaluateJavaScript("document.getElementById('missing').click()")
+            try await waitForTestCondition("The absent linked word reports a miss", dispatchAppKitEvents: true) { failure != nil }
+            #expect(failure == AppUILanguage.saved().text(.dictionaryNotFound("absent")))
+            #expect(trail.current === linked)
+            #expect(scroll.contentView.bounds.origin == anchorPosition)
+
+            _ = try await source.webView.evaluateJavaScript("document.getElementById('previous').click()")
+            try await waitForTestCondition("The next link opens", dispatchAppKitEvents: true) { trail.current !== linked }
+            trail.goBack()
+            #expect(trail.current === linked)
+            #expect(linked.results.first === source)
+            #expect(scroll.contentView.bounds.origin == anchorPosition)
+            trail.goBack()
+            #expect(trail.current === view)
+            #expect(view.results.first === previous)
         }
     }
 
     @Test(.timeLimit(.minutes(1)))
     func heldVerticalKeyScrollsUntilReleased() async throws {
-        try await withDictionaries { view, first, second, _, _ in
+        try await withDictionaries { view, _, first, second, _, _ in
             AppPreferences.setDictionaryLocations([first, second])
             view.lookup("tall")
             try await waitForTestCondition("Long entries finish loading", timeout: .seconds(20), dispatchAppKitEvents: true) {
@@ -116,8 +135,9 @@ struct DictionaryMultiLookupTests {
             let scroll = try #require(view.subviews.compactMap { $0 as? NSScrollView }.first)
             #expect(try view.handleKeyEvent(keyEvent("j", in: window)))
             let initial = scroll.contentView.bounds.minY
-            try await Task.sleep(for: .milliseconds(150))
-            #expect(scroll.contentView.bounds.minY > initial + 15)
+            try await waitForTestCondition("Holding j continues beyond the initial movement", dispatchAppKitEvents: true) {
+                scroll.contentView.bounds.minY > initial + 15
+            }
             let release = try #require(NSEvent.keyEvent(with: .keyUp, location: .zero, modifierFlags: [], timestamp: 0,
                                                         windowNumber: window.windowNumber, context: nil, characters: "j",
                                                         charactersIgnoringModifiers: "j", isARepeat: false, keyCode: 0))
@@ -130,7 +150,7 @@ struct DictionaryMultiLookupTests {
 
     @Test(.timeLimit(.minutes(1)))
     func editingStopsHeldVerticalScrollBeforeKeyUp() async throws {
-        try await withDictionaries { view, first, second, _, _ in
+        try await withDictionaries { view, _, first, second, _, _ in
             AppPreferences.setDictionaryLocations([first, second])
             view.lookup("tall")
             try await waitForTestCondition("Long entries finish loading", timeout: .seconds(20), dispatchAppKitEvents: true) {
@@ -161,7 +181,7 @@ struct DictionaryMultiLookupTests {
 
     @Test(.timeLimit(.minutes(1)))
     func editingInAResultDoesNotInterceptTyping() async throws {
-        try await withDictionaries { view, first, second, _, _ in
+        try await withDictionaries { view, _, first, second, _, _ in
             AppPreferences.setDictionaryLocations([first, second])
             view.lookup("hello")
             try await waitForTestCondition("Dictionary entries finish loading", timeout: .seconds(20), dispatchAppKitEvents: true) {
@@ -179,7 +199,7 @@ struct DictionaryMultiLookupTests {
 
     @Test(.timeLimit(.minutes(1)))
     func showsEveryMatchInOrderWithIsolatedResourcesAndStorage() async throws {
-        try await withDictionaries { view, first, second, missing, broken in
+        try await withDictionaries { view, trail, first, second, missing, broken in
             AppPreferences.setDictionaryLocations([missing, broken, second, first])
             view.lookup("hello")
             try await waitForTestCondition("All dictionary lookups complete", timeout: .seconds(20), dispatchAppKitEvents: true) {
@@ -203,22 +223,23 @@ struct DictionaryMultiLookupTests {
 
             _ = try await firstPage.webView.evaluateJavaScript("document.querySelector('#next').click()")
             try await waitForTestCondition("A link looks up the word across dictionaries", timeout: .seconds(20), dispatchAppKitEvents: true) {
-                !view.isLoading && !view.results.contains { $0 === firstPage }
+                trail.current !== view
             }
-            let firstLinked = try #require(view.results.first { $0.location == first })
-            let secondLinked = try #require(view.results.first { $0.location == second })
+            let linked = try #require(trail.current as? DictionaryResultsView)
+            let firstLinked = try #require(linked.results.first { $0.location == first })
+            let secondLinked = try #require(linked.results.first { $0.location == second })
             #expect(try await firstLinked.webView.evaluateJavaScript("document.querySelector('#meaning').textContent") as? String == "first world")
             #expect(try await secondLinked.webView.evaluateJavaScript("document.querySelector('#meaning').textContent") as? String == "second world")
 
             AppPreferences.setDictionaryLocations([first, second])
-            view.lookup("hello")
+            trail.lookup("hello")
             try await waitForTestCondition("Reordered results finish", timeout: .seconds(20), dispatchAppKitEvents: true) {
-                !view.isLoading && view.results.map(\.location) == [first, second]
+                !linked.isLoading && linked.results.map(\.location) == [first, second]
             }
         }
     }
 
-    private func withDictionaries(_ body: @MainActor (DictionaryResultsView, URL, URL, URL, URL) async throws -> Void) async throws {
+    private func withDictionaries(_ body: @MainActor (DictionaryResultsView, DictionaryLookupTrail, URL, URL, URL, URL) async throws -> Void) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("VellumMulti-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -226,7 +247,7 @@ struct DictionaryMultiLookupTests {
             let directory = root.appendingPathComponent(name, isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let html = "<link rel='stylesheet' href='shared.css'><div id='meaning'>\(name)</div><a id='next' href='entry://world#anchor'>world</a><input id='input'>"
-            let world = "<div id='meaning'>\(name) world</div><div style='height:1400px'></div><div id='anchor'></div>"
+            let world = "<div id='meaning'>\(name) world</div><div style='height:1400px'></div><div id='anchor'><a id='missing' href='entry://absent'>Absent</a> <a id='previous' href='entry://hello'>Hello</a></div>"
             let tall = "<input id='input'><div style='height:2400px;width:2400px'>\(name) long entry</div><div id='end'>End</div>"
             let url = directory.appendingPathComponent("\(name).mdx")
             try MDictFixture(entries: [(includesWord ? "hello" : "other", Data(html.utf8)), ("tall", Data(tall.utf8)), ("world", Data(world.utf8))]).data.write(to: url)
@@ -250,13 +271,14 @@ struct DictionaryMultiLookupTests {
         }
         await DictionaryStore.shared.forgetAllDictionaries()
         let view = DictionaryResultsView()
-        view.frame = NSRect(x: 0, y: 0, width: 600, height: 620)
-        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        let trail = DictionaryLookupTrail(page: view) { DictionaryResultsView() }
+        trail.frame = NSRect(x: 0, y: 0, width: 600, height: 620)
+        let window = NSWindow(contentRect: trail.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.contentView = view
+        window.contentView = trail
         window.makeKeyAndOrderFront(nil)
-        defer { view.stop(); window.contentView = nil; window.close() }
-        try await body(view, first, second, missing, broken)
+        defer { trail.stop(); window.contentView = nil; window.close() }
+        try await body(view, trail, first, second, missing, broken)
     }
 
     private func keyEvent(_ key: String, type: NSEvent.EventType = .keyDown, in window: NSWindow) throws -> NSEvent {

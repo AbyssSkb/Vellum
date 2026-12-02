@@ -62,8 +62,7 @@ final class VellumPDFView: PDFView {
     let aiInteraction = AIInteractionState()
     var dictionaryAccessTask: Task<Void, Never>?
     var dictionaryAccessCompletion: (() -> Void)?
-    var dictionaryPopover: DictionaryPopoverView?
-    var dictionaryResults: DictionaryResultsView?
+    var dictionaryTrail: DictionaryLookupTrail?
     var dictionaryOverlay: NSView?
     var dictionaryPreferredHeight: CGFloat = 160
     nonisolated(unsafe) var dictionaryDismissMonitor: Any?

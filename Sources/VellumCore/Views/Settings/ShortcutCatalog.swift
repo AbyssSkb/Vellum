@@ -68,6 +68,7 @@ enum ShortcutCatalog {
                 ShortcutItem(keys: ["d", "u"], action: "Scroll half a dictionary viewport"),
                 ShortcutItem(keys: ["f", "b", "Space"], action: "Scroll a dictionary viewport"),
                 ShortcutItem(keys: ["gg", "G"], action: "Go to the top or bottom of the entry"),
+                ShortcutItem(keys: ["Cmd ["], action: "Return to the previous dictionary entry"),
                 ShortcutItem(keys: ["Esc"], action: "Close dictionary")
             ]
         ),
@@ -256,6 +257,7 @@ enum ShortcutCatalog {
                 ShortcutItem(keys: ["d", "u"], action: "滚动半个词典视口"),
                 ShortcutItem(keys: ["f", "b", "Space"], action: "滚动一个词典视口"),
                 ShortcutItem(keys: ["gg", "G"], action: "移到词条顶部或底部"),
+                ShortcutItem(keys: ["Cmd ["], action: "返回上一词条"),
                 ShortcutItem(keys: ["Esc"], action: "关闭词典")
             ]
         ),

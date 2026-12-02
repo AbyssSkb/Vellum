@@ -214,6 +214,7 @@ public enum AppText {
     case dictionaryDamaged
     case dictionaryFailed(String)
     case dictionaryAudioUnavailable
+    case dictionaryBack
     case dictionaryClose
     case doubleClickAction
     case doubleClickNone
@@ -547,6 +548,7 @@ public extension AppText {
         case .dictionaryDamaged: return "Cannot read the dictionary file"
         case .dictionaryFailed(let message): return "Dictionary lookup failed: \(message)"
         case .dictionaryAudioUnavailable: return "This pronunciation recording is unavailable."
+        case .dictionaryBack: return "Back to previous entry"
         case .dictionaryClose: return "Close dictionary"
         case .doubleClickAction: return "Double-Click Action"
         case .doubleClickNone: return "Off"
@@ -898,6 +900,7 @@ public extension AppText {
         case .dictionaryDamaged: return "无法读取词典文件"
         case .dictionaryFailed(let message): return "查词失败：\(message)"
         case .dictionaryAudioUnavailable: return "此发音录音不可用。"
+        case .dictionaryBack: return "返回上一词条"
         case .dictionaryClose: return "关闭词典"
         case .doubleClickAction: return "双击动作"
         case .doubleClickNone: return "关闭"

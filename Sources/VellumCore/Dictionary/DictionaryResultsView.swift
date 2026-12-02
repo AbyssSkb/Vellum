@@ -2,12 +2,23 @@
 import SwiftUI
 
 @MainActor
-final class DictionaryResultsView: NSView {
+final class DictionaryResultsView: NSView, DictionaryLookupPage {
     var onDismiss: (() -> Void)?
     var onLookupMiss: ((String) -> Void)?
     var onLookupError: ((String, Bool) -> Void)?
     var onPreferredHeightChange: ((CGFloat) -> Void)?
     var onLoadingChange: ((Bool) -> Void)?
+    var onLinkedWord: ((String, String?, URL?) -> Void)?
+    var onBack: (() -> Void)? {
+        didSet { header.rootView.onBack = onBack }
+    }
+    var allowsEntryActions = true {
+        didSet { results.forEach { $0.allowsEntryActions = allowsEntryActions } }
+    }
+    var isEditingContent: Bool { results.contains(where: \.isEditingContent) }
+    var hasPresentedEntry: Bool { results.contains(where: \.hasPresentedEntry) }
+    var webViewCount: Int { results.count }
+    var failureMessage: String? { results.lazy.compactMap(\.failureMessage).first }
     private(set) var preferredHeight: CGFloat = 160
     private(set) var isLoading = false
     private(set) var results: [DictionaryPopoverView] = []
@@ -55,8 +66,8 @@ final class DictionaryResultsView: NSView {
         lookup(word, anchor: nil, source: nil)
     }
 
-    private func lookup(_ word: String, anchor: String?, source: URL?) {
-        header.rootView = DictionaryResultsHeader(word: word) { [weak self] in self?.onDismiss?() }
+    func lookup(_ word: String, anchor: String?, source: URL?) {
+        header.rootView = DictionaryResultsHeader(word: word, onBack: onBack) { [weak self] in self?.onDismiss?() }
         generation = UUID()
         audioGeneration = UUID()
         stopVerticalScroll()
@@ -72,9 +83,10 @@ final class DictionaryResultsView: NSView {
         onLoadingChange?(true)
         for (location, view) in zip(locations, results) {
             view.automaticallyPlays = false
+            view.allowsEntryActions = allowsEntryActions
             view.onDismiss = { [weak self] in self?.onDismiss?() }
-            view.onLinkedWord = { [weak self, weak view] word, anchor in
-                self?.lookup(word, anchor: anchor, source: view?.location)
+            view.onLinkedWord = { [weak self] word, anchor, location in
+                self?.onLinkedWord?(word, anchor, location)
             }
             view.onPlay = { [weak self, weak view] in
                 guard let self else { return }
@@ -93,7 +105,7 @@ final class DictionaryResultsView: NSView {
                 self.finished(word, id: id)
             }
             content.addSubview(view)
-            view.lookup(word, anchor: location == source ? anchor : nil)
+            view.lookup(word, anchor: location == source ? anchor : nil, source: location)
         }
         if results.isEmpty { finished(word, id: id) }
         layoutResults()
@@ -110,19 +122,26 @@ final class DictionaryResultsView: NSView {
         if results.isEmpty { onLookupMiss?(word); return }
         onLoadingChange?(false)
         scrollToPendingAnchor(id: id)
-        if AppPreferences.automaticallyPronouncesDictionary() { playFirst(at: 0, generation: id, audio: audioGeneration) }
+        if allowsEntryActions, AppPreferences.automaticallyPronouncesDictionary() {
+            playFirst(at: 0, generation: id, audio: audioGeneration)
+        }
     }
 
     private func scrollToPendingAnchor(id: UUID) {
         guard let anchor = pendingAnchor, let view = results.first(where: { $0.location == anchor.location }) else { return }
-        pendingAnchor = nil
         view.webView.callAsyncJavaScript("return document.getElementById(anchor)?.getBoundingClientRect().top ?? null;",
                                         arguments: ["anchor": anchor.id], in: nil, in: .defaultClient) { [weak self, weak view] result in
-            guard let self, let view, self.generation == id, case let .success(value) = result,
+            guard let self, let view, self.pendingAnchor != nil, self.generation == id else { return }
+            self.pendingAnchor = nil
+            guard case let .success(value) = result,
                   let offset = value as? Double, offset.isFinite else { return }
             let point = view.webView.convert(NSPoint(x: 0, y: offset), to: self.content)
             let height = self.scrollView.contentView.bounds.height
-            let y = max(0, min(point.y, max(0, self.content.bounds.height - height)))
+            // CSS anchors can land between pixels. Use the same pixel grid as the
+            // clip view so reattaching this entry does not shift its scroll origin.
+            let alignedY = self.content.backingAlignedRect(NSRect(origin: point, size: .zero),
+                                                           options: .alignAllEdgesNearest).minY
+            let y = max(0, min(alignedY, max(0, self.content.bounds.height - height)))
             self.scrollView.contentView.scroll(to: NSPoint(x: 0, y: y))
             self.scrollView.reflectScrolledClipView(self.scrollView.contentView)
         }
@@ -142,6 +161,15 @@ final class DictionaryResultsView: NSView {
         }
     }
 
+    func stopPlaybackAndScrolling() {
+        audioGeneration = UUID()
+        pendingAnchor = nil
+        stopVerticalScroll()
+        horizontalTarget = nil
+        pendingG = false
+        results.forEach { $0.stopPlaybackAndScrolling() }
+    }
+
     func stop() {
         generation = UUID()
         audioGeneration = UUID()
@@ -157,7 +185,7 @@ final class DictionaryResultsView: NSView {
             stopVerticalScroll()
             return true
         }
-        if key != "\u{1b}", results.contains(where: \.isEditingContent) { return false }
+        if key != "\u{1b}", isEditingContent { return false }
         guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else {
             stopVerticalScroll()
             return false
@@ -250,11 +278,13 @@ final class DictionaryResultsView: NSView {
 
 private struct DictionaryResultsHeader: View {
     let word: String
+    var onBack: (() -> Void)? = nil
     let onDismiss: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
+                if let onBack { DictionaryBackButton(action: onBack) }
                 Text(word.isEmpty ? AppUILanguage.saved().text(.dictionaryTitle) : word)
                     .font(.system(size: 13, weight: .medium)).lineLimit(1)
                 Spacer(minLength: 4)
