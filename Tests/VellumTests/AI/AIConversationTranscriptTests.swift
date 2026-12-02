@@ -101,7 +101,6 @@ private final class TranscriptFixture: NSObject, WKNavigationDelegate {
             </script>
             """
         let document = AIConversationTranscriptHTML.document
-            .replacingOccurrences(of: #"<script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>"#, with: "")
             .replacingOccurrences(of: "</body>", with: instrumentation + "</body>")
         webView.loadHTMLString(document, baseURL: nil)
         try await waitForTestCondition("Conversation transcript document loaded") { self.loaded || self.loadingError != nil }

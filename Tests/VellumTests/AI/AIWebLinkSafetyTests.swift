@@ -174,8 +174,8 @@ private struct AIWebRenderingFixture {
         let document = conversation ? AIConversationTranscriptHTML.document : AIExplanationHTML.document
         // Exercise generated MathJax anchors locally without depending on the CDN.
         try await probe.load(document.replacingOccurrences(
-            of: #"<script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>"#,
-            with: ""
+            of: "<head>",
+            with: #"<head><meta http-equiv="Content-Security-Policy" content="script-src 'unsafe-inline'">"#
         ), in: webView)
     }
 

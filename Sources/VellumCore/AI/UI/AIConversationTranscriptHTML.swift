@@ -5,13 +5,6 @@ enum AIConversationTranscriptHTML {
     <head>
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width, initial-scale=1">
-      <script>
-        window.MathJax = {
-          tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']] },
-          options: { skipHtmlTags: ['script','noscript','style','textarea','pre','code'] }
-        };
-      </script>
-      <script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
       <style>
         :root { color-scheme: dark; }
         html, body {
@@ -168,11 +161,7 @@ enum AIConversationTranscriptHTML {
           html += '</div>';
           content.innerHTML = html;
           requestAnimationFrame(() => afterRender(followBottom, wasNearBottom, previousScrollY));
-          if (window.MathJax && window.MathJax.typesetPromise) {
-            window.MathJax.typesetPromise([content])
-              .then(() => { afterRender(followBottom, wasNearBottom, previousScrollY); })
-              .catch(() => { afterRender(followBottom, wasNearBottom, previousScrollY); });
-          }
+          typesetMarkdown(content, () => afterRender(followBottom, wasNearBottom, previousScrollY));
         };
         function afterRender(followBottom, wasNearBottom, previousScrollY) {
           reportContentHeight();

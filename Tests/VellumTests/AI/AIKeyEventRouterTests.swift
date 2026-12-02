@@ -99,10 +99,7 @@ struct AIKeyEventRouterTests {
         let probe = AIKeyEventNavigationProbe()
         webView.navigationDelegate = probe
         defer { view.endAIInteraction(); webView.stopLoading(); webView.navigationDelegate = nil }
-        try await probe.load(AIExplanationHTML.document.replacingOccurrences(
-            of: #"<script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>"#,
-            with: ""
-        ), in: webView)
+        try await probe.load(AIExplanationHTML.document, in: webView)
         view.aiInteraction.activeWebView = webView
         #expect(try await webView.evaluateJavaScript("scrollState.direction") as? Int == 0)
         let repeatedKeyDown = try #require(NSEvent.keyEvent(

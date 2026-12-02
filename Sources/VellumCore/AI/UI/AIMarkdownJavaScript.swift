@@ -1,5 +1,35 @@
 enum AIMarkdownJavaScript {
     static let source = #"""
+        // Native views push the first payload after navigation finishes. Formula loading
+        // must not hold up that navigation, particularly when reading saved answers offline.
+        let typesetMarkdown = (() => {
+          let engine, revision = 0;
+          return (content, afterTypeset) => {
+            const current = ++revision;
+            if (!content.querySelector('.math-display, .math-inline')) { return; }
+            if (!engine) {
+              window.MathJax = {
+                startup: { typeset: false },
+                tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']] },
+                options: { skipHtmlTags: ['script','noscript','style','textarea','pre','code'] }
+              };
+              engine = new Promise((resolve, reject) => {
+                const script = document.createElement('script');
+                script.onload = () => resolve(window.MathJax.startup.promise);
+                script.onerror = reject;
+                script.src = 'https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js';
+                document.head.appendChild(script);
+              });
+            }
+            engine.then(() => {
+              if (current === revision) {
+                return window.MathJax.typesetPromise([content]).then(() => {
+                  if (current === revision) { afterTypeset(); }
+                });
+              }
+            }).catch(() => {}); // Raw TeX remains readable when the engine is unavailable.
+          };
+        })();
         function escapeHTML(value) {
           return String(value || '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
         }
@@ -38,7 +68,7 @@ enum AIMarkdownJavaScript {
               return match;
             }
             const placeholder = `${tokenPrefix}INLINE_MATH_${tokens.length}@@`;
-            tokens.push({ placeholder, html: match });
+            tokens.push({ placeholder, html: `<span class="math-inline">${match}</span>` });
             return placeholder;
           });
           return { value, tokens };
