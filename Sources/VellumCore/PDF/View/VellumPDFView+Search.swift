@@ -336,36 +336,24 @@ final class PDFSearchController {
     }
 
     func begin() {
-        guard let pdfView, pdfView.document != nil else { return }
+        guard let pdfView, pdfView.document != nil, overlay?.ownsFocus != true else { return }
         initialSearchAnchor = nil
         pdfView.appState?.recordReadingFocusIntent(outline: false)
         let focusGeneration = pdfView.appState?.readingFocusGeneration
 
-        if overlay?.ownsFocus != true {
-            returnFocusView = pdfView.window?.firstResponder as? NSView
-        }
+        returnFocusView = pdfView.window?.firstResponder as? NSView
 
         pdfView.stopScrollAnimation()
         pdfView.stopZoomState()
         pdfView.endAIInteraction()
 
-        if !hasVisibleHighlights {
+        if overlay == nil && !hasVisibleHighlights {
             resetSearchStateForNewCommand()
         }
+        shouldCommitAfterSearch = false
         pendingSearchJumpSource = pdfView.snapshot()
 
-        let overlay = SearchCommandOverlayView(query: query)
-        overlay.frame = pdfView.bounds
-        overlay.autoresizingMask = [.width, .height]
-        overlay.onQueryChanged = { [weak self] query in
-            self?.update(query: query, resetSelection: true)
-        }
-        overlay.onCommit = { [weak self] in
-            self?.commit()
-        }
-        overlay.onCancel = { [weak self] in
-            self?.cancel()
-        }
+        let overlay = self.overlay ?? installOverlay(in: pdfView)
         overlay.canFocus = { [weak self, weak pdfView, weak overlay] in
             guard let self, let pdfView, let overlay,
                   self.overlay === overlay, overlay.superview === pdfView,
@@ -374,10 +362,6 @@ final class PDFSearchController {
                   pdfView.appState == nil || pdfView.appState?.activeReaderController === pdfView else { return false }
             return true
         }
-
-        self.overlay?.removeFromSuperview()
-        pdfView.addSubview(overlay)
-        self.overlay = overlay
 
         updateOverlayStatus()
         overlay.focus()
@@ -1107,14 +1091,22 @@ final class PDFSearchController {
         }
     }
 
-    private func ensureMiniOverlay() {
-        guard overlay == nil, let pdfView else { return }
-
+    private func installOverlay(in pdfView: VellumPDFView) -> SearchCommandOverlayView {
         let overlay = SearchCommandOverlayView(query: query)
         overlay.frame = pdfView.bounds
         overlay.autoresizingMask = [.width, .height]
+        overlay.onReopen = { [weak self] in self?.begin() }
+        overlay.onQueryChanged = { [weak self] in self?.update(query: $0, resetSelection: true) }
+        overlay.onCommit = { [weak self] in self?.commit() }
+        overlay.onCancel = { [weak self] in self?.cancel() }
         pdfView.addSubview(overlay)
         self.overlay = overlay
+        return overlay
+    }
+
+    private func ensureMiniOverlay() {
+        guard overlay == nil, let pdfView else { return }
+        let overlay = installOverlay(in: pdfView)
         overlay.update(status: overlayStatus())
         overlay.showMini(query: query.trimmingCharacters(in: .whitespacesAndNewlines))
     }
@@ -1155,6 +1147,7 @@ final class SearchCommandOverlayView: NSView, NSTextFieldDelegate {
         }
     }
 
+    var onReopen: (() -> Void)?
     var onQueryChanged: ((String) -> Void)?
     var onCommit: (() -> Void)?
     var onCancel: (() -> Void)?
@@ -1173,6 +1166,7 @@ final class SearchCommandOverlayView: NSView, NSTextFieldDelegate {
     private let progressIndicator = NSProgressIndicator()
     private var presentation: Presentation = .editing
     private var currentStatus: Status = .hint("")
+    private var savedSelection: NSRange?
 
     init(query: String) {
         super.init(frame: .zero)
@@ -1198,9 +1192,13 @@ final class SearchCommandOverlayView: NSView, NSTextFieldDelegate {
 
         let availableWidth = max(0, bounds.width - 40)
         let progressWidth: CGFloat = currentStatus.isSearching ? 20 : 0
-        // Keep the spinner's space reserved so finishing a search does not resize the input.
-        let preferredStatusWidth = max(76, measuredWidth(currentStatus.text, font: statusLabel.font) + 4 + 20)
-        let width = min(224, availableWidth)
+        // Neither composing text nor changing result counts should move the field editor.
+        let editing = presentation == .editing
+        // AppKit also insets the glyphs inside the query cell's drawing rect.
+        let compactQueryWidth = ceil(queryLabel.intrinsicContentSize.width) + 16
+        let width = min(editing ? 520 : min(340, max(224, 32 + compactQueryWidth + 10 + 76 + 12)), availableWidth)
+        let preferredStatusWidth = editing ? min(140, width * 0.35)
+            : max(76, measuredWidth(currentStatus.text, font: statusLabel.font) + 24)
         let height: CGFloat = 36
         container.frame = NSRect(x: bounds.midX - width / 2, y: 24, width: width, height: height)
         container.layer?.cornerRadius = height / 2
@@ -1222,15 +1220,23 @@ final class SearchCommandOverlayView: NSView, NSTextFieldDelegate {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        let pointInContainer = convert(point, to: container)
-        guard container.bounds.contains(pointInContainer) else { return nil }
-        return super.hitTest(point)
+        let local = container.convert(point, from: superview)
+        guard container.bounds.contains(local) else { return nil }
+        let radius = min(container.bounds.width, container.bounds.height) / 2
+        let centerX = min(max(local.x, radius), container.bounds.width - radius)
+        guard hypot(local.x - centerX, local.y - container.bounds.midY) <= container.bounds.height / 2 else { return nil }
+        return presentation == .mini ? self : super.hitTest(point)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if presentation == .mini { onReopen?() }
     }
 
     func focus() {
-        layoutSubtreeIfNeeded()
+        let selection = savedSelection
         presentation = .editing
         updatePresentation()
+        layoutSubtreeIfNeeded()
 
         let expectedResponder = window?.firstResponder
         DispatchQueue.main.async { [weak self, weak expectedResponder] in
@@ -1241,7 +1247,7 @@ final class SearchCommandOverlayView: NSView, NSTextFieldDelegate {
                   NSApp.keyWindow == nil || window.isKeyWindow,
                   window.firstResponder === expectedResponder || self.ownsFocus else { return }
             window.makeFirstResponder(self.textField)
-            self.textField.currentEditor()?.selectedRange = NSRange(
+            self.textField.currentEditor()?.selectedRange = selection ?? NSRange(
                 location: self.textField.stringValue.utf16.count,
                 length: 0
             )
@@ -1263,6 +1269,7 @@ final class SearchCommandOverlayView: NSView, NSTextFieldDelegate {
     }
 
     func showMini(query: String) {
+        if presentation == .editing { savedSelection = textField.currentEditor()?.selectedRange }
         queryLabel.stringValue = query
         presentation = .mini
         updatePresentation()
@@ -1449,6 +1456,10 @@ private final class SearchCommandTextField: NSTextField {
     var onCancel: (() -> Void)?
 
     override func keyDown(with event: NSEvent) {
+        if let editor = currentEditor() as? NSTextView, editor.hasMarkedText() {
+            super.keyDown(with: event)
+            return
+        }
         switch event.keyCode {
         case 36, 76:
             onCommit?()
