@@ -71,11 +71,14 @@ struct HighlightSwitcherTests {
         }
         let field = try await fixture.show()
         #expect(fixture.state.highlightItems.count == 2)
+        let fieldFrame = field.convert(field.bounds, to: nil)
         field.stringValue = "beta"
         field.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: field))
         fixture.host.layoutSubtreeIfNeeded()
         await nextTestMainQueueTurn()
         await nextTestMainQueueTurn()
+        fixture.host.layoutSubtreeIfNeeded()
+        #expect(field.convert(field.bounds, to: nil) == fieldFrame)
 
         #expect(field.performCommand(#selector(NSResponder.insertNewline(_:))))
         #expect(fixture.state.presentedReaderList != .highlights)

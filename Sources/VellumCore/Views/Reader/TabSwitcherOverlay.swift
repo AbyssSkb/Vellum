@@ -16,8 +16,7 @@ struct TabSwitcherOverlay: View {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return appState.tabs }
         return appState.tabs.filter {
-            $0.title.localizedCaseInsensitiveContains(term)
-                || ($0.url?.lastPathComponent.localizedCaseInsensitiveContains(term) ?? false)
+            ($0.url?.path ?? $0.title).localizedCaseInsensitiveContains(term)
         }
     }
 

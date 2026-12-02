@@ -117,7 +117,7 @@ private struct AIHistorySwitcherOverlay: View {
     }
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .top) {
             Rectangle()
                 .fill(VellumColors.backgroundDeepColor.opacity(0.48))
                 .ignoresSafeArea()
@@ -146,6 +146,7 @@ private struct AIHistorySwitcherOverlay: View {
             }
             .shadow(color: .black.opacity(0.26), radius: 18, y: 8)
             .padding(.horizontal, 28)
+            .padding(.top, 76)
         }
         .transition(.opacity.combined(with: .scale(scale: 0.985)))
         .onChange(of: query) { _, _ in

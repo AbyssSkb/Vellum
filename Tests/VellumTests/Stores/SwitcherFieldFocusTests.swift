@@ -6,6 +6,47 @@ import Testing
 @MainActor
 @Suite("Switcher field focus")
 struct SwitcherFieldFocusTests {
+    @Test(arguments: [ReaderList.conversationHistory, .explanationHistory])
+    func historySearchKeepsItsPositionAsSixRowsFilterToOneOrNone(mode: ReaderList) async throws {
+        _ = NSApplication.shared
+        let preferences = try TestPreferences()
+        defer { preferences.cleanup() }
+        let state = makeTestAppState(defaults: preferences.defaults)
+        for index in 1...6 {
+            let text = "Passage \(index)"
+            let context = AIExplanationContext(selectedText: text, currentParagraph: nil, nearbyText: "",
+                                               fileName: "sample.pdf", directoryName: nil, outlineTitle: nil, pageNumbers: [index])
+            state.aiConversationHistory.append(.init(id: UUID(), context: context, messages: [], updatedAt: Date()))
+            state.aiExplanationHistory.append(.init(id: UUID(), selectedText: text, explanation: "Answer",
+                                                     fileName: "sample.pdf", pageNumbers: [index], updatedAt: Date()))
+        }
+        state.presentReaderList(mode)
+        let content = mode == .conversationHistory ? AnyView(AIConversationHistorySwitcherOverlay())
+                                                   : AnyView(AIExplanationHistorySwitcherOverlay())
+        let host = NSHostingView(rootView: content.environmentObject(state))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 620),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.contentView = nil; window.close() }
+        host.layoutSubtreeIfNeeded()
+        func descendant<T: NSView>(_ type: T.Type, of view: NSView) -> T? {
+            (view as? T) ?? view.subviews.lazy.compactMap { descendant(type, of: $0) }.first
+        }
+        let field = try #require(descendant(ListSearchTextField.self, of: host))
+        let list = try #require(descendant(NSScrollView.self, of: host))
+        let original = field.convert(field.bounds, to: nil)
+        let fullHeight = list.bounds.height
+        for query in ["Passage 6", "not in history", ""] {
+            field.stringValue = query
+            field.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: field))
+            await nextTestMainQueueTurn()
+            host.layoutSubtreeIfNeeded()
+            #expect(query.isEmpty ? list.bounds.height == fullHeight : list.bounds.height < fullHeight)
+            #expect(field.convert(field.bounds, to: nil) == original)
+        }
+    }
+
     @Test(arguments: [false, true])
     func updatingASwitcherDoesNotReclaimAnotherResponder(history: Bool) async throws {
         _ = NSApplication.shared

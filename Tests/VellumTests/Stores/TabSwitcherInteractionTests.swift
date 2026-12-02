@@ -30,6 +30,20 @@ struct TabSwitcherInteractionTests {
     }
 
     @Test
+    func folderQueryOpensTheRightCopyOfASameNamedPDF() async throws {
+        let fixture = try Fixture(paths: ["项目甲/报告", "项目乙/报告"])
+        defer { fixture.close() }
+        let field = try await fixture.readySearchField()
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        editor.insertText("项目乙", replacementRange: NSRange(location: NSNotFound, length: 0))
+        await fixture.drainUpdates()
+        #expect(field.delegate?.control?(field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))) == true)
+        try await waitForTestCondition("The folder query opens the second report") {
+            fixture.state.presentedReaderList == nil && fixture.state.selectedTabID == fixture.tabs[1].id
+        }
+    }
+
+    @Test
     func noMatchingSearchReturnStaysOpenAndEscapeRestoresOriginalFocus() async throws {
         let fixture = try Fixture()
         defer { fixture.close() }
@@ -136,11 +150,11 @@ struct TabSwitcherInteractionTests {
         let originalFocus = FocusView(frame: .zero)
         let host: NSHostingView<AnyView>
 
-        init() throws {
+        init(paths: [String] = ["first", "second"]) throws {
             _ = NSApplication.shared
             preferences = try TestPreferences()
             state = makeTestAppState(defaults: preferences.defaults)
-            tabs = ["first", "second"].map { name in
+            tabs = paths.map { name in
                 let document = PDFDocument()
                 let page = PDFPage()
                 page.setBounds(NSRect(x: 0, y: 0, width: 612, height: 792), for: .mediaBox)
