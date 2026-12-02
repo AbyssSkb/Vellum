@@ -409,15 +409,15 @@ struct AIConfiguration: Sendable {
     }
 
     var chatCompletionsURL: URL {
-        endpointURL("chat/completions")
+        AIProviderEndpoint.route(.chatCompletions, from: baseURL)
     }
 
     var messagesURL: URL {
-        endpointURL("messages")
+        AIProviderEndpoint.route(.messages, from: baseURL)
     }
 
     var modelsURL: URL {
-        endpointURL("models")
+        AIProviderEndpoint.route(.models, from: baseURL)
     }
 
     var supportsSiliconFlowThinkingControls: Bool {
@@ -430,27 +430,5 @@ struct AIConfiguration: Sendable {
 
     var codexProfile: String {
         apiKey
-    }
-
-    private func endpointURL(_ endpoint: String) -> URL {
-        var url = baseURL
-        let components = url.pathComponents.filter { $0 != "/" }
-        let endpointComponents = endpoint.split(separator: "/").map(String.init)
-
-        if components.suffix(endpointComponents.count).elementsEqual(endpointComponents) {
-            return url
-        }
-
-        if components.suffix(2).elementsEqual(["chat", "completions"]) {
-            url.deleteLastPathComponent()
-            url.deleteLastPathComponent()
-        } else if components.last == "models" || components.last == "messages" {
-            url.deleteLastPathComponent()
-        }
-
-        for component in endpointComponents {
-            url.appendPathComponent(component)
-        }
-        return url
     }
 }

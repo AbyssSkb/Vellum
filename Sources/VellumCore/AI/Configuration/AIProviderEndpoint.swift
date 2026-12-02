@@ -24,6 +24,27 @@ struct AIProviderEndpoint {
         self.origin = "\(scheme)://\(host.contains(":") ? "[\(host)]" : host):\(port)"
     }
 
+    enum Route: String {
+        case chatCompletions = "chat/completions"
+        case messages, models
+    }
+
+    static func route(_ route: Route, from baseURL: URL) -> URL {
+        var url = baseURL
+        let components = url.pathComponents.filter { $0 != "/" }
+        let endpoint = route.rawValue.split(separator: "/").map(String.init)
+        if components.suffix(endpoint.count).elementsEqual(endpoint) { return url }
+
+        if components.suffix(2).elementsEqual(["chat", "completions"]) {
+            url.deleteLastPathComponent()
+            url.deleteLastPathComponent()
+        } else if components.last == "models" || components.last == "messages" {
+            url.deleteLastPathComponent()
+        }
+        for component in endpoint { url.appendPathComponent(component) }
+        return url
+    }
+
     private static func isLoopback(_ host: String) -> Bool {
         if host == "localhost" || host == "localhost." { return true }
         if host.contains(":") { return IPv6Address(host) == .loopback }
