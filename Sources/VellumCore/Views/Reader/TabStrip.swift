@@ -4,16 +4,19 @@ struct TabStrip: View {
     @Environment(\.appUILanguage) private var language
     @EnvironmentObject private var appState: AppState
     let edgeInset: CGFloat
+    let outlineWidth: CGFloat
     private let preferredTabWidth: CGFloat = 220
     static let canvasLipHeight: CGFloat = 3
 
     var body: some View {
         HStack(spacing: 10) {
-            Color.clear
-                .frame(width: 84)
-                .accessibilityHidden(true)
-
-            SidebarToggleButton()
+            HStack(spacing: 10) {
+                Color.clear
+                    .frame(width: 84)
+                    .accessibilityHidden(true)
+                SidebarToggleButton()
+            }
+            .frame(width: outlineWidth > 0 ? outlineWidth - 10 : nil, alignment: .leading)
 
             GeometryReader { geometry in
                 let tabWidth = tabWidth(
@@ -46,7 +49,6 @@ struct TabStrip: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             }
             .frame(height: 46)
-            .padding(.leading, appState.isOutlineVisible ? 122 : 0)
             .layoutPriority(1)
 
             HighlightToolbar()

@@ -298,7 +298,7 @@ struct WindowChromeTests {
             window.isReleasedWhenClosed = false
             host = NSHostingView(rootView: AnyView(
                 VStack(spacing: 0) {
-                    TabStrip(edgeInset: inset)
+                    TabStrip(edgeInset: inset, outlineWidth: 0)
                     VellumColors.panelColor
                 }
                 .overlay(alignment: .top) { TitlebarDragRegion(hasOpenTabs: true).frame(height: 46) }

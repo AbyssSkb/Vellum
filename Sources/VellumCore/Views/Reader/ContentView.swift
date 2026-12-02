@@ -4,23 +4,41 @@ import SwiftUI
 public struct ContentView: View {
     @EnvironmentObject private var appState: AppState
     @AppStorage(AppPreferenceKeys.appLanguage) private var appLanguage = AppUILanguage.systemDefault().rawValue
+    @AppStorage(AppPreferenceKeys.outlineWidth) private var preferredOutlineWidth = 256.0
+    @GestureState private var outlineDragOffset: CGFloat = 0
 
     public init() {}
 
     public var body: some View {
         GeometryReader { geometry in
             let emptyLayout = EmptyReaderLayout(size: geometry.size)
+            let maximumWidth = min(520, geometry.size.width / 2)
+            let clamped = { (width: CGFloat) in min(maximumWidth, max(200, width)) }
+            let restingWidth = clamped(preferredOutlineWidth)
+            let outlineWidth = clamped(restingWidth + outlineDragOffset)
 
             ZStack {
                 VStack(spacing: 0) {
                     if appState.hasOpenTabs {
-                        TabStrip(edgeInset: emptyLayout.inset)
+                        TabStrip(edgeInset: emptyLayout.inset, outlineWidth: appState.isOutlineVisible ? outlineWidth : 0)
                     }
 
                     HStack(spacing: 0) {
                         if appState.isOutlineVisible, appState.hasOpenTabs {
                             OutlineSidebar(tab: appState.selectedTab)
-                                .frame(width: 256)
+                                .frame(width: outlineWidth)
+                                .overlay(alignment: .trailing) {
+                                    OutlineResizeGrip(width: outlineWidth) { delta in
+                                        preferredOutlineWidth = clamped(restingWidth + delta)
+                                    }
+                                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                                        .updating($outlineDragOffset) { value, offset, _ in
+                                            offset = value.translation.width
+                                        }
+                                        .onEnded { value in
+                                            preferredOutlineWidth = clamped(restingWidth + value.translation.width)
+                                        })
+                                }
                         }
 
                         ReaderStack(emptyScale: emptyLayout.scale)
@@ -67,6 +85,36 @@ public struct ContentView: View {
             appState.restorePreviousTabsIfNeeded()
             appState.pdfQuickOpenSearch.startIndexing()
         }
+    }
+}
+
+private struct OutlineResizeGrip: View {
+    @Environment(\.appUILanguage) private var language
+    @State private var hovered = false
+    let width: CGFloat
+    let adjust: (CGFloat) -> Void
+
+    var body: some View {
+        Color.clear
+            .frame(width: 8)
+            .overlay(alignment: .trailing) {
+                Rectangle()
+                    .fill(hovered ? VellumColors.blueColor : VellumColors.borderColor)
+                    .frame(width: 1)
+            }
+            .contentShape(Rectangle())
+            .pointerStyle(.columnResize)
+            .onHover { hovered = $0 }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(language.text(.contentsWidth))
+            .accessibilityValue(Text(verbatim: "\(Int(width.rounded()))"))
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: adjust(24)
+                case .decrement: adjust(-24)
+                @unknown default: break
+                }
+            }
     }
 }
 

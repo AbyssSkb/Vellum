@@ -173,6 +173,7 @@ public enum AppText {
     case command
     case connectedNoModels
     case contents
+    case contentsWidth
     case currentModel
     case currentTab
     case currentVersion
@@ -505,6 +506,7 @@ public extension AppText {
         case .command: return "Command"
         case .connectedNoModels: return "Connected. No models returned."
         case .contents: return "Contents"
+        case .contentsWidth: return "Contents sidebar width"
         case .currentModel: return "Current Model"
         case .currentTab: return "Current Tab"
         case .currentVersion: return "Current Version"
@@ -855,6 +857,7 @@ public extension AppText {
         case .command: return "命令"
         case .connectedNoModels: return "已连接，但没有返回模型。"
         case .contents: return "目录"
+        case .contentsWidth: return "目录宽度"
         case .currentModel: return "当前模型"
         case .currentTab: return "当前标签页"
         case .currentVersion: return "当前版本"

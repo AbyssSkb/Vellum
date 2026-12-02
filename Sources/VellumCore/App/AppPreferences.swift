@@ -14,6 +14,7 @@ public enum AppPreferenceKeys {
     public static let aiExplanationAutoPronunciationEnabled = "VellumAIExplanationAutoPronunciationEnabled"
     public static let aiExplanationAutoPronunciationAccent = "VellumAIExplanationAutoPronunciationAccent"
     public static let restorePreviousTabs = "VellumRestorePreviousTabs"
+    static let outlineWidth = "VellumOutlineWidth"
     public static let openFileZoomBehavior = "VellumOpenFileZoomBehavior"
 }
 
