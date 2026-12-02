@@ -160,11 +160,13 @@ final class PageOverviewOverlayView: NSView {
     private let backdrop = CALayer()
     private var entryPageRect: NSRect?
     private let readerPageSize: NSSize?
-    private var presented = false
+    private var displayedIndex: Int?
     private var papers: [Int: CALayer] = [:]
     private let positionLabel = NSTextField(labelWithString: "")
     private let previousButton = NSButton()
     private let nextButton = NSButton()
+    private let loadingIndicator = NSProgressIndicator()
+    private var delayedIndicator: DispatchWorkItem?
     private(set) var dismissed = false
     private var transitionGeneration = 0
     private static let transitionKey = "galleryTransition"
@@ -193,6 +195,11 @@ final class PageOverviewOverlayView: NSView {
         positionLabel.alignment = .center
         positionLabel.alphaValue = 0
         addSubview(positionLabel)
+        loadingIndicator.style = .spinning
+        loadingIndicator.controlSize = .mini
+        loadingIndicator.isHidden = true
+        loadingIndicator.setAccessibilityLabel(AppUILanguage.saved().text(.loading))
+        addSubview(loadingIndicator)
         for (button, symbol, action) in [
             (previousButton, "chevron.left", #selector(previousPage)),
             (nextButton, "chevron.right", #selector(nextPage))
@@ -212,6 +219,7 @@ final class PageOverviewOverlayView: NSView {
             name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil
         )
         updateVisibleIndexes()
+        updateSelectionControls()
     }
 
     required init?(coder: NSCoder) { nil }
@@ -219,14 +227,17 @@ final class PageOverviewOverlayView: NSView {
     func update(selectedIndex: Int) {
         guard !dismissed else { return }
         let previousIndex = self.selectedIndex
-        if !presented { entryPageRect = nil }
+        if displayedIndex == nil { entryPageRect = nil }
+        clearLoadingIndicator()
         self.selectedIndex = selectedIndex
         updateVisibleIndexes()
+        updateSelectionControls()
         layoutPapers(animated: true, enteringFrom: previousIndex)
         updateThumbnails()
     }
 
     func dismiss(animated: Bool = true, to pageRect: NSRect? = nil) {
+        clearLoadingIndicator()
         if !animated {
             dismissed = true
             thumbnails.cancel()
@@ -236,14 +247,14 @@ final class PageOverviewOverlayView: NSView {
         guard !dismissed else { return }
         dismissed = true
         thumbnails.cancel()
-        guard presented, !reducesMotion, window?.isVisible == true else {
+        guard displayedIndex != nil, !reducesMotion, window?.isVisible == true else {
             removeFromSuperview()
             return
         }
         let returnSize = pageRect?.size ?? .zero
         let returnRasterScale = min(1, max(bounds.width, bounds.height) * 2 / max(returnSize.width, returnSize.height, 1))
             * (window?.backingScaleFactor ?? 2)
-        guard let pageRect, !pageRect.isEmpty, let selectedPaper = papers[selectedIndex],
+        guard displayedIndex == selectedIndex, let pageRect, !pageRect.isEmpty, let selectedPaper = papers[selectedIndex],
               let contents = selectedPaper.sublayers?.first?.contents,
               CFGetTypeID(contents as CFTypeRef) == CGImage.typeID,
               CGFloat((contents as! CGImage).width) + 1 >= ceil(pageRect.width * returnRasterScale),
@@ -328,7 +339,10 @@ final class PageOverviewOverlayView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        guard window != nil, !dismissed else { return }
+        guard window != nil, !dismissed else {
+            clearLoadingIndicator()
+            return
+        }
         layoutPapers(animated: false)
         updateThumbnails()
     }
@@ -340,7 +354,8 @@ final class PageOverviewOverlayView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        guard !dismissed else { return }
+        // While the target is pending the papers still depict the previous selection.
+        guard !dismissed, displayedIndex == selectedIndex else { return }
         let point = convert(event.locationInWindow, from: nil)
         var hit = layer?.presentation()?.hitTest(point) ?? layer?.hitTest(point)
         while let candidate = hit {
@@ -361,6 +376,36 @@ final class PageOverviewOverlayView: NSView {
         visibleIndexes = PageOverviewWindow.slots(
             selectedIndex: selectedIndex, pageCount: document.pageCount, visibleCount: visibleCount
         ).compactMap(\.self)
+    }
+
+    private func updateSelectionControls() {
+        let language = AppUILanguage.saved()
+        let count = document.pageCount
+        positionLabel.stringValue = "\(selectedIndex + 1)  /  \(count)"
+        positionLabel.setAccessibilityLabel(language.text(.pageOverviewPosition(selectedIndex + 1, count)))
+        previousButton.isEnabled = selectedIndex > 0
+        nextButton.isEnabled = selectedIndex + 1 < count
+        previousButton.setAccessibilityLabel(language.text(.pageOverviewPosition(max(1, selectedIndex), count)))
+        nextButton.setAccessibilityLabel(language.text(.pageOverviewPosition(min(count, selectedIndex + 2), count)))
+    }
+
+    private func scheduleLoadingIndicator() {
+        guard delayedIndicator == nil, window != nil else { return }
+        let item = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.loadingIndicator.isHidden = false
+            self.loadingIndicator.startAnimation(nil)
+        }
+        delayedIndicator = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: item)
+    }
+
+    private func clearLoadingIndicator() {
+        guard let delayedIndicator else { return }
+        delayedIndicator.cancel()
+        self.delayedIndicator = nil
+        loadingIndicator.stopAnimation(nil)
+        loadingIndicator.isHidden = true
     }
 
     // Each neighbor is rendered at its full, unscaled size so promotion stays crisp.
@@ -403,11 +448,21 @@ final class PageOverviewOverlayView: NSView {
 
     private func layoutPapers(animated: Bool, enteringFrom previousIndex: Int? = nil) {
         guard !dismissed, bounds.width > 24, bounds.height > 24 else { return }
+        positionLabel.frame = NSRect(x: bounds.midX - 46, y: 24, width: 92, height: 20)
+        previousButton.frame = NSRect(x: bounds.midX - 94, y: 16, width: 36, height: 36)
+        nextButton.frame = NSRect(x: bounds.midX + 58, y: 16, width: 36, height: 36)
+        loadingIndicator.frame = NSRect(x: bounds.midX + 44, y: 28, width: 12, height: 12)
         // Keep the previous paper in place until the requested page can replace it.
-        guard !presented || thumbnails.images[selectedIndex] != nil else { return }
+        let targetReady = thumbnails.images[selectedIndex] != nil
+        if displayedIndex != nil, !targetReady {
+            scheduleLoadingIndicator()
+            return
+        }
+        clearLoadingIndicator()
         transitionGeneration += 1
         let generation = transitionGeneration
-        let startsEntry = !presented && thumbnails.images[selectedIndex] != nil
+        let startsEntry = displayedIndex == nil && targetReady
+        if targetReady { displayedIndex = selectedIndex }
         let sourceRect = startsEntry ? entryPageRect : nil
         let duration = sourceRect == nil ? 0.26 : 0.34
         let animate = (animated || startsEntry) && !reducesMotion && window?.isVisible == true
@@ -415,7 +470,6 @@ final class PageOverviewOverlayView: NSView {
         CATransaction.setDisableActions(true)
         backdrop.frame = bounds
         if startsEntry {
-            presented = true
             entryPageRect = nil
             alphaValue = 1
             backdrop.opacity = 1
@@ -500,15 +554,6 @@ final class PageOverviewOverlayView: NSView {
                 shade.removeAnimation(forKey: Self.transitionKey)
             }
         }
-        positionLabel.stringValue = "\(selectedIndex + 1)  /  \(document.pageCount)"
-        positionLabel.setAccessibilityLabel(AppUILanguage.saved().text(.pageOverviewPosition(selectedIndex + 1, document.pageCount)))
-        positionLabel.frame = NSRect(x: bounds.midX - 46, y: 24, width: 92, height: 20)
-        previousButton.frame = NSRect(x: bounds.midX - 94, y: 16, width: 36, height: 36)
-        nextButton.frame = NSRect(x: bounds.midX + 58, y: 16, width: 36, height: 36)
-        previousButton.isEnabled = selectedIndex > 0
-        nextButton.isEnabled = selectedIndex + 1 < document.pageCount
-        previousButton.setAccessibilityLabel(AppUILanguage.saved().text(.pageOverviewPosition(max(1, selectedIndex), document.pageCount)))
-        nextButton.setAccessibilityLabel(AppUILanguage.saved().text(.pageOverviewPosition(min(document.pageCount, selectedIndex + 2), document.pageCount)))
         CATransaction.commit()
         if animate {
             DispatchQueue.main.asyncAfter(deadline: .now() + duration + 0.02) { [weak self] in

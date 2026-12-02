@@ -271,6 +271,8 @@ struct PageOverviewGalleryTests {
         #expect(controller.selectedIndex == 3)
         #expect(loader.images[3] == nil)
         let retained = try #require(overlay.layer?.sublayers?.first { $0.name == "page-0" })
+        let indicator = try #require(overlay.subviews.compactMap { $0 as? NSProgressIndicator }.first)
+        try await waitForTestCondition("Retained paper is marked as loading") { !indicator.isHidden }
         #expect(retained.opacity == 1)
 
         queue.isSuspended = false
@@ -278,8 +280,86 @@ struct PageOverviewGalleryTests {
             let hasOldPaper = overlay.layer?.sublayers?.contains { $0.name == "page-0" } == true
             return loader.images[3] != nil && !hasOldPaper
         }
+        #expect(indicator.isHidden)
         let selected = try #require(overlay.layer?.sublayers?.first { $0.name == "page-3" })
         #expect(selected.opacity == 1)
+    }
+
+    @Test
+    func pendingTargetDrivesControlsAndCommitsDespiteClickOnRetainedPaper() async throws {
+        _ = NSApplication.shared
+        let document = PDFDocument()
+        for index in 0..<3 {
+            let page = PDFPage()
+            page.setBounds(NSRect(x: 0, y: 0, width: 612, height: 792), for: .mediaBox)
+            document.insert(page, at: index)
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let reader = VellumPDFView(frame: window.contentView!.bounds)
+        window.contentView = reader
+        reader.displayMode = .singlePageContinuous
+        reader.document = document
+        reader.autoScales = false
+        reader.scaleFactor = 1
+        reader.layoutDocumentView()
+        reader.centerBothAxes(on: reader.pageCenterDestination(for: try #require(document.page(at: 0))))
+        window.orderFront(nil)
+
+        let queue = OperationQueue()
+        let loader = PageOverviewThumbnailLoader(queue: queue)
+        let overlay = PageOverviewOverlayView(document: document, selectedIndex: 0, columns: 3,
+                                              thumbnailLoader: loader)
+        overlay.frame = reader.bounds
+        reader.addSubview(overlay)
+        reader.pageOverviewController = PageOverviewController(overlay: overlay, originalIndex: 0,
+                                                             selectedIndex: 0, pageCount: 3, columns: 3)
+        defer {
+            reader.cancelPageOverview()
+            queue.isSuspended = false
+            window.contentView = nil
+            window.close()
+        }
+        try await waitForTestCondition("The first two papers are ready") { loader.images[1] != nil }
+        queue.isSuspended = true
+        let indicator = try #require(overlay.subviews.compactMap { $0 as? NSProgressIndicator }.first)
+        let label = try #require(overlay.subviews.compactMap { $0 as? NSTextField }.first)
+        let buttons = overlay.subviews.compactMap { $0 as? NSButton }.sorted { $0.frame.minX < $1.frame.minX }
+        let previous = try #require(buttons.first)
+        let next = try #require(buttons.last)
+        let language = AppUILanguage.saved()
+
+        #expect(reader.movePageOverview(.next)) // Cached page 2.
+        #expect(reader.movePageOverview(.next)) // Page 3 is not rendered.
+        #expect(label.stringValue == "3  /  3")
+        #expect(label.accessibilityLabel() == language.text(.pageOverviewPosition(3, 3)))
+        #expect(previous.isEnabled && !next.isEnabled)
+        #expect(previous.accessibilityLabel() == language.text(.pageOverviewPosition(2, 3)))
+        #expect(indicator.isHidden)
+        previous.performClick(nil)
+        #expect(label.stringValue == "2  /  3")
+        #expect(next.isEnabled)
+        #expect(next.accessibilityLabel() == language.text(.pageOverviewPosition(3, 3)))
+        // Returning to a ready page cancels the delayed indicator as well as the render.
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(indicator.isHidden)
+
+        next.performClick(nil)
+        try await waitForTestCondition("The pending final page is distinguished") { !indicator.isHidden }
+        let paper = try #require(overlay.layer?.sublayers?.first { $0.name == "page-1" })
+        let center = overlay.convert((paper.presentation() ?? paper).position, to: nil)
+        let click = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: center, modifierFlags: [],
+                                                   timestamp: 0, windowNumber: window.windowNumber,
+                                                   context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        overlay.mouseDown(with: click)
+        #expect(reader.pageOverviewController?.selectedIndex == 2)
+        #expect(loader.images[2] == nil)
+        reader.finishPageOverview()
+        try await waitForTestCondition("The pending target is committed without waiting for its thumbnail") {
+            overlay.dismissed && reader.snapshot()?.pageIndex == 2
+        }
+        #expect(indicator.isHidden)
     }
 
     @Test(.enabled("Requires gallery animations") {
