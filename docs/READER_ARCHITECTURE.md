@@ -1,6 +1,6 @@
 # Reader state and ownership
 
-Vellum keeps a PDF view mounted for each loaded tab. Selecting a tab and giving its view keyboard focus happen at different times. Start with the state that owns the behavior you want to change.
+Vellum creates a native PDF reader the first time a tab is selected. Selecting a tab and giving its reader keyboard focus happen at different times.
 
 | Question | Where to look |
 | --- | --- |
@@ -13,7 +13,7 @@ Vellum keeps a PDF view mounted for each loaded tab. Selecting a tab and giving 
 
 1. AppKit and SwiftUI deliver file URLs to [OpenURLRelay](../Sources/VellumCore/App/OpenURLRelay.swift). It buffers early deliveries and suppresses duplicates. The application binds the relay when its state is ready.
 2. [AppState's tab operations](../Sources/VellumCore/Stores/AppState+Tabs.swift) reuse an existing tab or ask the loader for a document, update the selection, and persist the session.
-3. [ReaderStack](../Sources/VellumCore/Views/Reader/ReaderStack.swift) makes the selected reader visible. The bridge binds the document and registers the active reader. The old tab keeps its own view and reading position.
+3. [ReaderStack](../Sources/VellumCore/Views/Reader/ReaderStack.swift) shows the selected reader. The previous reader stays ready for a quick switch back. Older tabs can release their rendering surfaces without reopening the file or losing their reading position, text selection or search match. A live search, gallery, password prompt or AI interaction keeps its document attached.
 
 ## Follow a late callback
 

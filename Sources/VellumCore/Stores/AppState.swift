@@ -41,6 +41,7 @@ public final class AppState: ObservableObject {
     var unresolvedSession: PersistedAppSession?
 
     weak var activeReaderController: ReaderController?
+    weak var previousReaderDocument: PDFDocument?
     weak var activeOutlineView: PDFOutlineKeyView?
     var requestsOutlineFocus = true
     weak var readerWindow: NSWindow? {

@@ -5,12 +5,12 @@ import SwiftUI
 
 enum PendingRestoreAction {
     case initial(generation: Int)
-    case snapshot(snapshot: ReaderSnapshot, page: PDFPage, generation: Int)
+    case snapshot(snapshot: ReaderSnapshot, page: PDFPage, previousLayout: VellumPDFView.ViewportLayout? = nil, generation: Int)
 
     var generation: Int {
         switch self {
         case .initial(let generation),
-             .snapshot(_, _, let generation):
+             .snapshot(_, _, _, let generation):
             return generation
         }
     }
@@ -57,7 +57,7 @@ final class VellumPDFView: PDFView {
     var jumpBackStack: [ReaderSnapshot] = []
     var jumpForwardStack: [ReaderSnapshot] = []
     var viewportNavigationGeneration = 0
-    var pendingActivationSnapshot: ReaderSnapshot?
+    var parkedDocument: ParkedReaderDocument?
     var explanationTrackingArea: NSTrackingArea?
     let aiInteraction = AIInteractionState()
     var dictionaryAccessTask: Task<Void, Never>?
@@ -102,6 +102,11 @@ final class VellumPDFView: PDFView {
         cache.totalCostLimit = 8 * 1024 * 1024
         return cache
     }()
+
+    func releaseTextLayoutCaches() {
+        textSelectionCache.clear()
+        mouseTextSelectionLineCache.removeAllObjects()
+    }
     var pageOverviewController: PageOverviewController? {
         didSet { updateSelectionEndpointOverlay() }
     }

@@ -69,7 +69,7 @@ extension VellumPDFView {
         )
     }
 
-    func restore(_ snapshot: ReaderSnapshot?) {
+    func restore(_ snapshot: ReaderSnapshot?, previousLayout: ViewportLayout? = nil) {
         if let scrollView = pdfScrollView {
             PDFNativeScrollBoundsConstraint.cancel(in: scrollView)
         }
@@ -92,13 +92,14 @@ extension VellumPDFView {
             return
         }
 
-        pendingRestoreAction = .snapshot(snapshot: snapshot, page: page, generation: generation)
-        restoreSnapshotPosition(snapshot, page: page, generation: generation)
+        pendingRestoreAction = .snapshot(snapshot: snapshot, page: page, previousLayout: previousLayout, generation: generation)
+        restoreSnapshotPosition(snapshot, page: page, previousLayout: previousLayout, generation: generation)
     }
 
     func restoreSnapshotPosition(
         _ snapshot: ReaderSnapshot,
         page: PDFPage,
+        previousLayout: ViewportLayout?,
         generation: Int,
         attemptsRemaining: Int = 30,
         stablePasses: Int = 0,
@@ -106,7 +107,7 @@ extension VellumPDFView {
     ) {
         guard generation == viewportNavigationGeneration else { return }
 
-        let viewportSize = applySnapshotPosition(snapshot, page: page)
+        let viewportSize = applySnapshotPosition(snapshot, page: page, previousLayout: previousLayout)
 
         let nextStablePasses: Int
         if let viewportSize,
@@ -126,6 +127,7 @@ extension VellumPDFView {
             self?.restoreSnapshotPosition(
                 snapshot,
                 page: page,
+                previousLayout: previousLayout,
                 generation: generation,
                 attemptsRemaining: attemptsRemaining - 1,
                 stablePasses: nextStablePasses,
@@ -186,8 +188,8 @@ extension VellumPDFView {
         switch pendingRestoreAction {
         case .initial:
             _ = applyInitialDocumentPositionOnce()
-        case .snapshot(let snapshot, let page, _):
-            _ = applySnapshotPosition(snapshot, page: page)
+        case .snapshot(let snapshot, let page, let previousLayout, _):
+            _ = applySnapshotPosition(snapshot, page: page, previousLayout: previousLayout)
         }
 
         invalidatePendingViewportNavigation()
@@ -218,10 +220,13 @@ extension VellumPDFView {
     }
 
     @discardableResult
-    func applySnapshotPosition(_ snapshot: ReaderSnapshot, page: PDFPage) -> NSSize? {
+    func applySnapshotPosition(_ snapshot: ReaderSnapshot, page: PDFPage, previousLayout: ViewportLayout?) -> NSSize? {
         let viewportSize = fitViewportSize()
+        let resized = if let previousLayout, let viewportSize {
+            !isSameViewportSize(previousLayout.size, viewportSize)
+        } else { false }
         autoScales = false
-        if snapshot.autoScales {
+        if snapshot.autoScales || (resized && previousLayout?.fitsWidth == true) {
             _ = applyWidthFitScaleNow(for: page)
         } else {
             scaleFactor = snapshot.scaleFactor
@@ -229,8 +234,13 @@ extension VellumPDFView {
             needsDisplay = true
         }
 
-        go(to: PDFDestination(page: page, at: snapshot.pointOnPage))
-        restoreScrollOrigin(snapshot.scrollOrigin)
+        let destination = PDFDestination(page: page, at: snapshot.pointOnPage)
+        if resized {
+            centerBothAxes(on: destination, pageEdge: previousLayout?.edge)
+        } else {
+            go(to: destination)
+            restoreScrollOrigin(snapshot.scrollOrigin)
+        }
         return viewportSize
     }
 

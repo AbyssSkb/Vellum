@@ -383,6 +383,24 @@ extension VellumPDFView {
         case bottom
     }
 
+    struct ViewportLayout {
+        let size: NSSize
+        let fitsWidth: Bool
+        let edge: VerticalEdge?
+    }
+
+    func viewportLayout(for page: PDFPage) -> ViewportLayout? {
+        guard let fit = widthFitScale(for: page), let scroll = pdfScrollView else { return nil }
+        let scale = animationState.zoomTargetScale ?? scaleFactor
+        let origin = scroll.contentView.bounds.origin.y
+        let edge = [VerticalEdge.top, .bottom].first {
+            guard let y = pageEdgeOrigin(for: page, edge: $0, in: scroll) else { return false }
+            return abs(y - origin) < 0.5
+        }
+        return ViewportLayout(size: scroll.contentView.frame.size,
+                              fitsWidth: abs(scale - fit) <= max(0.001, fit * 0.002), edge: edge)
+    }
+
     func pageEdgeOrigin(for page: PDFPage, edge: VerticalEdge, in scrollView: NSScrollView) -> CGFloat? {
         guard let documentView = scrollView.documentView else { return nil }
         let paper = convert(convert(page.bounds(for: displayBox), from: page), to: documentView)

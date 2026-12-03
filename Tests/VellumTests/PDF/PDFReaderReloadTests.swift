@@ -18,9 +18,9 @@ struct PDFReaderReloadTests {
         PDFAnnotationPersistence.register(original, state: originalPersistence)
         PDFAnnotationPersistence.register(replacement, state: replacementPersistence)
 
-        view.displayDocument(original, restoring: nil, isActive: false)
+        view.displayDocument(original, restoring: nil)
         let closeOriginal = try #require(originalPersistence.onPrepareToClose)
-        view.displayDocument(replacement, restoring: nil, isActive: false)
+        view.displayDocument(replacement, restoring: nil)
         let closeReplacement = try #require(replacementPersistence.onPrepareToClose)
         let references = PDFReferenceController(reader: view)
         view.referenceController = references

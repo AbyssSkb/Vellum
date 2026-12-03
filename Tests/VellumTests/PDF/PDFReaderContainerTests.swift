@@ -21,8 +21,8 @@ struct PDFReaderContainerTests {
     @Test(arguments: [false, true])
     func resizingPreservesReadingAnchorAndZoomMode(fitWidth: Bool) async throws {
         let (window, container, page) = try makeReader()
-        defer { close(window, container.reader) }
-        let reader = container.reader
+        let reader = try #require(container.reader)
+        defer { close(window, reader) }
         await nextTestMainQueueTurn()
         reader.invalidatePendingViewportNavigation()
         reader.autoScales = false
@@ -63,8 +63,8 @@ struct PDFReaderContainerTests {
     @Test
     func widthFitKeepsPaperTopAnchoredWhenTheContainerResizes() async throws {
         let (window, container, page) = try makeReader()
-        defer { close(window, container.reader) }
-        let reader = container.reader
+        let reader = try #require(container.reader)
+        defer { close(window, reader) }
         await nextTestMainQueueTurn()
         reader.invalidatePendingViewportNavigation()
         try #require(reader.applyWidthFitScaleNow(for: page))

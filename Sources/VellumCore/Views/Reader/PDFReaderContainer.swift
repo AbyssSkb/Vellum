@@ -3,43 +3,46 @@ import PDFKit
 
 @MainActor
 final class PDFReaderContainer: NSView {
-    let reader: VellumPDFView
+    private(set) var reader: VellumPDFView?
+    var isSelected = false
 
-    init(reader: VellumPDFView) {
+    init(reader: VellumPDFView? = nil) {
+        super.init(frame: reader?.frame ?? .zero)
+        if let reader { attach(reader) }
+    }
+
+    func attach(_ reader: VellumPDFView) {
         self.reader = reader
-        super.init(frame: reader.frame)
+        guard reader.superview !== self else { return }
         reader.autoresizingMask = []
         addSubview(reader)
+        needsLayout = true
+    }
+
+    func discardReader() {
+        reader?.prepareForDismantle()
+        reader?.removeFromSuperview()
+        reader = nil
     }
 
     required init?(coder: NSCoder) { nil }
 
     override func layout() {
         super.layout()
+        guard let reader, reader.superview === self else { return }
         let readerFrame = bounds
         guard reader.frame != readerFrame else { return }
         let anchor = reader.pendingRestoreAction == nil && !reader.bounds.isEmpty
             ? reader.centerDestination() : nil
-        let fitScale = anchor.flatMap { reader.widthFitScale(for: $0.page) }
-        let targetScale = reader.animationState.zoomTargetScale ?? reader.scaleFactor
-        let fitsWidth = fitScale.map { abs(targetScale - $0) <= max(0.001, $0 * 0.002) } ?? false
-        let edge = anchor?.page.flatMap { page -> VellumPDFView.VerticalEdge? in
-            guard let scrollView = reader.pdfScrollView else { return nil }
-            let originY = scrollView.contentView.bounds.origin.y
-            for edge in [VellumPDFView.VerticalEdge.top, .bottom] {
-                if let edgeY = reader.pageEdgeOrigin(for: page, edge: edge, in: scrollView),
-                   abs(edgeY - originY) < 0.5 { return edge }
-            }
-            return nil
-        }
+        let layout = anchor?.page.flatMap { reader.viewportLayout(for: $0) }
         if anchor != nil {
             reader.stopViewportMovement()
         }
         reader.frame = readerFrame
         reader.layoutDocumentView()
         if let anchor, anchor.page?.document === reader.document {
-            if fitsWidth { _ = reader.applyWidthFitScaleNow(for: anchor.page) }
-            reader.centerBothAxes(on: anchor, pageEdge: edge)
+            if layout?.fitsWidth == true { _ = reader.applyWidthFitScaleNow(for: anchor.page) }
+            reader.centerBothAxes(on: anchor, pageEdge: layout?.edge)
             reader.scheduleReadingPositionReport()
         }
     }

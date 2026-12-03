@@ -1,16 +1,38 @@
 import PDFKit
 
-extension VellumPDFView {
-    func displayDocument(_ newDocument: PDFDocument, restoring snapshot: ReaderSnapshot?, isActive: Bool) {
-        if document === newDocument {
-            if isActive, let pendingActivationSnapshot {
-                restore(pendingActivationSnapshot)
-                self.pendingActivationSnapshot = nil
-            }
-            return
-        }
+// The tab still owns the original PDFDocument, including edits and its unlock state.
+// Only the native rendering attachment goes away.
+struct ParkedReaderDocument {
+    weak var document: PDFDocument?
+    let snapshot: ReaderSnapshot?
+    let layout: VellumPDFView.ViewportLayout?
+    let selection: PDFSelection?
+    let navigation: VimTextSelectionNavigationState?
+    let previousSelection: SavedTextSelection?
+}
 
-        if document != nil {
+extension VellumPDFView {
+    func parkRenderingIfPossible() {
+        guard let document, !document.isLocked, !isPageOverviewActive,
+              !isAIInteractionActive, aiInteraction.requestTask == nil,
+              searchController?.needsAttachedDocument != true else { return }
+
+        let position = snapshot()
+        let layout = position.flatMap { document.page(at: $0.pageIndex) }.flatMap { viewportLayout(for: $0) }
+        parkedDocument = ParkedReaderDocument(
+            document: document, snapshot: position, layout: layout,
+            selection: currentSelection, navigation: textSelectionNavigationState,
+            previousSelection: savedTextSelection
+        )
+        removeFromSuperview()
+        self.document = nil
+        releaseTextLayoutCaches()
+    }
+
+    func displayDocument(_ newDocument: PDFDocument, restoring snapshot: ReaderSnapshot?) {
+        guard document !== newDocument else { return }
+        let returning = parkedDocument.flatMap { $0.document === newDocument ? $0 : nil }
+        if returning == nil, document != nil || parkedDocument != nil {
             clearPDFReferences()
             cancelWordJump()
             endAIInteraction()
@@ -25,16 +47,19 @@ extension VellumPDFView {
             stopViewportMovement()
         }
 
+        parkedDocument = nil
         document = newDocument
         PDFAnnotationPersistence.state(for: newDocument)?.onPrepareToClose = { [weak self, weak newDocument] in
             guard let self, let newDocument, self.document === newDocument else { return }
             self.prepareForDocumentClose()
         }
-        if isActive {
-            restore(snapshot)
-            pendingActivationSnapshot = nil
-        } else {
-            pendingActivationSnapshot = snapshot
+        restore(returning?.snapshot ?? snapshot, previousLayout: returning?.layout)
+        if let returning {
+            if let selection = returning.selection {
+                setCurrentSelection(selection, animate: false)
+                textSelectionNavigationState = returning.navigation
+            }
+            savedTextSelection = returning.previousSelection
         }
     }
 
@@ -51,6 +76,7 @@ extension VellumPDFView {
         cancelLinkPreview()
         cancelWordJump()
         searchController?.markReaderNavigated()
+        searchController?.releaseInactiveCaches()
         stopViewportMovement()
         readerStateSaveWorkItem?.cancel()
     }

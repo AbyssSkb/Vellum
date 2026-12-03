@@ -10,8 +10,11 @@ struct PDFReader: NSViewRepresentable {
     let isActive: Bool
 
     func makeNSView(context: Context) -> PDFReaderContainer {
-        let view = VellumPDFView()
-        let container = PDFReaderContainer(reader: view)
+        PDFReaderContainer()
+    }
+
+    private func makeReader(frame: NSRect) -> VellumPDFView {
+        let view = VellumPDFView(frame: frame)
         view.backgroundColor = VellumColors.panel
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
@@ -20,32 +23,41 @@ struct PDFReader: NSViewRepresentable {
         pageBreakMargins.left = 0
         pageBreakMargins.right = 0
         view.pageBreakMargins = pageBreakMargins
-        bindTab(to: view)
-        appState.setActiveReaderController(view, for: tabID)
-        if isActive, !appState.isOutlineVisible {
-            view.restoreFocusOnActivation()
-        }
-        return container
+        view.appState = appState
+        return view
     }
 
     func updateNSView(_ container: PDFReaderContainer, context: Context) {
-        let view = container.reader
-        bindTab(to: view)
-        if !isActive {
-            view.suspendInactiveTab()
+        guard isActive else {
+            guard let view = container.reader else { return }
+            if container.isSelected {
+                container.isSelected = false
+                view.suspendInactiveTab()
+            }
+            guard (view.document ?? view.parkedDocument?.document) === document else {
+                container.discardReader()
+                return
+            }
+            if appState.previousReaderDocument !== document { view.parkRenderingIfPossible() }
+            return
         }
-        let becameActive = isActive && appState.activeReaderController !== view
-        appState.setActiveReaderController(view, for: tabID)
-        if becameActive {
+
+        let view = container.reader ?? makeReader(frame: container.bounds)
+        container.isSelected = true
+        container.attach(view)
+        if view.document !== document {
+            bindTab(to: view)
+        }
+        if appState.activeReaderController !== view {
+            appState.setActiveReaderController(view, for: tabID)
             appState.focusActivatedReaderSoon(view)
         }
     }
 
     private func bindTab(to view: VellumPDFView) {
-        view.appState = appState
+        view.displayDocument(document, restoring: snapshot)
         view.saveBeforeDismantle = { [weak appState, weak view, weak document, tabID] in
-            guard view?.pendingActivationSnapshot == nil,
-                  let snapshot = view?.snapshot() else { return }
+            guard let document, view?.document === document, let snapshot = view?.snapshot() else { return }
             // Publishing during SwiftUI teardown can re-enter its view graph.
             DispatchQueue.main.async { [weak appState, weak document] in
                 guard let appState, let document,
@@ -53,10 +65,9 @@ struct PDFReader: NSViewRepresentable {
                 appState.saveSnapshot(snapshot, for: tabID)
             }
         }
-        view.displayDocument(document, restoring: snapshot, isActive: isActive)
     }
 
     static func dismantleNSView(_ container: PDFReaderContainer, coordinator: ()) {
-        container.reader.prepareForDismantle()
+        container.reader?.prepareForDismantle()
     }
 }

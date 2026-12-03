@@ -84,6 +84,73 @@ struct PDFReaderLifecycleTests {
         #expect(fixture.window.isVisible)
     }
 
+    @Test(arguments: [false, true], [false, true])
+    func coldTabRestoresReadingPositionSelectionAndMarks(resize: Bool, fitWidth: Bool) async throws {
+        let fixture = try CloseCommandFixture(tabCount: 4, useRealDocument: true)
+        defer { fixture.cleanUp() }
+        fixture.state.openInNewTabs(urls: fixture.urls)
+
+        func activate(_ tab: PDFTab) async throws -> VellumPDFView {
+            fixture.state.selectTab(tab.id)
+            try await waitForTestCondition("Selected document finished restoring", dispatchAppKitEvents: true) {
+                fixture.host.layoutSubtreeIfNeeded()
+                guard let view = fixture.state.activeReaderController as? VellumPDFView else { return false }
+                return view.document === tab.document && view.window === fixture.window && view.pendingRestoreAction == nil
+            }
+            return try #require(fixture.state.activeReaderController as? VellumPDFView)
+        }
+        func mountedReaders(in view: NSView) -> Int {
+            if view is VellumPDFView { return 1 }
+            return view.subviews.reduce(0) { $0 + mountedReaders(in: $1) }
+        }
+
+        let tab = try #require(fixture.state.selectedTab)
+        let reader = try await activate(tab)
+        #expect(mountedReaders(in: fixture.host) == 1)
+        let document = try #require(tab.document)
+        let page = try #require(document.page(at: 2))
+        reader.vimGoToPage(3)
+        await nextTestMainQueueTurn()
+        let selection = try #require(page.selection(for: NSRange(location: 0, length: 5)))
+        reader.setCurrentSelection(selection, animate: false)
+        reader.vimHighlightSelection(color: .systemPink)
+        let mark = try #require(page.annotations.compactMap { HighlightAnnotationMetadata.groupID(for: $0) }.last)
+        reader.vimRestoreTextSelection()
+        try #require(reader.currentSelection?.string == selection.string)
+        if fitWidth {
+            try #require(reader.applyWidthFitScaleNow(for: page))
+        } else {
+            reader.autoScales = false
+            reader.scaleFactor = 1.15
+            reader.layoutDocumentView()
+        }
+        let paper = page.bounds(for: .cropBox)
+        reader.centerBothAxes(on: PDFDestination(page: page, at: NSPoint(x: paper.midX, y: paper.midY)))
+        let original = try #require(reader.snapshot())
+        try #require(original.pageIndex == 2)
+
+        for other in fixture.state.tabs.prefix(2) { _ = try await activate(other) }
+        #expect(reader.window == nil)
+        #expect(mountedReaders(in: fixture.host) <= 2)
+        if resize { fixture.window.setContentSize(NSSize(width: 680, height: 520)) }
+        let returned = try await activate(tab)
+        let restored = try #require(returned.snapshot())
+        #expect(restored.pageIndex == original.pageIndex)
+        #expect(abs(restored.pointOnPage.y - original.pointOnPage.y) < 2)
+        let expectedScale = fitWidth ? try #require(returned.widthFitScale(for: page)) : original.scaleFactor
+        #expect(abs(restored.scaleFactor - expectedScale) < 0.002)
+        #expect(returned.currentSelection?.string == selection.string)
+        let persistence = try #require(PDFAnnotationPersistence.existing(for: document))
+        persistence.flush()
+        let url = try #require(tab.url)
+        let reopened = try #require(PDFDocument(url: url))
+        #expect(reopened.page(at: 2)?.annotations.contains { HighlightAnnotationMetadata.groupID(for: $0) == mark } == true)
+        returned.vimJumpBack()
+        try await waitForTestCondition("Jump history still leads back to the first page") {
+            returned.snapshot()?.pageIndex == 0
+        }
+    }
+
     @Test(arguments: [false, true])
     func dismantleDefersPublicationAndSavesFinalSnapshot(updated: Bool) async throws {
         let fixture = try Fixture()

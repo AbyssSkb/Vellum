@@ -261,14 +261,17 @@ struct AIRequestOwnershipTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let closingURL = directory.appendingPathComponent("closing.pdf")
         let otherURL = directory.appendingPathComponent("other.pdf")
+        let thirdURL = directory.appendingPathComponent("third.pdf")
         let source = try #require(fixture.view.document)
         try #require(source.write(to: closingURL))
         try #require(source.write(to: otherURL))
+        try #require(source.write(to: thirdURL))
         let preferences = try TestPreferences()
         defer { preferences.cleanup() }
         let appState = makeTestAppState(defaults: preferences.defaults)
-        appState.openInNewTabs(urls: [closingURL, otherURL])
+        appState.openInNewTabs(urls: [closingURL, otherURL, thirdURL])
         let closingTab = try #require(appState.tabs.first { $0.url == closingURL })
+        appState.selectTab(closingTab.id)
         let document = try #require(closingTab.document)
         let persistence = try #require(PDFAnnotationPersistence.existing(for: document))
         let page = try #require(document.page(at: 0))
@@ -285,21 +288,15 @@ struct AIRequestOwnershipTests {
 
         let window = fixture.attachWindow()
         defer { window.close() }
-        let hostingView = NSHostingView(rootView: PDFReader(
-            tabID: closingTab.id, document: document, snapshot: nil, isActive: false
-        ).environmentObject(appState))
+        let hostingView = NSHostingView(rootView: ReaderStack(emptyScale: 1).environmentObject(appState))
         hostingView.frame = window.contentView!.bounds
         window.contentView = hostingView
-        @MainActor func reader(in view: NSView) -> VellumPDFView? {
-            (view as? VellumPDFView) ?? view.subviews.lazy.compactMap { reader(in: $0) }.first
-        }
-        try await waitForTestCondition("Inactive reader is mounted") {
+        try await waitForTestCondition("Selected reader is mounted") {
             hostingView.layoutSubtreeIfNeeded()
-            return reader(in: hostingView) != nil
+            return (appState.activeReaderController as? VellumPDFView)?.document === document
         }
-        let mountedReader = try #require(reader(in: hostingView))
+        let mountedReader = try #require(appState.activeReaderController as? VellumPDFView)
         try #require(persistence.onPrepareToClose != nil)
-        try #require(appState.selectedTabID != closingTab.id)
         let client = ControlledAIClient()
         if conversation {
             let model = AIConversationPopoverModel(context: Self.context())
@@ -310,6 +307,14 @@ struct AIRequestOwnershipTests {
         }
         try await client.waitUntilStarted()
         let task = try #require(mountedReader.aiInteraction.requestTask)
+        for tab in appState.tabs where tab.id != closingTab.id {
+            appState.selectTab(tab.id)
+            try await waitForTestCondition("Switched to another document") {
+                hostingView.layoutSubtreeIfNeeded()
+                return (appState.activeReaderController as? VellumPDFView)?.document === tab.document
+            }
+        }
+        try #require(mountedReader.document === document && !task.isCancelled)
         let explanations = appState.aiExplanationHistory.map(\.id)
         let conversations = appState.aiConversationHistory.map(\.updatedAt)
 

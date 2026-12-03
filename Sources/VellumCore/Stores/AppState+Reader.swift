@@ -38,7 +38,10 @@ extension AppState {
             restoreOutlineWhenAvailable = false
         }
         recordReadingFocusIntent(outline: isOutlineVisible && readerWindow?.firstResponder is PDFOutlineKeyView)
-        (activeReaderController as? VellumPDFView)?.dismissDictionaryPopover(restoreFocus: false)
+        if let reader = activeReaderController as? VellumPDFView {
+            previousReaderDocument = reader.document
+            reader.dismissDictionaryPopover(restoreFocus: false)
+        }
         activeReaderController = nil
         outlineReadingDestination = nil
         outlineReadingItemID = nil

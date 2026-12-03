@@ -76,8 +76,13 @@ final class PDFTextSelectionCache {
 
     private func prepare(_ document: PDFDocument) {
         guard self.document !== document || pageCount != document.pageCount else { return }
+        clear()
         self.document = document
         pageCount = document.pageCount
+    }
+
+    func clear() {
+        document = nil
         starts = nil
         pageTexts.removeAll()
         joinedText = nil

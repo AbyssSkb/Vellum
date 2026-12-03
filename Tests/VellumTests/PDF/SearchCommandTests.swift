@@ -143,29 +143,7 @@ struct SearchCommandTests {
     @Test
     @MainActor
     func escapeKeepsProgressiveResultsHiddenUntilNextSearchMove() async throws {
-        _ = NSApplication.shared
-        let data = NSMutableData()
-        var mediaBox = CGRect(x: 0, y: 0, width: 612, height: 792)
-        let consumer = try #require(CGDataConsumer(data: data as CFMutableData))
-        let context = try #require(CGContext(consumer: consumer, mediaBox: &mediaBox, nil))
-        for _ in 0..<2 {
-            context.beginPDFPage(nil)
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-            ("alpha" as NSString).draw(
-                at: NSPoint(x: 72, y: 720),
-                withAttributes: [.font: NSFont.systemFont(ofSize: 18)]
-            )
-            NSGraphicsContext.restoreGraphicsState()
-            context.endPDFPage()
-        }
-        context.closePDF()
-
-        let document = try #require(PDFDocument(data: data as Data))
-        let view = VellumPDFView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
-        view.document = document
-        view.beginSearchCommand()
-        let controller = try #require(view.searchController)
+        let (document, view, controller, field) = try makeTwoPageSearchReader()
         defer { controller.clear() }
 
         var escaped = false
@@ -182,12 +160,7 @@ struct SearchCommandTests {
         }
         defer { observation.invalidate() }
 
-        func textFields(in view: NSView) -> [NSTextField] {
-            (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap { textFields(in: $0) }
-        }
-        let field = try #require(textFields(in: view).first { $0.isEditable })
-        field.stringValue = "alpha"
-        field.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: field))
+        enter("alpha", into: field)
 
         try await waitForTestCondition("Escape dismisses the first progressive search publication") { escaped }
         await nextTestMainQueueTurn()
@@ -199,6 +172,36 @@ struct SearchCommandTests {
             controller.hasVisibleHighlights
                 && controller.activeSearchSelection?.pages.first === document.page(at: 1)
         }
+    }
+
+    @Test
+    @MainActor
+    func reclaimedHiddenSearchRestoresItsTextTargetAndNavigation() async throws {
+        let (document, view, controller, field) = try makeTwoPageSearchReader()
+        defer { controller.clear() }
+        enter("alpha", into: field)
+        try await waitForTestCondition("Both pages are searched") {
+            !controller.isSearchPending && controller.hasVisibleHighlights
+        }
+        commit(field)
+        view.vimSearchNext()
+        #expect(controller.activeSearchSelection?.pages.first === document.page(at: 1))
+        #expect(controller.handleEscape())
+        #expect(!controller.needsAttachedDocument)
+
+        controller.releaseInactiveCaches()
+        view.document = nil
+        view.document = document
+        controller.refreshVisibleMatches()
+        #expect(view.highlightedSelections?.isEmpty != false)
+
+        #expect(controller.materializeActiveMatch())
+        #expect(view.currentSelection?.string == "alpha")
+        #expect(view.currentSelection?.pages.first === document.page(at: 1))
+        #expect(view.highlightedSelections?.isEmpty != false)
+        view.vimSearchPrevious()
+        #expect(controller.hasVisibleHighlights)
+        #expect(controller.activeSearchSelection?.pages.first === document.page(at: 0))
     }
 
     @Test
@@ -461,17 +464,14 @@ struct SearchCommandTests {
         let results = [
             PDFSearchResult(
                 match: SearchTextMatch(pageIndex: 0, range: NSRange(location: 12, length: 3), documentOrder: 0),
-                selection: nil,
                 location: nil
             ),
             PDFSearchResult(
                 match: SearchTextMatch(pageIndex: 2, range: NSRange(location: 40, length: 3), documentOrder: 4),
-                selection: nil,
                 location: nil
             ),
             PDFSearchResult(
                 match: SearchTextMatch(pageIndex: 2, range: NSRange(location: 90, length: 3), documentOrder: 5),
-                selection: nil,
                 location: nil
             )
         ]
@@ -496,6 +496,41 @@ struct SearchCommandTests {
     }
 
     @MainActor
+    private func makeTwoPageSearchReader() throws -> (PDFDocument, VellumPDFView, PDFSearchController, NSTextField) {
+        _ = NSApplication.shared
+        let data = NSMutableData()
+        var mediaBox = CGRect(x: 0, y: 0, width: 612, height: 792)
+        let consumer = try #require(CGDataConsumer(data: data as CFMutableData))
+        let context = try #require(CGContext(consumer: consumer, mediaBox: &mediaBox, nil))
+        for _ in 0..<2 {
+            context.beginPDFPage(nil)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+            ("alpha" as NSString).draw(
+                at: NSPoint(x: 72, y: 720),
+                withAttributes: [.font: NSFont.systemFont(ofSize: 18)]
+            )
+            NSGraphicsContext.restoreGraphicsState()
+            context.endPDFPage()
+        }
+        context.closePDF()
+
+        let document = try #require(PDFDocument(data: data as Data))
+        let view = VellumPDFView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        view.document = document
+        view.beginSearchCommand()
+        let controller = try #require(view.searchController)
+        let field = try #require(searchField(in: view))
+        return (document, view, controller, field)
+    }
+
+    @MainActor
+    private func searchField(in view: NSView) -> NSTextField? {
+        if let field = view as? NSTextField, field.isEditable { return field }
+        return view.subviews.lazy.compactMap { searchField(in: $0) }.first
+    }
+
+    @MainActor
     private func makeCountingSearchReader(texts: [String?]) throws -> (
         VellumPDFView, PDFSearchController, NSTextField, [SearchReadCountingPage]
     ) {
@@ -506,10 +541,6 @@ struct SearchCommandTests {
         let view = VellumPDFView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         view.document = document
         view.beginSearchCommand()
-        func searchField(in view: NSView) -> NSTextField? {
-            if let field = view as? NSTextField, field.isEditable { return field }
-            return view.subviews.lazy.compactMap { searchField(in: $0) }.first
-        }
         let field = try #require(searchField(in: view))
         let controller = try #require(view.searchController)
         pages.forEach { $0.resetCounts() }
