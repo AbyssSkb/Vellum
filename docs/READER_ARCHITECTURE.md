@@ -14,6 +14,7 @@ Vellum creates a native PDF reader the first time a tab is selected. Selecting a
 1. AppKit and SwiftUI deliver file URLs to [OpenURLRelay](../Sources/VellumCore/App/OpenURLRelay.swift). It buffers early deliveries and suppresses duplicates. The application binds the relay when its state is ready.
 2. [AppState's tab operations](../Sources/VellumCore/Stores/AppState+Tabs.swift) reuse an existing tab or ask the loader for a document, update the selection, and persist the session.
 3. [ReaderStack](../Sources/VellumCore/Views/Reader/ReaderStack.swift) shows the selected reader. The previous reader stays ready for a quick switch back. Older tabs can release their rendering surfaces without reopening the file or losing their reading position, text selection or search match. A live search, gallery, password prompt or AI interaction keeps its document attached.
+4. Closing or reloading a document saves its position and protects pending annotation writes before detaching the native renderer. Background analysis can outlive a SwiftUI view, so the renderer drops its document at the close boundary instead of relying on deallocation.
 
 ## Follow a late callback
 

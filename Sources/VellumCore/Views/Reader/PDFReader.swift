@@ -68,6 +68,6 @@ struct PDFReader: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ container: PDFReaderContainer, coordinator: ()) {
-        container.reader?.prepareForDismantle()
+        container.discardReader()
     }
 }

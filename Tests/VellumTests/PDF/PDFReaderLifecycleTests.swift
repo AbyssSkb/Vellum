@@ -33,6 +33,7 @@ struct PDFReaderLifecycleTests {
 
                 autoreleasepool {
                     fixture.state.handleVimCommand(.closeTab)
+                    #expect(closingReader?.document == nil)
                     fixture.host.layoutSubtreeIfNeeded()
                 }
                 #expect(fixture.state.tabs.count == remainingCount - 1)
@@ -70,6 +71,7 @@ struct PDFReaderLifecycleTests {
         }
         autoreleasepool {
             fixture.state.handleVimCommand(.closeTab)
+            #expect(closingReader?.document == nil)
             fixture.host.layoutSubtreeIfNeeded()
         }
         #expect(fixture.state.tabs.isEmpty)
@@ -151,6 +153,34 @@ struct PDFReaderLifecycleTests {
         }
     }
 
+    @Test
+    func closingReaderPreservesSnapshotForReopen() async throws {
+        let fixture = try CloseCommandFixture(tabCount: 1, useRealDocument: true)
+        defer { fixture.cleanUp() }
+        fixture.state.openInNewTabs(urls: fixture.urls)
+        try await waitForTestCondition("Reader restored before navigation", dispatchAppKitEvents: true) {
+            fixture.host.layoutSubtreeIfNeeded()
+            guard let view = fixture.state.activeReaderController as? VellumPDFView else { return false }
+            return view.window === fixture.window && view.pendingRestoreAction == nil
+        }
+        let reader = try #require(fixture.state.activeReaderController as? VellumPDFView)
+        reader.vimGoToPage(3)
+        try await waitForTestCondition("Reader reaches third page") { reader.snapshot()?.pageIndex == 2 }
+        let snapshot = try #require(reader.snapshot())
+        fixture.state.closeSelectedTab()
+        #expect(reader.document == nil)
+        fixture.state.restoreClosedPDFTab()
+        try await waitForTestCondition("Reopened reader restores its page", dispatchAppKitEvents: true) {
+            fixture.host.layoutSubtreeIfNeeded()
+            guard let view = fixture.state.activeReaderController as? VellumPDFView else { return false }
+            return view.document != nil && view.snapshot()?.pageIndex == snapshot.pageIndex
+                && view.pendingRestoreAction == nil
+        }
+        let reopened = try #require(fixture.state.activeReaderController as? VellumPDFView)
+        #expect(abs(reopened.scaleFactor - snapshot.scaleFactor) < 0.002)
+        #expect(abs((reopened.snapshot()?.pointOnPage.y ?? .infinity) - snapshot.pointOnPage.y) < 2)
+    }
+
     @Test(arguments: [false, true])
     func dismantleDefersPublicationAndSavesFinalSnapshot(updated: Bool) async throws {
         let fixture = try Fixture()
@@ -192,6 +222,7 @@ struct PDFReaderLifecycleTests {
         await nextTestMainQueueTurn()
 
         #expect(reader.window == nil)
+        #expect(reader.document == nil)
         #expect(fixture.state.tabs.first?.snapshot == finalSnapshot)
         #expect(AppSessionPersistence.load(defaults: fixture.defaults)?.tabs.first?.snapshot == finalSnapshot)
     }

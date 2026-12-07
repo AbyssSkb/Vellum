@@ -322,6 +322,7 @@ struct AIRequestOwnershipTests {
 
         #expect(!appState.tabs.contains { $0.id == closingTab.id })
         #expect(mountedReader.superview != nil)
+        #expect(mountedReader.document == nil)
         #expect(mountedReader.aiInteraction.requestTask == nil)
         #expect(task.isCancelled)
         client.emit("Late chunk")

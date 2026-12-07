@@ -91,6 +91,8 @@ struct PDFZoomLifecycleTests {
 
         PDFReader.dismantleNSView(container, coordinator: ())
 
+        #expect(view.document == nil)
+        #expect(view.superview == nil)
         #expect(!zoomTimer.isValid)
         #expect(!scrollTimer.isValid)
         #expect(view.animationState.zoomTargetScale == nil)

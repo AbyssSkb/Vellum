@@ -114,9 +114,16 @@ struct PDFPageFitAnimationTests {
             #expect(!view.animationState.hasActiveZoomTimer)
             #expect(view.animationState.zoomTargetScale == nil)
             await nextTestMainQueueTurn()
-            let origin = try #require(view.pdfScrollView?.contentView.bounds.origin)
-            view.stepZoomAnimation()
-            #expect(view.pdfScrollView?.contentView.bounds.origin == origin)
+            if interaction == "dismantle" {
+                #expect(view.document == nil)
+                #expect(view.window == nil)
+                view.stepZoomAnimation()
+                #expect(view.animationState.zoomTargetScale == nil)
+            } else {
+                let origin = try #require(view.pdfScrollView?.contentView.bounds.origin)
+                view.stepZoomAnimation()
+                #expect(view.pdfScrollView?.contentView.bounds.origin == origin)
+            }
         }
     }
 

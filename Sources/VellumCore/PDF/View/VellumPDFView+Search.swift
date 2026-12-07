@@ -587,6 +587,7 @@ final class PDFSearchController {
         resetSearchStateForNewCommand()
         pdfView?.highlightedSelections = []
         dismissOverlay(returnFocus: false)
+        releaseInactiveCaches()
     }
 
     private func resetSearchStateForNewCommand() {
@@ -616,6 +617,7 @@ final class PDFSearchController {
         shouldCommitAfterSearch = false
         pdfView?.highlightedSelections = []
         dismissOverlay(returnFocus: false)
+        releaseInactiveCaches()
         updateOverlayStatus()
     }
 

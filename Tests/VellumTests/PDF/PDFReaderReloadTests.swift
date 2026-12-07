@@ -27,8 +27,10 @@ struct PDFReaderReloadTests {
 
         closeOriginal()
         #expect(view.referenceController === references)
+        #expect(view.document === replacement)
         closeReplacement()
         #expect(view.referenceController == nil)
+        #expect(view.document == nil)
     }
 
     @Test @MainActor

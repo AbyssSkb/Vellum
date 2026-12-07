@@ -186,8 +186,13 @@ struct SearchCommandTests {
         commit(field)
         view.vimSearchNext()
         #expect(controller.activeSearchSelection?.pages.first === document.page(at: 1))
+        let oldSelection = try #require(controller.activeSearchSelection)
         #expect(controller.handleEscape())
         #expect(!controller.needsAttachedDocument)
+        let rebuilt = try #require(controller.activeSearchSelection)
+        #expect(rebuilt !== oldSelection)
+        #expect(rebuilt.pages.first === document.page(at: 1))
+        #expect(rebuilt.string == oldSelection.string)
 
         controller.releaseInactiveCaches()
         view.document = nil

@@ -33,24 +33,14 @@ extension VellumPDFView {
         guard document !== newDocument else { return }
         let returning = parkedDocument.flatMap { $0.document === newDocument ? $0 : nil }
         if returning == nil, document != nil || parkedDocument != nil {
-            clearPDFReferences()
-            cancelWordJump()
-            endAIInteraction()
-            clearSuppressedHoverExplanation()
-            cancelPageOverview()
-            searchController?.clear()
-            searchController = nil
-            clearSelection()
-            textSelectionNavigationState = nil
-            jumpBackStack.removeAll()
-            jumpForwardStack.removeAll()
-            stopViewportMovement()
+            clearDocumentState()
         }
 
         parkedDocument = nil
         document = newDocument
         PDFAnnotationPersistence.state(for: newDocument)?.onPrepareToClose = { [weak self, weak newDocument] in
-            guard let self, let newDocument, self.document === newDocument else { return }
+            guard let self, let newDocument,
+                  (self.document ?? self.parkedDocument?.document) === newDocument else { return }
             self.prepareForDocumentClose()
         }
         restore(returning?.snapshot ?? snapshot, previousLayout: returning?.layout)
@@ -81,18 +71,40 @@ extension VellumPDFView {
         readerStateSaveWorkItem?.cancel()
     }
 
-    private func prepareForDocumentClose() {
+    private func clearDocumentState() {
+        stopViewportMovement()
         clearPDFReferences()
-        endAIInteraction()
         dismissDictionaryPopover(restoreFocus: false)
+        endAIInteraction()
+        clearSuppressedHoverExplanation()
+        cancelWordJump()
+        cancelPageOverview()
+        searchController?.clear()
+        searchController = nil
+        clearSelection()
+        textSelectionNavigationState = nil
+        savedTextSelection = nil
+        highlightNavigationAnchor = nil
+        jumpBackStack.removeAll()
+        jumpForwardStack.removeAll()
+        parkedDocument = nil
+        releaseTextLayoutCaches()
+    }
+
+    private func prepareForDocumentClose() {
+        guard document != nil || parkedDocument != nil else { return }
+        clearDocumentState()
+        // Closing is already committed and the tab's snapshot has been saved.
+        // PDFKit can retain a view during asynchronous page analysis; remove its
+        // document attachment now instead of waiting for view deallocation.
+        if document != nil { document = nil }
+        readerStateSaveWorkItem?.cancel()
+        readingPositionReportWorkItem?.cancel()
     }
 
     func prepareForDismantle() {
-        cancelWordJump()
         saveBeforeDismantle?()
+        saveBeforeDismantle = nil
         prepareForDocumentClose()
-        cancelPageOverview()
-        stopViewportMovement()
-        readerStateSaveWorkItem?.cancel()
     }
 }
