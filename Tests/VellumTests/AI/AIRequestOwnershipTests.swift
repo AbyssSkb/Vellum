@@ -1,4 +1,5 @@
 @preconcurrency import AppKit
+import Combine
 @preconcurrency import PDFKit
 import SwiftUI
 import Testing
@@ -187,6 +188,139 @@ struct AIRequestOwnershipTests {
         #expect(secondModel.messages.last?.content == "another message")
         #expect(secondModel.requestStatus == .completed)
         #expect(fixture.view.aiInteraction.requestTask == nil)
+    }
+
+    @Test
+    func streamingBurstsPublishLocallyAndHistoryReadsTheLatestReply() async throws {
+        let fixture = try Fixture()
+        let preferences = try TestPreferences()
+        defer { preferences.cleanup() }
+        let appState = makeTestAppState(defaults: preferences.defaults)
+        fixture.view.appState = appState
+        let model = AIConversationPopoverModel(context: Self.context())
+        fixture.view.aiInteraction.activeConversationModel = model
+        let client = ControlledAIClient()
+        fixture.view.startAIConversationMessage("Question", model: model, configuration: try Self.configuration(), using: client)
+        try await client.waitUntilStarted()
+        defer { client.complete(.failure(CancellationError())) }
+        let task = try #require(fixture.view.aiInteraction.requestTask)
+        var readerUpdates = 0
+        var transcript: [String] = []
+        var history: [String] = []
+        let readerSubscription = appState.objectWillChange.sink { _ in readerUpdates += 1 }
+        let transcriptSubscription = model.$messages.dropFirst().sink { transcript.append($0.last?.content ?? "") }
+        let historySubscription = appState.aiConversationUpdates.sink { history.append($0.messages.last?.content ?? "") }
+        defer {
+            readerSubscription.cancel()
+            transcriptSubscription.cancel()
+            historySubscription.cancel()
+        }
+
+        let text = String(repeating: "word ", count: 100)
+        for _ in 0..<100 { client.emit("word ") }
+        #expect(appState.aiConversationHistory.first?.messages.map(\.content) == ["Question", text])
+        try await waitForTestCondition("A partial reply is visible before completion") { model.messages.last?.content == text }
+        #expect(transcript == [text])
+        #expect(history.isEmpty)
+        #expect(readerUpdates == 0)
+
+        appState.showAIConversationHistory()
+        readerUpdates = 0
+        client.emit("more")
+        client.emit(" text")
+        try await waitForTestCondition("An open history list sees new text") { !history.isEmpty }
+        #expect(history == [text + "more text"])
+        client.emit(" unconfirmed")
+        client.complete(.success("Final answer"))
+        await task.value
+        #expect(transcript.last == "Final answer")
+        #expect(history.last == "Final answer")
+        #expect(readerUpdates == 0)
+        #expect(appState.aiConversationHistory.map(\.id) == [model.historyID])
+        #expect(appState.aiConversationHistory.first?.messages.map(\.content) == ["Question", "Final answer"])
+    }
+
+    @Test
+    func restoringDuringStreamingIncludesUnpublishedTextAndCancelsOnlyTheOldRequest() async throws {
+        let fixture = try Fixture()
+        let window = fixture.attachWindow()
+        defer { fixture.view.endAIInteraction(); window.close() }
+        let preferences = try TestPreferences()
+        defer { preferences.cleanup() }
+        let appState = makeTestAppState(defaults: preferences.defaults)
+        fixture.view.appState = appState
+        appState.activeReaderController = fixture.view
+        let model = AIConversationPopoverModel(context: Self.context())
+        let client = ControlledAIClient()
+        fixture.view.showAIConversationPopover(model: model)
+        fixture.view.startAIConversationMessage("Question", model: model, configuration: try Self.configuration(), using: client)
+        try await client.waitUntilStarted()
+        let task = try #require(fixture.view.aiInteraction.requestTask)
+
+        appState.showAIConversationHistory()
+        client.emit("Still streaming")
+        appState.restoreAIConversation(id: model.historyID)
+        client.emit(" late chunk")
+        client.complete(.success("late answer"))
+        await task.value
+
+        let restored = try #require(fixture.view.aiInteraction.activeConversationModel)
+        #expect(task.isCancelled)
+        #expect(restored !== model)
+        #expect(!restored.isSending)
+        #expect(restored.historyID == model.historyID)
+        #expect(restored.messages.map(\.content) == ["Question", "Still streaming"])
+        #expect(appState.aiConversationHistory.first?.messages == restored.messages)
+    }
+
+    @Test(arguments: [false, true])
+    func failedConversationSavesPartialTextWithoutAThinkingBubble(partial: Bool) async throws {
+        let fixture = try Fixture()
+        let preferences = try TestPreferences()
+        defer { preferences.cleanup() }
+        let appState = makeTestAppState(defaults: preferences.defaults)
+        fixture.view.appState = appState
+        let model = AIConversationPopoverModel(context: Self.context())
+        fixture.view.aiInteraction.activeConversationModel = model
+        let client = ControlledAIClient()
+        fixture.view.startAIConversationMessage("Question", model: model, configuration: try Self.configuration(), using: client)
+        try await client.waitUntilStarted()
+        let task = try #require(fixture.view.aiInteraction.requestTask)
+        if partial { client.emit("Unfinished") }
+        client.complete(.failure(ControlledAIClient.Failure.synthetic))
+        await task.value
+        client.emit(" late chunk")
+
+        #expect(model.requestStatus == .failed)
+        #expect(!model.isSending)
+        #expect(model.errorMessage != nil)
+        #expect(model.messages.map(\.content) == (partial ? ["Question", "Unfinished"] : ["Question"]))
+        #expect(appState.aiConversationHistory.first?.messages == model.messages)
+    }
+
+    @Test
+    func cancellationReleasesTheModelWhileTheProviderIsStillSuspended() async throws {
+        let fixture = try Fixture()
+        let preferences = try TestPreferences()
+        defer { preferences.cleanup() }
+        let appState = makeTestAppState(defaults: preferences.defaults)
+        fixture.view.appState = appState
+        let client = ControlledAIClient()
+        weak var releasedModel: AIConversationPopoverModel?
+        do {
+            let model = AIConversationPopoverModel(context: Self.context())
+            releasedModel = model
+            fixture.view.aiInteraction.activeConversationModel = model
+            fixture.view.startAIConversationMessage("Question", model: model, configuration: try Self.configuration(), using: client)
+        }
+        try await client.waitUntilStarted()
+        let task = try #require(fixture.view.aiInteraction.requestTask)
+        client.emit("Partial")
+        fixture.view.endAIInteraction()
+        #expect(releasedModel == nil)
+        client.complete(.success("Late result"))
+        await task.value
+        #expect(appState.aiConversationHistory.first?.messages.map(\.content) == ["Question", "Partial"])
     }
 
     @Test(arguments: [false, true])

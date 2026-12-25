@@ -148,65 +148,58 @@ enum AIConversationTranscriptHTML {
             : `<p class="thinking">${escapeHTML(thinkingText || 'Thinking...')}</p>`;
           return `<div class="row assistant"><div class="assistant-markdown">${body}</div></div>`;
         }
+        let scrollTarget, scrollFrame;
         window.vellumSetConversation = function(payload, followBottom) {
           const content = document.getElementById('content');
-          const messages = Array.isArray(payload && payload.messages) ? payload.messages : [];
-          const thinkingText = payload && payload.thinkingText ? payload.thinkingText : 'Thinking...';
-          const previousScrollY = window.scrollY || window.pageYOffset || 0;
-          const wasNearBottom = isNearBottom();
-          let html = `<div class="messages">${messages.map(message => renderMessage(message, thinkingText)).join('')}`;
-          if (payload && payload.errorMessage) {
-            html += `<div class="row error"><div class="error-bubble">${escapeHTML(payload.errorMessage)}</div></div>`;
-          }
-          html += '</div>';
-          content.innerHTML = html;
-          requestAnimationFrame(() => afterRender(followBottom, wasNearBottom, previousScrollY));
-          typesetMarkdown(content, () => afterRender(followBottom, wasNearBottom, previousScrollY));
-        };
-        function afterRender(followBottom, wasNearBottom, previousScrollY) {
-          reportContentHeight();
-          if ((followBottom || wasNearBottom) && isContentOverflowing()) {
-            window.vellumScrollConversationToBottom();
+          const thinkingText = payload.thinkingText || 'Thinking...';
+          const follow = followBottom || isNearBottom();
+          const offset = window.scrollY;
+          let changed = content;
+          if (typeof payload.lastAssistant === 'string') {
+            const messages = content.querySelector('.messages');
+            messages.lastElementChild.outerHTML = renderMessage({ role: 'assistant', content: payload.lastAssistant }, thinkingText);
+            changed = messages.lastElementChild;
           } else {
-            restoreScrollPosition(previousScrollY);
-            requestAnimationFrame(() => restoreScrollPosition(previousScrollY));
+            let html = payload.messages.map(message => renderMessage(message, thinkingText)).join('');
+            if (payload.errorMessage) {
+              html += `<div class="row error"><div class="error-bubble">${escapeHTML(payload.errorMessage)}</div></div>`;
+            }
+            content.innerHTML = `<div class="messages">${html}</div>`;
           }
+          scrollTarget = { follow, offset, expected: window.scrollY };
+          afterRender();
+          typesetMarkdown(content, afterRender, changed);
+        };
+        function afterRender() {
+          reportContentHeight();
+          settleScrollPosition();
         }
-        function isContentOverflowing() {
-          const height = Math.max(
-            document.documentElement.scrollHeight,
-            document.body.scrollHeight
-          );
-          return height - window.innerHeight > 8;
+        function maximumScroll() {
+          return Math.max(0, Math.max(document.documentElement.scrollHeight, document.body.scrollHeight) - window.innerHeight);
         }
         function isNearBottom() {
-          const height = Math.max(
-            document.documentElement.scrollHeight,
-            document.body.scrollHeight
-          );
-          const maxScroll = Math.max(0, height - window.innerHeight);
-          const currentScroll = window.scrollY || window.pageYOffset || 0;
-          return maxScroll - currentScroll <= 10;
+          return maximumScroll() - window.scrollY <= 10;
         }
         window.vellumScrollConversationToBottom = function() {
-          scrollToBottom();
-          requestAnimationFrame(scrollToBottom);
+          scrollTarget = { follow: true, expected: window.scrollY };
+          settleScrollPosition();
         };
-        function scrollToBottom() {
-          const height = Math.max(
-            document.documentElement.scrollHeight,
-            document.body.scrollHeight
-          );
-          const maxScroll = Math.max(0, height - window.innerHeight);
-          window.scrollTo(0, maxScroll <= 8 ? 0 : maxScroll);
+        function settleScrollPosition() {
+          cancelAnimationFrame(scrollFrame);
+          applyScrollTarget();
+          if (scrollTarget) { scrollFrame = requestAnimationFrame(applyScrollTarget); }
         }
-        function restoreScrollPosition(previousScrollY) {
-          const height = Math.max(
-            document.documentElement.scrollHeight,
-            document.body.scrollHeight
-          );
-          const maxScroll = Math.max(0, height - window.innerHeight);
-          window.scrollTo(0, Math.max(0, Math.min(previousScrollY, maxScroll)));
+        function applyScrollTarget() {
+          // A frame or MathJax may finish long after the reader moved. Only correct
+          // the position if it's still where our last layout actually left it.
+          if (!scrollTarget || window.scrollY !== scrollTarget.expected) {
+            scrollTarget = null;
+            return;
+          }
+          const maximum = maximumScroll();
+          const bottom = maximum <= 8 ? 0 : maximum;
+          window.scrollTo(0, scrollTarget.follow ? bottom : Math.min(scrollTarget.offset, maximum));
+          scrollTarget.expected = window.scrollY;
         }
         function postVellumMessage(message) {
           if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.vellumConversation) {

@@ -90,6 +90,27 @@ struct AIConversationPopoverModelTests {
         #expect(model.transcriptScrollToBottomGeneration == (accepted ? 1 : 0))
     }
 
+    @Test
+    func supersededTurnCannotOverwriteAReopenedConversation() throws {
+        let preferences = try TestPreferences()
+        defer { preferences.cleanup() }
+        let appState = makeTestAppState(defaults: preferences.defaults)
+        let old = AIConversationPopoverModel(context: Self.context())
+        _ = old.beginReply(to: "Question", historyOwner: appState)
+        old.appendReply("Partial")
+
+        let saved = try #require(appState.aiConversationHistory.first)
+        let current = AIConversationPopoverModel(context: saved.context, historyID: saved.id)
+        current.messages = saved.messages
+        let prompt = current.beginReply(to: "Follow up", historyOwner: appState)
+        #expect(prompt.map(\.content) == ["Question", "Partial", "Follow up"])
+        current.appendReply("Current")
+        old.finishReply(.success("Superseded answer"))
+        #expect(appState.aiConversationHistory.first?.messages.map(\.content) == ["Question", "Partial", "Follow up", "Current"])
+        current.finishReply(.success("Completed answer"))
+        #expect(appState.aiConversationHistory.first?.messages == current.messages)
+    }
+
     private static func context() -> AIExplanationContext {
         AIExplanationContext(
             selectedText: "selected",

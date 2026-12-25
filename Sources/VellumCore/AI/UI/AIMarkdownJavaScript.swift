@@ -3,10 +3,39 @@ enum AIMarkdownJavaScript {
         // Native views push the first payload after navigation finishes. Formula loading
         // must not hold up that navigation, particularly when reading saved answers offline.
         let typesetMarkdown = (() => {
-          let engine, revision = 0;
-          return (content, afterTypeset) => {
-            const current = ++revision;
-            if (!content.querySelector('.math-display, .math-inline')) { return; }
+          let engine, pending, running = false;
+          async function typesetLatest() {
+            running = true;
+            try {
+              await engine;
+              while (pending) {
+                const job = pending;
+                try {
+                  await window.MathJax.typesetPromise([job.content]);
+                } catch (_) {
+                  // A malformed formula must not block a newer render.
+                } finally {
+                  // Each new render replaces the source nodes. Keep the rendered
+                  // DOM, not MathJax's index of those nodes and their TeX trees.
+                  window.MathJax.typesetClear();
+                }
+                if (pending === job) {
+                  pending = null;
+                  job.afterTypeset();
+                }
+              }
+            } catch (_) {
+              pending = null; // Raw TeX remains readable if the engine is unavailable.
+            } finally {
+              running = false;
+            }
+          }
+          return (content, afterTypeset, changed = content) => {
+            // If startup or a previous pass is unfinished, earlier rows may
+            // still contain raw formulas. Otherwise only inspect the new row.
+            const scope = running ? content : changed;
+            pending = scope.querySelector('.math-display, .math-inline') ? { content: scope, afterTypeset } : null;
+            if (!pending || running) { return; }
             if (!engine) {
               window.MathJax = {
                 startup: { typeset: false },
@@ -21,13 +50,7 @@ enum AIMarkdownJavaScript {
                 document.head.appendChild(script);
               });
             }
-            engine.then(() => {
-              if (current === revision) {
-                return window.MathJax.typesetPromise([content]).then(() => {
-                  if (current === revision) { afterTypeset(); }
-                });
-              }
-            }).catch(() => {}); // Raw TeX remains readable when the engine is unavailable.
+            typesetLatest();
           };
         })();
         function escapeHTML(value) {

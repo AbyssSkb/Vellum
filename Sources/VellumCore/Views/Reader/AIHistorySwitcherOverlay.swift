@@ -3,16 +3,25 @@ import SwiftUI
 
 struct AIConversationHistorySwitcherOverlay: View {
     @EnvironmentObject private var appState: AppState
+    @State private var items: [AIHistorySwitcherItem]?
 
     var body: some View {
+        let rows = items ?? appState.aiConversationHistory.map(AIHistorySwitcherItem.init)
         AIHistorySwitcherOverlay(
             mode: .conversation,
-            items: appState.aiConversationHistory.map(AIHistorySwitcherItem.init),
-            onOpen: { item in
-                guard let historyItem = appState.aiConversationHistory.first(where: { $0.id == item.id }) else { return }
-                appState.restoreAIConversation(historyItem)
-            }
+            items: rows,
+            onOpen: { appState.restoreAIConversation(id: $0.id) }
         )
+        .onAppear { items = rows }
+        .onReceive(appState.aiConversationUpdates) { item in
+            // A streaming reply normally keeps the first position. Rebuild and
+            // re-sort only when a different conversation moves to the front.
+            if let first = items?.first, first.id == item.id, first.updatedAt <= item.updatedAt {
+                items?[0] = AIHistorySwitcherItem(item)
+            } else {
+                items = appState.aiConversationHistory.map(AIHistorySwitcherItem.init)
+            }
+        }
     }
 }
 
@@ -236,9 +245,11 @@ private struct AIHistorySwitcherItem: Identifiable, Equatable {
     let title: String
     let preview: String
     let searchableText: String
+    private(set) var updatedAt = Date.distantPast
 
     init(_ item: AIConversationHistoryItem) {
         id = item.id
+        updatedAt = item.updatedAt
         title = item.selectedText.aiHistorySwitcherTitle
         preview = item.messages.last(where: { !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })?.content
             ?? item.selectedText

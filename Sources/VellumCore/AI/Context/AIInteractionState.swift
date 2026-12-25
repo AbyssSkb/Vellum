@@ -10,6 +10,7 @@ final class AIInteractionState {
     var activeSelection: PDFSelection?
     private(set) var requestTask: Task<Void, Never>?
     private var requestID: UUID?
+    private weak var conversationRequestOwner: AIConversationPopoverModel?
     weak var activeWebView: AIExplanationWebView?
     var continuousScrollKey: String?
     var continuousScrollKeyCode: UInt16?
@@ -32,8 +33,16 @@ final class AIInteractionState {
             || activeConversationModel != nil
     }
 
-    func startRequest(_ perform: @escaping @MainActor (UUID) async -> Void) {
+    deinit {
         requestTask?.cancel()
+    }
+
+    func startRequest(
+        conversation: AIConversationPopoverModel? = nil,
+        _ perform: @escaping @MainActor (UUID) async -> Void
+    ) {
+        if requestTask != nil { cancelRequest() }
+        conversationRequestOwner = conversation
         let id = UUID()
         requestID = id
         requestTask = Task { [weak self] in
@@ -42,6 +51,7 @@ final class AIInteractionState {
             guard let self, ownsRequest(id) else { return }
             requestID = nil
             requestTask = nil
+            conversationRequestOwner = nil
         }
     }
 
@@ -53,13 +63,9 @@ final class AIInteractionState {
         requestID = nil
         requestTask?.cancel()
         requestTask = nil
-        if let model = activeConversationModel, model.isSending {
-            if let last = model.messages.last, last.role == .assistant, last.content.isEmpty {
-                model.messages.removeLast()
-                model.refreshPreferredHeight()
-            }
-            model.isSending = false
-        }
+        let owner = conversationRequestOwner
+        conversationRequestOwner = nil
+        owner?.finishReply()
     }
 
     func clearPopoverState() {

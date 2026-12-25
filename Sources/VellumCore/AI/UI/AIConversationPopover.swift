@@ -42,8 +42,11 @@ final class AIConversationPopoverModel: ObservableObject {
         }
     }
     @Published var draft = ""
-    @Published var isSending = false
     @Published var requestStatus: AIRequestVisualStatus = .idle
+    var isSending: Bool { requestStatus == .streaming }
+    private var reply: AIConversationReply?
+    private weak var historyOwner: AppState?
+    private var displayTask: Task<Void, Never>?
     @Published var errorMessage: String? {
         didSet {
             invalidateMessageHeight()
@@ -76,24 +79,71 @@ final class AIConversationPopoverModel: ObservableObject {
         .joined(separator: "\n\n")
     }
 
-    func appendToLatestAssistant(_ chunk: String) {
-        guard let lastIndex = messages.indices.last,
-              messages[lastIndex].role == .assistant else {
-            messages.append(AIConversationMessage(role: .assistant, content: chunk))
-            return
-        }
-
-        messages[lastIndex].content += chunk
+    deinit {
+        displayTask?.cancel()
     }
 
-    func replaceLatestAssistant(with text: String) {
-        guard let lastIndex = messages.indices.last,
-              messages[lastIndex].role == .assistant else {
-            messages.append(AIConversationMessage(role: .assistant, content: text))
-            return
-        }
+    func beginReply(to question: String, historyOwner: AppState?) -> [AIConversationMessage] {
+        errorMessage = nil
+        requestStatus = .streaming
+        messages.append(AIConversationMessage(role: .user, content: question))
+        let reply = AIConversationReply()
+        self.reply = reply
+        self.historyOwner = historyOwner
+        let request = historyItem(updatedAt: reply.updatedAt)
+        historyOwner?.upsertAIConversationHistory(request, reply: reply)
+        messages.append(reply.message)
+        refreshPreferredHeight()
+        return request.messages
+    }
 
-        messages[lastIndex].content = text
+    func appendReply(_ chunk: String) {
+        guard let reply, !chunk.isEmpty else { return }
+        reply.message.content.append(chunk)
+        reply.updatedAt = Date()
+        // Keep a single trailing update, without postponing it on a continuous stream.
+        guard displayTask == nil else { return }
+        displayTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+            guard !Task.isCancelled, let self, let reply = self.reply else { return }
+            displayTask = nil
+            if let index = messages.lastIndex(where: { $0.id == reply.message.id }) {
+                messages[index] = reply.message
+            }
+            historyOwner?.updateAIConversationHistory(id: historyID, reply: reply)
+        }
+    }
+
+    // A cancelled request keeps its partial text but never leaves a thinking bubble.
+    func finishReply(_ result: Result<String, any Error>? = nil) {
+        guard let reply else { return }
+        displayTask?.cancel()
+        displayTask = nil
+        self.reply = nil
+        switch result {
+        case .success(let answer):
+            reply.message.content = answer
+            reply.updatedAt = Date()
+            requestStatus = .completed
+        case .failure(let error):
+            errorMessage = error.localizedDescription
+            reply.updatedAt = Date()
+            requestStatus = .failed
+        case nil:
+            requestStatus = .idle
+        }
+        if let index = messages.lastIndex(where: { $0.id == reply.message.id }) {
+            if reply.message.content.isEmpty {
+                messages.remove(at: index)
+            } else if messages[index] != reply.message {
+                messages[index] = reply.message
+            }
+        }
+        if errorMessage != nil || reply.message.content.isEmpty { refreshPreferredHeight() }
+        historyOwner?.updateAIConversationHistory(
+            id: historyID, reply: reply, finished: historyItem(updatedAt: reply.updatedAt)
+        )
+        historyOwner = nil
     }
 
     var preferredSize: NSSize {
@@ -110,13 +160,8 @@ final class AIConversationPopoverModel: ObservableObject {
         AIConversationPopoverMetrics.composerHeight(forTextHeight: composerTextHeight)
     }
 
-    var historyItem: AIConversationHistoryItem {
-        AIConversationHistoryItem(
-            id: historyID,
-            context: context,
-            messages: messages.filter { $0.role != .assistant || !$0.content.isEmpty },
-            updatedAt: Date()
-        )
+    private func historyItem(updatedAt: Date) -> AIConversationHistoryItem {
+        AIConversationHistoryItem(id: historyID, context: context, messages: messages, updatedAt: updatedAt)
     }
 
     @discardableResult
@@ -310,7 +355,6 @@ struct AIConversationPopoverView: View {
         AIConversationTranscriptWebView(
             messages: model.messages,
             errorMessage: model.errorMessage,
-            isSending: model.isSending,
             thinkingText: language.text(.aiChatThinking),
             scrollToBottomGeneration: model.transcriptScrollToBottomGeneration,
             onDismiss: onDismiss,
@@ -477,6 +521,13 @@ struct AIConversationInputTextView: NSViewRepresentable {
         }
     }
 
+    static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
+        guard let editor = scrollView.documentView as? AIConversationNSTextView else { return }
+        editor.shouldFocusWhenAttached = false
+        editor.onCommandReturn = nil
+        editor.delegate = nil
+    }
+
     private final class ComposerScrollView: NSScrollView {
         override func setFrameSize(_ newSize: NSSize) {
             let isShrinking = newSize.height < frame.height
@@ -623,7 +674,6 @@ final class AIConversationNSTextView: NSTextView {
 private struct AIConversationTranscriptWebView: NSViewRepresentable {
     let messages: [AIConversationMessage]
     let errorMessage: String?
-    let isSending: Bool
     let thinkingText: String
     let scrollToBottomGeneration: Int
     let onDismiss: () -> Void
@@ -640,7 +690,6 @@ private struct AIConversationTranscriptWebView: NSViewRepresentable {
         webView.render(
             messages: messages,
             errorMessage: errorMessage,
-            isSending: isSending,
             thinkingText: thinkingText,
             followBottom: true
         )
@@ -653,10 +702,13 @@ private struct AIConversationTranscriptWebView: NSViewRepresentable {
         webView.render(
             messages: messages,
             errorMessage: errorMessage,
-            isSending: isSending,
             thinkingText: thinkingText,
             followBottom: context.coordinator.consumeScrollToBottomRequest(scrollToBottomGeneration)
         )
+    }
+
+    static func dismantleNSView(_ webView: AIConversationTranscriptWKWebView, coordinator: Coordinator) {
+        webView.detach()
     }
 
     final class Coordinator {
@@ -677,10 +729,31 @@ private struct AIConversationTranscriptWebView: NSViewRepresentable {
 final class AIConversationTranscriptWKWebView: WKWebView, WKNavigationDelegate, WKScriptMessageHandler {
     var onDismiss: (() -> Void)?
     var onContentHeightChange: ((CGFloat) -> Void)?
-    private var pendingPayload = "[]"
+    private var pendingPayload: Payload?
     private var pendingFollowBottom = false
     private var didLoadDocument = false
-    private var lastRenderedPayload: String?
+    private var isRendering = false
+    private var lastRenderedPayload: Payload?
+
+    private struct Payload: Equatable {
+        let messages: [AIConversationMessage]
+        let errorMessage: String?
+        let thinkingText: String
+
+        func arguments(after previous: Payload?) -> [String: Any] {
+            var payload: [String: Any] = ["thinkingText": thinkingText]
+            if let previous, let last = messages.last, last.role == .assistant,
+               previous.messages.last?.id == last.id, previous.thinkingText == thinkingText,
+               errorMessage == nil, previous.errorMessage == nil,
+               messages.dropLast().elementsEqual(previous.messages.dropLast()) {
+                payload["lastAssistant"] = last.content
+            } else {
+                payload["messages"] = messages.map { ["role": $0.role.rawValue, "content": $0.content] }
+                if let errorMessage { payload["errorMessage"] = errorMessage }
+            }
+            return payload
+        }
+    }
 
     init() {
         let configuration = WKWebViewConfiguration()
@@ -709,47 +782,61 @@ final class AIConversationTranscriptWKWebView: WKWebView, WKNavigationDelegate, 
         onDismiss?()
     }
 
+    fileprivate func detach() {
+        didLoadDocument = false
+        pendingPayload = nil
+        lastRenderedPayload = nil
+        onDismiss = nil
+        onContentHeightChange = nil
+        navigationDelegate = nil
+        configuration.userContentController.removeScriptMessageHandler(forName: "vellumConversation")
+        stopLoading()
+    }
+
     func render(
         messages: [AIConversationMessage],
         errorMessage: String?,
-        isSending: Bool,
         thinkingText: String,
         followBottom: Bool
     ) {
-        pendingPayload = Self.javascriptLiteral(
-            messages.map { message in
-                [
-                    "id": message.id.uuidString,
-                    "role": message.role.rawValue,
-                    "content": message.content
-                ]
-            },
-            errorMessage: errorMessage,
-            isSending: isSending,
-            thinkingText: thinkingText
-        )
+        pendingPayload = Payload(messages: messages, errorMessage: errorMessage, thinkingText: thinkingText)
         pendingFollowBottom = pendingFollowBottom || followBottom
-        guard didLoadDocument else { return }
         renderPendingPayload()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         didLoadDocument = true
+        pendingPayload = pendingPayload ?? lastRenderedPayload
         lastRenderedPayload = nil
         renderPendingPayload()
     }
 
+    // WebKit can lag behind a stream. Keep one evaluation and only the latest
+    // waiting payload, delaying bridge conversion until it can actually be used.
     private func renderPendingPayload() {
+        guard didLoadDocument, !isRendering, let payload = pendingPayload else { return }
+        pendingPayload = nil
         let followBottom = pendingFollowBottom
         pendingFollowBottom = false
-        guard pendingPayload != lastRenderedPayload else {
-            if followBottom {
-                evaluateJavaScript("window.vellumScrollConversationToBottom();")
-            }
-            return
+        let script: String
+        let arguments: [String: Any]
+        if payload == lastRenderedPayload {
+            guard followBottom else { return }
+            script = "window.vellumScrollConversationToBottom(); return null;"
+            arguments = [:]
+        } else {
+            script = "window.vellumSetConversation(payload, followBottom); return null;"
+            arguments = ["payload": payload.arguments(after: lastRenderedPayload), "followBottom": followBottom]
+            lastRenderedPayload = payload
         }
-        lastRenderedPayload = pendingPayload
-        evaluateJavaScript("window.vellumSetConversation(\(pendingPayload), \(followBottom ? "true" : "false"));")
+
+        isRendering = true
+        callAsyncJavaScript(script, arguments: arguments, in: nil, in: .page) { [weak self] result in
+            guard let self else { return }
+            isRendering = false
+            if case .failure = result { lastRenderedPayload = nil }
+            renderPendingPayload()
+        }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
@@ -763,29 +850,6 @@ final class AIConversationTranscriptWKWebView: WKWebView, WKNavigationDelegate, 
               command == "contentHeight",
               let height = payload["height"] as? NSNumber else { return }
         onContentHeightChange?(CGFloat(truncating: height))
-    }
-
-    private static func javascriptLiteral(
-        _ messages: [[String: String]],
-        errorMessage: String?,
-        isSending: Bool,
-        thinkingText: String
-    ) -> String {
-        var payload: [String: Any] = [
-            "messages": messages,
-            "isSending": isSending,
-            "thinkingText": thinkingText
-        ]
-        if let errorMessage {
-            payload["errorMessage"] = errorMessage
-        }
-
-        guard JSONSerialization.isValidJSONObject(payload),
-              let data = try? JSONSerialization.data(withJSONObject: payload, options: .sortedKeys),
-              let string = String(data: data, encoding: .utf8) else {
-            return #"{"messages":[],"isSending":false}"#
-        }
-        return string
     }
 }
 

@@ -160,56 +160,34 @@ extension VellumPDFView {
         configuration: AIConfiguration,
         using client: any AIExplaining
     ) {
-        model.errorMessage = nil
-        model.isSending = true
-        model.requestStatus = .streaming
+        guard aiInteraction.activeConversationModel === model, !model.isSending else { return }
         let context = model.context
-        model.messages.append(AIConversationMessage(role: .user, content: question))
-        let assistantMessage = AIConversationMessage(role: .assistant, content: "")
-        model.messages.append(assistantMessage)
-        model.refreshPreferredHeight()
-        appState?.upsertAIConversationHistory(model.historyItem)
-        let messagesForRequest = Array(model.messages.dropLast())
-        let assistantMessageID = assistantMessage.id
+        let messagesForRequest = model.beginReply(to: question, historyOwner: appState)
 
-        aiInteraction.startRequest { [weak self, weak model] requestID in
+        aiInteraction.startRequest(conversation: model) { [weak self, weak model] requestID in
             do {
                 let answer = try await client.streamConversation(
                     context: context,
                     messages: messagesForRequest,
                     configuration: configuration,
-                    onChunk: { chunk in
+                    onChunk: { [weak self, weak model] chunk in
                         guard let self, let model,
                               self.aiInteraction.ownsRequest(requestID),
-                              self.aiInteraction.activeConversationModel === model,
-                              let index = model.messages.firstIndex(where: { $0.id == assistantMessageID }) else { return }
-                        model.messages[index].content += chunk
-                        self.appState?.upsertAIConversationHistory(model.historyItem)
+                              self.aiInteraction.activeConversationModel === model else { return }
+                        model.appendReply(chunk)
                     }
                 )
                 guard let self, let model,
                       !Task.isCancelled,
                       self.aiInteraction.ownsRequest(requestID),
-                      self.aiInteraction.activeConversationModel === model,
-                      let index = model.messages.firstIndex(where: { $0.id == assistantMessageID }) else { return }
-                model.messages[index].content = answer
-                model.isSending = false
-                model.requestStatus = .completed
-                self.appState?.upsertAIConversationHistory(model.historyItem)
+                      self.aiInteraction.activeConversationModel === model else { return }
+                model.finishReply(.success(answer))
             } catch {
                 guard let self, let model,
                       !Task.isCancelled,
                       self.aiInteraction.ownsRequest(requestID),
                       self.aiInteraction.activeConversationModel === model else { return }
-                if let index = model.messages.firstIndex(where: { $0.id == assistantMessageID }),
-                   model.messages[index].content.isEmpty {
-                    model.messages.remove(at: index)
-                }
-                model.errorMessage = error.localizedDescription
-                model.isSending = false
-                model.requestStatus = .failed
-                model.refreshPreferredHeight()
-                self.appState?.upsertAIConversationHistory(model.historyItem)
+                model.finishReply(.failure(error))
                 NSSound.beep()
             }
         }

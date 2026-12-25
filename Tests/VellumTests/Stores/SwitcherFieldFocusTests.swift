@@ -16,7 +16,7 @@ struct SwitcherFieldFocusTests {
             let text = "Passage \(index)"
             let context = AIExplanationContext(selectedText: text, currentParagraph: nil, nearbyText: "",
                                                fileName: "sample.pdf", directoryName: nil, outlineTitle: nil, pageNumbers: [index])
-            state.aiConversationHistory.append(.init(id: UUID(), context: context, messages: [], updatedAt: Date()))
+            state.upsertAIConversationHistory(.init(id: UUID(), context: context, messages: [], updatedAt: Date()))
             state.aiExplanationHistory.append(.init(id: UUID(), selectedText: text, explanation: "Answer",
                                                      fileName: "sample.pdf", pageNumbers: [index], updatedAt: Date()))
         }

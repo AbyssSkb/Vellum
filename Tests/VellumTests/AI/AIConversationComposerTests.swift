@@ -131,7 +131,7 @@ struct AIConversationComposerTests {
         let selection = NSRange(location: 2, length: 5)
         editor.setSelectedRange(selection)
 
-        model.appendToLatestAssistant(" more streamed text")
+        model.messages[0].content += " more streamed text"
         _ = model.updateMessageContentHeight(180)
         try await waitForTestCondition("The streamed conversation has updated its native layout") {
             hostingView.layoutSubtreeIfNeeded()
@@ -146,7 +146,7 @@ struct AIConversationComposerTests {
         let otherEditor = NSTextView()
         hostingView.addSubview(otherEditor)
         #expect(window.makeFirstResponder(otherEditor))
-        model.appendToLatestAssistant(" another chunk")
+        model.messages[0].content += " another chunk"
         presentedHeight = nil
         _ = model.updateMessageContentHeight(210)
         try await waitForTestCondition("The next streamed update has completed") {

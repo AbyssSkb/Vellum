@@ -1,4 +1,5 @@
 @preconcurrency import AppKit
+import Combine
 import PDFKit
 import SwiftUI
 
@@ -19,7 +20,7 @@ public final class AppState: ObservableObject {
     @Published var isOutlineVisible = false
     @Published private(set) var presentedReaderList: ReaderList?
     private(set) var readerListGeneration = 0
-    @Published var aiConversationHistory: [AIConversationHistoryItem] = []
+    let aiConversationUpdates = PassthroughSubject<AIConversationHistoryItem, Never>()
     @Published var aiExplanationHistory: [AIExplanationHistoryItem] = []
     @Published var highlightItems: [HighlightListItem] = []
     @Published var readingFocusGeneration = 0
@@ -29,7 +30,21 @@ public final class AppState: ObservableObject {
     var outlineStates: [PDFTab.ID: PDFOutlineView.State] = [:]
     var restoreOutlineWhenAvailable = false
 
-    private var allAIConversationHistory: [AIConversationHistoryItem] = []
+    private struct ConversationRecord {
+        let saved: AIConversationHistoryItem
+        let reply: AIConversationReply?
+
+        @MainActor
+        var snapshot: AIConversationHistoryItem {
+            guard let reply, !reply.message.content.isEmpty else { return saved }
+            var item = saved
+            item.messages.append(reply.message)
+            item.updatedAt = reply.updatedAt
+            return item
+        }
+    }
+
+    private var allAIConversationHistory: [UUID: ConversationRecord] = [:]
     private var allAIExplanationHistory: [AIExplanationHistoryItem] = []
     let tabLoader: any PDFTabLoading
     let keyboardController: KeyboardController
@@ -256,30 +271,51 @@ public final class AppState: ObservableObject {
         presentReaderList(.tabs)
     }
 
+    var aiConversationHistory: [AIConversationHistoryItem] {
+        let key = activeReaderController?.documentKey
+        return allAIConversationHistory.values.compactMap { record in
+            record.saved.context.documentKey == key ? record.snapshot : nil
+        }.sorted { $0.updatedAt > $1.updatedAt }
+    }
+
     func showAIConversationHistory() {
-        aiConversationHistory = aiConversationHistoryItemsForActiveDocument()
-        guard !aiConversationHistory.isEmpty else {
+        let key = activeReaderController?.documentKey
+        guard allAIConversationHistory.values.contains(where: { $0.saved.context.documentKey == key }) else {
             showNotification(AppUILanguage.saved().text(.noAIConversationsInFile), kind: .warning)
             return
         }
         presentReaderList(.conversationHistory)
     }
 
-    func restoreAIConversation(_ item: AIConversationHistoryItem) {
+    func restoreAIConversation(id: UUID) {
+        guard let record = allAIConversationHistory[id],
+              record.saved.context.documentKey == activeReaderController?.documentKey else { return }
+        let item = record.snapshot
         dismissReaderList(.conversationHistory, restoreFocus: false) {
             activeReaderController?.focus()
             activeReaderController?.restoreAIConversation(item)
         }
     }
 
-    func upsertAIConversationHistory(_ item: AIConversationHistoryItem) {
-        if let index = allAIConversationHistory.firstIndex(where: { $0.id == item.id }) {
-            allAIConversationHistory[index] = item
-        } else {
-            allAIConversationHistory.insert(item, at: 0)
+    func upsertAIConversationHistory(_ item: AIConversationHistoryItem, reply: AIConversationReply? = nil) {
+        allAIConversationHistory[item.id] = ConversationRecord(saved: item, reply: reply)
+        notifyConversationHistoryChange(id: item.id)
+    }
+
+    func updateAIConversationHistory(id: UUID, reply: AIConversationReply, finished: AIConversationHistoryItem? = nil) {
+        guard finished != nil || presentedReaderList == .conversationHistory,
+              allAIConversationHistory[id]?.reply === reply else { return }
+        if let finished {
+            allAIConversationHistory[id] = ConversationRecord(saved: finished, reply: nil)
         }
-        allAIConversationHistory.sort { $0.updatedAt > $1.updatedAt }
-        aiConversationHistory = aiConversationHistoryItemsForActiveDocument()
+        notifyConversationHistoryChange(id: id)
+    }
+
+    private func notifyConversationHistoryChange(id: UUID) {
+        guard presentedReaderList == .conversationHistory,
+              let record = allAIConversationHistory[id],
+              record.saved.context.documentKey == activeReaderController?.documentKey else { return }
+        aiConversationUpdates.send(record.snapshot)
     }
 
     func showAIExplanationHistory() {
@@ -306,13 +342,6 @@ public final class AppState: ObservableObject {
         }
         allAIExplanationHistory.sort { $0.updatedAt > $1.updatedAt }
         aiExplanationHistory = aiExplanationHistoryItemsForActiveDocument()
-    }
-
-    private func aiConversationHistoryItemsForActiveDocument() -> [AIConversationHistoryItem] {
-        let key = activeReaderController?.documentKey
-        return allAIConversationHistory
-            .filter { $0.context.documentKey == key }
-            .sorted { $0.updatedAt > $1.updatedAt }
     }
 
     private func aiExplanationHistoryItemsForActiveDocument() -> [AIExplanationHistoryItem] {

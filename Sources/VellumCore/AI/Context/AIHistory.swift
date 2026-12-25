@@ -25,6 +25,14 @@ struct AIConversationHistoryItem: Identifiable {
     }
 }
 
+// The history and popover share only the reply in flight, never a view or its model.
+// Taking a history snapshot is the only time a partial reply joins the saved messages.
+@MainActor
+final class AIConversationReply {
+    var message = AIConversationMessage(role: .assistant, content: "")
+    var updatedAt = Date()
+}
+
 struct AIExplanationHistoryItem: Identifiable {
     let id: UUID
     var selectedText: String
