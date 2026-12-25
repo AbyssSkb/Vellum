@@ -80,6 +80,264 @@ struct PDFAnnotationPersistenceTests {
     }
 
     @Test
+    func burstSavesCaptureOnlyChangedPagesAndKeepTheLatestEditOnEach() throws {
+        let fixture = try makeTrackedFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let document = fixture.document
+        let first = try #require(document.page(at: 0)?.annotations.first)
+        let untouched = try #require(document.page(at: 1)?.annotations.first)
+        let lastPage = try #require(document.page(at: 2))
+        let deleted = try #require(lastPage.annotations.first)
+        document.pageReads.removeAll()
+
+        untouched.contents = "Not part of this edit"
+        first.contents = "Initial note"
+        fixture.persistence.save(document, changedPages: [0]) {}
+        lastPage.removeAnnotation(deleted)
+        fixture.persistence.save(document, changedPages: [2]) {}
+        AIExplanationAnnotation.save("Later answer", in: first)
+        fixture.persistence.save(document, changedPages: [0]) {}
+        first.contents = "Mutated after capture"
+        #expect(fixture.persistence.hasUnprotectedChanges)
+        fixture.persistence.flush()
+
+        #expect(Set(document.pageReads) == [0, 2])
+        let saved = try #require(PDFDocument(url: fixture.url))
+        let savedFirst = try #require(saved.page(at: 0)?.annotations.first)
+        #expect(savedFirst.contents == "Initial note")
+        #expect(AIExplanationAnnotation.answer(in: savedFirst) == "Later answer")
+        #expect(saved.page(at: 1)?.annotations.first?.contents == "Original 1")
+        #expect(saved.page(at: 2)?.annotations.isEmpty == true)
+        #expect(!fixture.persistence.hasUnsavedChanges)
+    }
+
+    @Test(arguments: [false, true])
+    func missingPageNeverCommitsAPartialSnapshotOrDropsOtherEdits(explicitRetry: Bool) async throws {
+        let fixture = try makeTrackedFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let document = fixture.document
+        let original = try Data(contentsOf: fixture.url)
+        for index in 0..<3 {
+            let highlight = try #require(document.page(at: index)?.annotations.first)
+            highlight.contents = "Edited \(index)"
+        }
+        document.unavailablePage = 1
+        fixture.persistence.save(document, changedPages: [0, 1]) {
+            Issue.record("An obsolete failure should not prompt for recovery")
+        }
+        fixture.persistence.flush()
+        #expect(fixture.persistence.failure == .unreadable)
+        #expect(fixture.persistence.hasUnprotectedChanges)
+        #expect(try Data(contentsOf: fixture.url) == original)
+
+        document.pageReads.removeAll()
+        if explicitRetry {
+            fixture.persistence.save(document, changedPages: [2]) {}
+            fixture.persistence.flush()
+            #expect(fixture.persistence.hasUnprotectedChanges)
+            document.unavailablePage = nil
+            fixture.persistence.retry(document)
+        } else {
+            document.unavailablePage = nil
+            fixture.persistence.save(document, changedPages: [2]) {}
+            fixture.persistence.flush()
+        }
+        await nextTestMainQueueTurn()
+        #expect(!document.pageReads.contains(0))
+        #expect(!fixture.persistence.hasUnsavedChanges)
+        #expect(fixture.persistence.failure == nil)
+        let saved = try #require(PDFDocument(url: fixture.url))
+        for index in 0..<3 {
+            #expect(saved.page(at: index)?.annotations.first?.contents == "Edited \(index)")
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func automaticSavesRecoverTheEntireFailedBatchAndOnlyReportTheLatestFailure(encrypted: Bool) async throws {
+        let fixture = try makeTrackedFixture(encrypted: encrypted)
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let document = fixture.document
+        let first = try #require(document.page(at: 0)?.annotations.first)
+        let second = try #require(document.page(at: 1)?.annotations.first)
+        let last = try #require(document.page(at: 2)?.annotations.first)
+        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: fixture.url.path)
+        var reported = false
+        first.contents = "First page"
+        fixture.persistence.save(document, changedPages: [0]) {
+            Issue.record("Only the current revision should present recovery")
+        }
+        second.contents = "Second page"
+        fixture.persistence.save(document, changedPages: [1]) { reported = true }
+        try await waitForTestCondition("Automatic save failure reported") { reported }
+        #expect(fixture.persistence.hasUnprotectedChanges)
+        #expect(document.serializations == (encrypted ? 1 : 0))
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: fixture.url.path)
+        last.contents = "Third page"
+        fixture.persistence.save(document, changedPages: [2]) {}
+        first.contents = "Updated first page"
+        fixture.persistence.save(document, changedPages: [0]) {}
+        try await waitForTestCondition("Automatic save recovered") { !fixture.persistence.hasUnsavedChanges }
+        #expect(document.serializations == (encrypted ? 2 : 0))
+        let saved = try #require(PDFDocument(url: fixture.url))
+        if encrypted { try #require(saved.unlock(withPassword: "reader")) }
+        #expect(saved.page(at: 0)?.annotations.first?.contents == "Updated first page")
+        #expect(saved.page(at: 1)?.annotations.first?.contents == "Second page")
+        #expect(saved.page(at: 2)?.annotations.first?.contents == "Third page")
+    }
+
+    @Test
+    func closingEncryptedDocumentDrainsOneSerializationAndRetryPreservesAllEdits() throws {
+        let fixture = try makeTrackedFixture(encrypted: true)
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let document = fixture.document
+        let preferences = try TestPreferences()
+        defer { preferences.cleanup() }
+        let appState = makeTestAppState(defaults: preferences.defaults)
+        let tab = PDFTab(url: fixture.url, document: document)
+        _ = appState.tabStore.openInNewTabs([tab])
+        for index in 0..<3 {
+            let highlight = try #require(document.page(at: index)?.annotations.first)
+            highlight.contents = "Edited \(index)"
+            fixture.persistence.save(document, changedPages: [index]) {}
+        }
+        #expect(document.serializations == 0)
+        #expect(fixture.persistence.hasUnprotectedChanges)
+        document.failSerialization = true
+        fixture.persistence.isPresentingRecovery = true
+        #expect(!appState.prepareToCloseTab(tab.id))
+        #expect(fixture.persistence.failure == .unreadable)
+        #expect(document.serializations == 1)
+        document.failSerialization = false
+        fixture.persistence.retry(document)
+        #expect(appState.prepareToCloseTab(tab.id))
+        #expect(document.serializations == 2)
+        let saved = try #require(PDFDocument(url: fixture.url))
+        #expect(saved.isLocked)
+        try #require(saved.unlock(withPassword: "reader"))
+        for index in 0..<3 {
+            #expect(saved.page(at: index)?.annotations.first?.contents == "Edited \(index)")
+        }
+    }
+
+    @Test
+    func flushIncludesEditsDeliveredDuringEncryptedSerialization() throws {
+        let fixture = try makeTrackedFixture(encrypted: true)
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let document = fixture.document
+        let first = try #require(document.page(at: 0)?.annotations.first)
+        let second = try #require(document.page(at: 1)?.annotations.first)
+        first.contents = "Before serialization"
+        fixture.persistence.save(document, changedPages: [0]) {}
+        document.afterSerialization = {
+            second.contents = "During serialization"
+            fixture.persistence.save(document, changedPages: [1]) {}
+        }
+        fixture.persistence.flush()
+
+        #expect(!fixture.persistence.hasUnsavedChanges)
+        let saved = try #require(PDFDocument(url: fixture.url))
+        try #require(saved.unlock(withPassword: "reader"))
+        #expect(saved.page(at: 0)?.annotations.first?.contents == "Before serialization")
+        #expect(saved.page(at: 1)?.annotations.first?.contents == "During serialization")
+    }
+
+    @Test
+    func repeatedPageEditsPreserveTheHighlightPopupWithoutDuplicatingIt() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).pdf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try linkedHighlightPDF().write(to: url)
+        let document = try #require(PDFDocumentLoader().tab(for: url)?.document)
+        let persistence = try #require(PDFAnnotationPersistence.existing(for: document))
+        let page = try #require(document.page(at: 0))
+        let highlight = try #require(page.annotations.first { $0.type == "Highlight" })
+        let bounds = try #require(highlight.popup).bounds
+
+        for text in ["Original note", "Edited note"] {
+            highlight.contents = text
+            persistence.save(document, changedPages: [0]) {}
+            persistence.flush()
+            #expect(!persistence.hasUnsavedChanges)
+            let saved = try #require(PDFDocument(url: url))
+            let annotations = try #require(saved.page(at: 0)?.annotations)
+            #expect(annotations.filter { $0.type == "Popup" }.count == 1)
+            let parent = try #require(annotations.first(where: { $0.type == "Highlight" }))
+            #expect(parent.contents == text)
+            let savedPopup = try #require(parent.popup)
+            #expect(savedPopup.bounds == bounds)
+            #expect((savedPopup.value(forAnnotationKey: .open) as? NSNumber)?.boolValue == true)
+            #expect(HighlightGeometry.colorsMatch(savedPopup.color, .magenta))
+        }
+
+        let reader = VellumPDFView()
+        reader.document = document
+        try #require(reader.removeHighlightAnnotations(on: page, intersecting: [highlight.bounds]))
+        persistence.save(document, changedPages: [0]) {}
+        persistence.flush()
+        let reopened = try #require(PDFDocument(url: url))
+        #expect(reopened.page(at: 0)?.annotations.isEmpty == true)
+    }
+
+    // Author a real two-way reference: PDFKit's new-page writer creates two
+    // distinct popup objects instead of sharing the one in the page's Annots.
+    private func linkedHighlightPDF() -> Data {
+        let objects = [
+            "/Type /Catalog /Pages 2 0 R",
+            "/Type /Pages /Count 1 /Kids [3 0 R]",
+            "/Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R 5 0 R] /Resources << >>",
+            "/Type /Annot /Subtype /Highlight /Rect [30 60 120 74] /C [1 0 1] /Contents (Note) "
+                + "/QuadPoints [30 74 120 74 30 60 120 60] /Popup 5 0 R /NM (thirdparty1)",
+            "/Type /Annot /Subtype /Popup /Rect [125 234 345 374] /Parent 4 0 R /Open true /C [1 0 1]"
+        ]
+        var pdf = "%PDF-1.4\n"
+        var offsets = ""
+        for (index, object) in objects.enumerated() {
+            offsets += String(format: "%010d 00000 n \n", pdf.utf8.count)
+            pdf += "\(index + 1) 0 obj\n<< \(object) >>\nendobj\n"
+        }
+        let start = pdf.utf8.count
+        pdf += "xref\n0 6\n0000000000 65535 f \n\(offsets)"
+        pdf += "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n\(start)\n%%EOF\n"
+        return Data(pdf.utf8)
+    }
+
+    @Test
+    func independentPageSaveOutlivesItsReaderWithoutRetainingTheDocument() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        weak var released: PDFDocument?
+        try autoreleasepool {
+            let document = try #require(PDFDocumentLoader().tab(for: fixture.url)?.document)
+            released = document
+            addHighlight(to: document, text: "Detached edit")
+            let persistence = try #require(PDFAnnotationPersistence.existing(for: document))
+            persistence.save(document, changedPages: [0]) {}
+        }
+        #expect(released == nil)
+        try await waitForTestCondition("Independent writer replaced the original") {
+            autoreleasepool { fixture.persistence.verifiedReadHandle() == nil }
+        }
+        let saved = try #require(PDFDocument(url: fixture.url))
+        #expect(saved.page(at: 0)?.annotations.first?.contents == "Detached edit")
+    }
+
+    @Test
+    func verifiedReadHandlePinsTheSavedVersionAcrossExternalReplacement() throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        addHighlight(to: fixture.document, text: "Saved version")
+        fixture.persistence.save(fixture.document, changedPages: [0]) {}
+        fixture.persistence.flush()
+        let original = try Data(contentsOf: fixture.url)
+        let handle = try #require(fixture.persistence.verifiedReadHandle())
+        defer { try? handle.close() }
+        try Data("Replacement".utf8).write(to: fixture.url, options: .atomic)
+        #expect(fixture.persistence.verifiedReadHandle() == nil)
+        #expect(try handle.offset() == 0)
+        #expect(try handle.readToEnd() == original)
+    }
+
+    @Test
     func externalReplacementIsNeverOverwritten() throws {
         let fixture = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
@@ -465,6 +723,33 @@ struct PDFAnnotationPersistenceTests {
         } ?? []
     }
 
+    private func makeTrackedFixture(
+        encrypted: Bool = false
+    ) throws -> (directory: URL, url: URL, document: TrackedAnnotationDocument, persistence: PDFAnnotationPersistence) {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent("original.pdf")
+        let source = PDFDocument()
+        for index in 0..<3 {
+            let page = PDFPage()
+            page.setBounds(NSRect(x: 0, y: 0, width: 612, height: 792), for: .mediaBox)
+            source.insert(page, at: index)
+            let highlight = PDFAnnotation(bounds: NSRect(x: 20, y: 40, width: 80, height: 12), forType: .highlight, withProperties: nil)
+            highlight.contents = "Original \(index)"
+            page.addAnnotation(highlight)
+        }
+        if encrypted {
+            try #require(source.write(to: url, withOptions: [.ownerPasswordOption: "owner", .userPasswordOption: "reader"]))
+        } else {
+            try #require(source.write(to: url))
+        }
+        let document = try #require(TrackedAnnotationDocument(url: url))
+        if encrypted { try #require(document.unlock(withPassword: "reader")) }
+        let persistence = PDFAnnotationPersistence(url: url)
+        PDFAnnotationPersistence.register(document, state: persistence)
+        return (directory, url, document, persistence)
+    }
+
     private func makeFixture() throws -> (directory: URL, url: URL, document: PDFDocument, persistence: PDFAnnotationPersistence) {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("vellum-annotations-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -487,6 +772,29 @@ struct PDFAnnotationPersistenceTests {
         let note = PDFAnnotation(bounds: NSRect(x: 30, y: 60, width: 100, height: 14), forType: .highlight, withProperties: nil)
         note.contents = text
         document.page(at: 0)?.addAnnotation(note)
+    }
+}
+
+private final class TrackedAnnotationDocument: PDFDocument {
+    var pageReads: [Int] = []
+    var unavailablePage: Int?
+    var serializations = 0
+    var failSerialization = false
+    var afterSerialization: (@MainActor () -> Void)?
+
+    override func page(at index: Int) -> PDFPage? {
+        pageReads.append(index)
+        return index == unavailablePage ? nil : super.page(at: index)
+    }
+
+    override func dataRepresentation() -> Data? {
+        serializations += 1
+        let result = failSerialization ? nil : super.dataRepresentation()
+        if let afterSerialization {
+            self.afterSerialization = nil
+            MainActor.assumeIsolated { afterSerialization() }
+        }
+        return result
     }
 }
 

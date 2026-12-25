@@ -23,7 +23,7 @@ extension VellumPDFView {
         }
         textSelectionNavigationState = nil
         needsDisplay = true
-        persistAnnotationsIfPossible()
+        persistAnnotationsIfPossible(on: Set(annotations.lazy.compactMap(\.page)))
     }
 
     @discardableResult
@@ -71,17 +71,14 @@ extension VellumPDFView {
         let usedSearchSelection = currentSelection == nil
         guard let selection = currentSelection ?? searchController?.activeSearchSelection else { return false }
 
-        let selectionsByPage = highlightSelectionBoundsByPage(for: selection)
-        var didRemoveHighlight = false
-
-        for pageSelection in selectionsByPage {
-            didRemoveHighlight = removeHighlightAnnotations(
-                on: pageSelection.page,
-                intersecting: pageSelection.bounds
-            ) || didRemoveHighlight
+        var changedPages = Set<PDFPage>()
+        for pageSelection in highlightSelectionBoundsByPage(for: selection) {
+            if removeHighlightAnnotations(on: pageSelection.page, intersecting: pageSelection.bounds) {
+                changedPages.insert(pageSelection.page)
+            }
         }
 
-        guard didRemoveHighlight else {
+        guard !changedPages.isEmpty else {
             showNotification(AppUILanguage.saved().text(.noHighlightsInSelection), kind: .warning)
             return true
         }
@@ -93,7 +90,7 @@ extension VellumPDFView {
             searchController?.hideMatchesAfterTextAction()
         }
         needsDisplay = true
-        persistAnnotationsIfPossible()
+        persistAnnotationsIfPossible(on: changedPages)
         return true
     }
 
@@ -116,7 +113,7 @@ extension VellumPDFView {
         }
 
         needsDisplay = true
-        persistAnnotationsIfPossible()
+        persistAnnotationsIfPossible(on: Set(annotations.lazy.compactMap(\.page)))
         dismissAIInteractionAndReturnToReader()
     }
 }

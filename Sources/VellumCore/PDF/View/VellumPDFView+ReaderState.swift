@@ -309,16 +309,17 @@ extension VellumPDFView {
         scrollView.reflectScrolledClipView(clipView)
     }
 
-    func persistAnnotationsIfPossible() {
+    func persistAnnotationsIfPossible(on pages: Set<PDFPage>) {
         guard let document, let persistence = PDFAnnotationPersistence.state(for: document) else { return }
-        persistence.save(document) { [weak appState] in
+        var changedPages = IndexSet()
+        for page in pages where page.document === document {
+            changedPages.insert(document.index(for: page))
+        }
+        guard !changedPages.isEmpty else { return }
+        persistence.save(document, changedPages: changedPages) { [weak appState, weak document] in
+            guard let document else { return }
             appState?.resolveAnnotationFailure(for: document)
         }
-    }
-
-    @discardableResult
-    func removeHighlightAnnotations(on page: PDFPage, intersecting bounds: NSRect) -> Bool {
-        removeHighlightAnnotations(on: page, intersecting: [bounds])
     }
 
     @discardableResult
@@ -326,6 +327,7 @@ extension VellumPDFView {
         let highlights = highlightAnnotationsToRemove(on: page, intersecting: selectionBounds)
 
         for annotation in highlights {
+            if let popup = annotation.popup { page.removeAnnotation(popup) }
             page.removeAnnotation(annotation)
         }
 
