@@ -111,6 +111,28 @@ enum DictionaryPage {
       let pending = false, observedBody = null, previousHeight = -1, fontDeadline = null;
       const requestFrame = window.requestAnimationFrame.bind(window);
       const resizeObserver = new ResizeObserver(schedule);
+      // WebKit can suspend a clipped result's display clock before reporting
+      // it hidden. Do not let that entry block the entire dictionary panel.
+      function nextPaint() {
+        if (document.hidden) return;
+        return new Promise(resolve => {
+          const frame = requestFrame(finish);
+          const deadline = setTimeout(stopWaiting, 250);
+          function finish() {
+            clearTimeout(deadline);
+            document.removeEventListener('visibilitychange', onVisibility);
+            resolve();
+          }
+          function stopWaiting() {
+            cancelAnimationFrame(frame);
+            finish();
+          }
+          function onVisibility() {
+            if (document.hidden) stopWaiting();
+          }
+          document.addEventListener('visibilitychange', onVisibility);
+        });
+      }
       function waitForFonts() {
         fontDeadline ??= new Promise(resolve => setTimeout(resolve, 1500));
         return Promise.race([document.fonts.ready, fontDeadline]);
@@ -177,13 +199,12 @@ enum DictionaryPage {
           });
           await Promise.allSettled(images.map(image => image.decode()));
           await waitForFonts();
-          await new Promise(resolve => requestFrame(() => {
-            // Reveal the final theme colors without disabling subsequent hover and click transitions.
-            for (const animation of document.getAnimations()) {
-              if (animation instanceof CSSTransition) animation.finish();
-            }
-            requestFrame(resolve);
-          }));
+          await nextPaint();
+          // Reveal the final theme colors without disabling subsequent hover and click transitions.
+          for (const animation of document.getAnimations()) {
+            if (animation instanceof CSSTransition) animation.finish();
+          }
+          await nextPaint();
         }
       };
       new MutationObserver(schedule).observe(document, {subtree: true, childList: true, attributes: true, characterData: true});

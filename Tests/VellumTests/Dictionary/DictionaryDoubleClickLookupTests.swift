@@ -135,17 +135,16 @@ struct DictionaryDoubleClickLookupTests {
     }
 
     private func drainPageEvents(in view: DictionaryPopoverView) async throws {
-        var finished = false
-        var error: Error?
-        view.webView.callAsyncJavaScript("""
-            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-            return true;
-            """, in: nil, in: .page) { result in
-                if case let .failure(failure) = result { error = failure }
-                finished = true
-            }
-        try await waitForTestCondition("Double-click page events finish", dispatchAppKitEvents: true) { finished }
-        if let error { throw error }
+        // Order the barrier after the actual dictionary messages, including for
+        // detached WebKit pages where no further animation frame is scheduled.
+        let controller = view.webView.configuration.userContentController
+        let barrier = DictionaryClickBarrier()
+        controller.add(barrier, contentWorld: .defaultClient, name: "clickBarrier")
+        defer { controller.removeScriptMessageHandler(forName: "clickBarrier", contentWorld: .defaultClient) }
+        _ = try await view.webView.evaluateJavaScript(
+            "window.webkit.messageHandlers.clickBarrier.postMessage(null); null;", in: nil, contentWorld: .defaultClient
+        )
+        try await waitForTestCondition("Double-click page events finish", dispatchAppKitEvents: true) { barrier.delivered }
         await nextTestMainQueueTurn()
     }
 
@@ -190,6 +189,14 @@ struct DictionaryDoubleClickLookupTests {
         try #require(initialFailure == nil)
         #expect(try await headword(in: view) == "source")
         try await body(view, trail)
+    }
+}
+
+@MainActor
+private final class DictionaryClickBarrier: NSObject, WKScriptMessageHandler {
+    var delivered = false
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        delivered = true
     }
 }
 

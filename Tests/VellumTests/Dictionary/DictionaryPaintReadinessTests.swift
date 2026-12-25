@@ -6,6 +6,39 @@ import Testing
 @Suite("Dictionary paint readiness", .serialized)
 @MainActor
 struct DictionaryPaintReadinessTests {
+    @Test(arguments: [false, true])
+    func offscreenEntriesFinishWithoutAWindowDisplayClock(reportsVisible: Bool) async throws {
+        let configuration = WKWebViewConfiguration()
+        let handler = FontTestHandler()
+        configuration.userContentController.add(handler, contentWorld: .defaultClient, name: "dictionary")
+        if reportsVisible {
+            configuration.userContentController.addUserScript(WKUserScript(
+                source: """
+                    Object.defineProperty(document, 'hidden', {value: false});
+                    window.requestAnimationFrame = callback => setTimeout(callback, 60000);
+                    window.cancelAnimationFrame = clearTimeout;
+                    """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient
+            ))
+        }
+        configuration.userContentController.addUserScript(WKUserScript(
+            source: DictionaryPage.presentationScript, injectionTime: .atDocumentStart,
+            forMainFrameOnly: true, in: .defaultClient
+        ))
+        let view = WKWebView(frame: NSRect(x: 0, y: 0, width: 400, height: 300), configuration: configuration)
+        defer { view.stopLoading() }
+        view.loadHTMLString("<p>Definition</p>", baseURL: nil)
+        try await waitForTestCondition("Offscreen entry loaded") { view.url != nil && !view.isLoading }
+        var height: Double?
+        view.callAsyncJavaScript("""
+            const height = await window.vellumDictionaryPresentation.prepare();
+            await window.vellumDictionaryPresentation.paint('');
+            return height;
+            """, in: nil, in: .defaultClient) { result in
+                height = try? result.get() as? Double
+            }
+        try await waitForTestCondition("Offscreen definition has a measured height") { (height ?? 0) > 0 }
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func revealsEntryWhenDictionaryFontsNeverFinishLoading() async throws {
         let configuration = WKWebViewConfiguration()

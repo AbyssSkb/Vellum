@@ -37,10 +37,10 @@ struct DictionaryPresentationTests {
             var finished = false
             var error: Error?
             view.webView.callAsyncJavaScript("""
-                await document.fonts.ready;
-                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                await window.vellumDictionaryPresentation.prepare();
+                await window.vellumDictionaryPresentation.paint('');
                 return true;
-                """, in: nil, in: .page) { result in
+                """, in: nil, in: .defaultClient) { result in
                 if case let .failure(failure) = result { error = failure }
                 finished = true
             }
