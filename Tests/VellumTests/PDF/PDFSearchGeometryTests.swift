@@ -368,9 +368,11 @@ struct PDFSearchGeometryTests {
         #expect(view.jumpBackStack.isEmpty)
     }
 
-    @Test(arguments: [false, true]) @MainActor
-    func fileSearchUsesTheOpenDocumentEvenIfTheFileWasReplaced(replaced: Bool) async throws {
-        let (window, view) = try makeReader(pageCount: 3, wordPage: 2)
+    enum FileChange: CaseIterable { case none, moved, deleted, replaced }
+
+    @Test(arguments: FileChange.allCases) @MainActor
+    func fileSearchUsesTheOpenDocument(change: FileChange) async throws {
+        let (window, view) = try makeReader(pageCount: 35, wordPage: 34)
         defer { view.searchController?.clear(); window.close() }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).pdf")
         defer { try? FileManager.default.removeItem(at: url) }
@@ -379,8 +381,14 @@ struct PDFSearchGeometryTests {
         view.document = document
         view.layoutDocumentView()
         view.goToFirstPage(nil)
-        if replaced {
-            let other = try makeTextPDF(pages: Array(repeating: [("other", NSPoint(x: 72, y: 650))], count: 3))
+        let moved = url.appendingPathExtension("moved")
+        defer { try? FileManager.default.removeItem(at: moved) }
+        switch change {
+        case .none: break
+        case .moved: try FileManager.default.moveItem(at: url, to: moved)
+        case .deleted: try FileManager.default.removeItem(at: url)
+        case .replaced:
+            let other = try makeTextPDF(pages: Array(repeating: [("other", NSPoint(x: 72, y: 650))], count: document.pageCount))
             try #require(other.dataRepresentation()).write(to: url, options: .atomic)
         }
         let controller = PDFSearchController(pdfView: view)
@@ -389,7 +397,7 @@ struct PDFSearchGeometryTests {
         try await waitForTestCondition("File search completed") { !controller.isSearchPending }
         let match = try #require(controller.activeSearchSelection)
         #expect(match.string == "alpha")
-        #expect(match.pages.first === document.page(at: 2))
+        #expect(match.pages.first === document.page(at: 34))
     }
 
     @Test(arguments: [0, 90, 180, 270]) @MainActor

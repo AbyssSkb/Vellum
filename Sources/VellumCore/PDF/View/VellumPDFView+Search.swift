@@ -760,9 +760,8 @@ final class PDFSearchController {
                 return
             }
 
-            // Publish the reading page immediately. Scan other pages on independent
-            // documents, or yield per live page for locked, edited or memory-only sources.
-            var source = document.isEncrypted ? nil : PDFAnnotationPersistence.existing(for: document)
+            // Publish the reading page immediately. Without a snapshot, yield between live pages.
+            var source = PDFReadSource.existing(for: document)
             var batch: [PDFSearchIndex.Page] = []
             var lastPublish = Date.distantPast
             var cursor = 0

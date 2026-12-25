@@ -40,7 +40,7 @@ final class PageOverviewThumbnailLoader {
     }
 
     private enum Source {
-        case verifiedFile
+        case snapshot
         case page(Data)
         case unlocked(PDFDocument)
     }
@@ -69,12 +69,12 @@ final class PageOverviewThumbnailLoader {
             }
         }
 
-        func render(file: PDFDocument?, using renderer: (PDFPage, NSSize) -> NSImage?) {
+        func render(snapshot: PDFDocument?, using renderer: (PDFPage, NSSize) -> NSImage?) {
             defer { source = nil; highlights.removeAll() }
             let document: PDFDocument?
             let pageIndex: Int
             switch source {
-            case .verifiedFile: document = file; pageIndex = index
+            case .snapshot: document = snapshot; pageIndex = index
             case .page(let data): document = PDFDocument(data: data); pageIndex = 0
             case .unlocked(let copy): document = copy; pageIndex = index
             case nil: return
@@ -82,7 +82,7 @@ final class PageOverviewThumbnailLoader {
             guard let document, let page = document.page(at: pageIndex),
                   highlights.count == revision.highlights.count,
                   PDFPopupSnapshot.restore(revision.popups, to: page) else {
-                if case .verifiedFile = source { needsPageSnapshot = true }
+                if case .snapshot = source { needsPageSnapshot = true }
                 return
             }
             if page.bounds(for: .mediaBox) != revision.mediaBounds {
@@ -164,10 +164,7 @@ final class PageOverviewThumbnailLoader {
             }
         }
 
-        // Never establish a baseline at preview time: an unregistered document may
-        // already differ from its URL. Only a verified, pinned read can use the disk.
-        let file = !document.isEncrypted && document.documentURL != nil
-            ? PDFAnnotationPersistence.existing(for: document) : nil
+        let reader = PDFReadSource.existing(for: document)
         var unlocked: PDFDocument?
         var tickets: [Ticket] = []
         for index in pageIndexes where abs(index - selectedIndex) <= 4 && pending[index] == nil {
@@ -188,8 +185,8 @@ final class PageOverviewThumbnailLoader {
             if document.isEncrypted {
                 if unlocked == nil, !document.isLocked { unlocked = document.copy() as? PDFDocument }
                 source = unlocked.map(Source.unlocked)
-            } else if file != nil {
-                source = .verifiedFile
+            } else if reader != nil {
+                source = .snapshot
             } else {
                 source = autoreleasepool { page.dataRepresentation.map(Source.page) }
             }
@@ -201,11 +198,11 @@ final class PageOverviewThumbnailLoader {
             pending[index] = request
             tickets.append(Ticket(request: request))
         }
-        if !tickets.isEmpty { enqueue(tickets, file: file, didLoad: didLoad) }
+        if !tickets.isEmpty { enqueue(tickets, reader: reader, didLoad: didLoad) }
         if !failedIndexes.isEmpty { didLoad() }
     }
 
-    private func enqueue(_ tickets: [Ticket], file: PDFAnnotationPersistence?,
+    private func enqueue(_ tickets: [Ticket], reader: PDFReadSource?,
                          didLoad: @escaping @MainActor @Sendable () -> Void) {
         let operation = BlockOperation()
         for ticket in tickets { ticket.request?.operation = operation }
@@ -213,7 +210,7 @@ final class PageOverviewThumbnailLoader {
         let renderPages: @Sendable (PDFDocument?) -> Void = { [weak self, weak operation] document in
             for ticket in tickets {
                 guard operation?.isCancelled == false, let request = ticket.request else { return }
-                autoreleasepool { request.render(file: document, using: renderer) }
+                autoreleasepool { request.render(snapshot: document, using: renderer) }
                 guard operation?.isCancelled == false else { return }
                 DispatchQueue.main.async { [weak self, weak request] in
                     guard let self, let request, self.pending[request.index] === request else { return }
@@ -223,10 +220,8 @@ final class PageOverviewThumbnailLoader {
         }
         operation.addExecutionBlock { [weak operation] in
             guard operation?.isCancelled == false else { return }
-            autoreleasepool {
-                if let file, file.withVerifiedReadDocument({ renderPages($0) }) != nil { return }
-                renderPages(nil)
-            }
+            if let reader, reader.withDocument({ renderPages($0) }) != nil { return }
+            renderPages(nil)
         }
         queue.addOperation(operation)
     }
@@ -240,11 +235,11 @@ final class PageOverviewThumbnailLoader {
             trimDistantRasters()
         } else if request.needsPageSnapshot, let page = document?.page(at: index),
                   let data = autoreleasepool(invoking: { page.dataRepresentation }) {
-            // Missing/replaced source or mismatched native popups: use only this open page.
+            // A native popup may have been added or removed since the document opened.
             let fallback = Request(index: index, pixelSize: request.pixelSize, revision: Revision(page: page),
                                    source: .page(data), page: page)
             pending[index] = fallback
-            enqueue([Ticket(request: fallback)], file: nil, didLoad: didLoad)
+            enqueue([Ticket(request: fallback)], reader: nil, didLoad: didLoad)
             return
         } else if images[index] == nil {
             failedIndexes.insert(index)

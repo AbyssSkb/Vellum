@@ -33,6 +33,8 @@ Long tab titles scroll once when opened or selected, and can be revealed again b
 
 ### Quick Open a PDF
 
+The page gallery (`Tab` held down), tab previews, and text search use the PDFs you already opened. You can use them without granting Quick Open access to your folders.
+
 Press `Z` (`Shift-Z`) from the reader, contents sidebar, or empty window, or choose **File → Quick Open PDF**. Type parts of a filename or directory path to search Spotlight-indexed files in your home folder (`~/`) with a `.pdf` extension, including `.PDF`. Use `↑` / `↓` to select a result, `Enter` to open it using the configured default open mode, and `Esc` to close the overlay and restore focus. Results show the filename and containing directory; PDF contents are not searched.
 
 Quick Open requires [fzf](https://github.com/junegunn/fzf) installed on your Mac. With Homebrew, run `brew install fzf`. Vellum checks the usual Homebrew locations and its inherited `PATH`. If fzf is unavailable, the overlay shows an installation hint. Use `Command-O` or **File → Open…** to open a PDF through the system file dialog.

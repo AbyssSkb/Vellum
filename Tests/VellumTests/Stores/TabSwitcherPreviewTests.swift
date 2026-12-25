@@ -68,13 +68,13 @@ struct TabSwitcherPreviewTests {
         #expect(store.images.isEmpty)
     }
 
-    @Test
-    func samePathReplacementBeforeTheFirstRequestDoesNotReplaceAnOpenTab() async throws {
+    @Test(arguments: [false, true])
+    func samePathReplacementBeforeTheFirstRequestDoesNotReplaceAnOpenTab(registered: Bool) async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("tab-replaced-\(UUID()).pdf")
         defer { try? FileManager.default.removeItem(at: url) }
         let originalPDF = try document(colors: [.red])
         try #require(originalPDF.write(to: url))
-        let opened = try #require(PDFDocument(url: url))
+        let opened = try #require(registered ? PDFDocumentLoader().tab(for: url)?.document : PDFDocument(url: url))
         let tab = PDFTab(url: url, document: opened)
         let externalPDF = try document(colors: [.blue])
         let replacement = try #require(externalPDF.dataRepresentation())
@@ -83,7 +83,7 @@ struct TabSwitcherPreviewTests {
         defer { store.cancel() }
         let size = NSSize(width: 160, height: 160)
         store.update(tabs: [tab], maximumPixelSize: size)
-        try await waitForTestCondition("The unregistered document uses its own page") { store.images[tab.id] != nil }
+        try await waitForTestCondition("The tab shows the open document's page") { store.images[tab.id] != nil }
         let original = try #require(store.images[tab.id])
         let center = try color(of: original)
         #expect(center.redComponent > 0.9 && center.redComponent > center.blueComponent + 0.5)

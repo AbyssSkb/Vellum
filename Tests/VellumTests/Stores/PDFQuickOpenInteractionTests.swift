@@ -1,12 +1,58 @@
 @preconcurrency import AppKit
 import PDFKit
 import SwiftUI
+import Synchronization
 import Testing
 @testable import VellumCore
 
 @MainActor
 @Suite("PDF quick open interaction")
 struct PDFQuickOpenInteractionTests {
+    @Test
+    func holdingTabShowsTheOpenPDFWithoutRequestingQuickOpenAccess() async throws {
+        let accessed = Mutex<[String]>([])
+        let fixture = try Fixture(openImmediately: false) { folder in
+            accessed.withLock { $0.append(folder.lastPathComponent) }
+            throw CocoaError(.fileReadNoPermission)
+        }
+        defer { fixture.close() }
+        let tab = try #require(PDFDocumentLoader().tab(for: fixture.pdfURL))
+        _ = fixture.state.tabStore.openInNewTabs([tab])
+        let reader = VellumPDFView(frame: fixture.host.frame)
+        reader.appState = fixture.state
+        fixture.window.contentView?.addSubview(reader)
+        fixture.state.setActiveReaderController(reader, for: tab.id)
+        reader.document = tab.document
+        reader.layoutDocumentView()
+        fixture.window.orderFront(nil)
+        defer { reader.cancelPageOverview(); reader.appState = nil }
+        try #require(fixture.window.makeFirstResponder(reader))
+        let moved = fixture.directory.appendingPathComponent("moved.pdf")
+        try FileManager.default.moveItem(at: fixture.pdfURL, to: moved)
+
+        func tabEvent(_ type: NSEvent.EventType) throws -> NSEvent {
+            try #require(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0,
+                                          windowNumber: fixture.window.windowNumber, context: nil,
+                                          characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48))
+        }
+        let press = try tabEvent(.keyDown)
+        let release = try tabEvent(.keyUp)
+        #expect(fixture.state.handleKeyEvent(press))
+        try await waitForTestCondition("Holding Tab presents the gallery after moving the file") {
+            reader.pageOverviewController?.overlay.alphaValue == 1
+        }
+        #expect(fixture.state.handleKeyEvent(release))
+        #expect(reader.pageOverviewController == nil)
+        #expect(fixture.state.presentedReaderList == nil)
+        #expect(accessed.withLock { $0.isEmpty })
+
+        fixture.state.handleVimCommand(.showPDFQuickOpen)
+        try await waitForTestCondition("Only explicit Quick Open asks for folder access") {
+            accessed.withLock { $0.count == 3 }
+        }
+        #expect(accessed.withLock { $0 } == ["Documents", "Downloads", "Desktop"])
+    }
+
     @Test
     func emptyWindowSearchFocusAndEscapeRestoreTheOriginalResponder() async throws {
         let fixture = try Fixture()
@@ -137,7 +183,8 @@ struct PDFQuickOpenInteractionTests {
         let originalFocus = FocusView(frame: .zero)
         let host: NSHostingView<AnyView>
 
-        init(candidateCount: Int = 1, matchingScript: String? = nil) throws {
+        init(candidateCount: Int = 1, matchingScript: String? = nil, openImmediately: Bool = true,
+             folderAccess: (@Sendable (URL) throws -> Void)? = nil) throws {
             _ = NSApplication.shared
             preferences = try TestPreferences()
             directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -159,7 +206,7 @@ struct PDFQuickOpenInteractionTests {
             let paths = [pdfURL] + (1..<candidateCount).map { [directory] in directory.appendingPathComponent("Paper \($0).pdf") }
             state = AppState(sessionDefaults: preferences.defaults, keyboardController: KeyboardController(
                 installsKeyMonitor: false, notificationCenter: NotificationCenter()
-            ), pdfQuickOpenSearch: PDFQuickOpenSearch(executableURL: executableURL, initialPaths: paths))
+            ), pdfQuickOpenSearch: PDFQuickOpenSearch(executableURL: executableURL, initialPaths: paths, folderAccess: folderAccess))
             window = FocusWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 650),
                                  styleMask: .borderless, backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
@@ -169,7 +216,7 @@ struct PDFQuickOpenInteractionTests {
             host = NSHostingView(rootView: AnyView(Presentation(state: state)))
             host.frame = window.contentView?.bounds ?? .zero
             window.contentView?.addSubview(host)
-            state.handleVimCommand(.showPDFQuickOpen)
+            if openImmediately { state.handleVimCommand(.showPDFQuickOpen) }
             host.layoutSubtreeIfNeeded()
         }
 

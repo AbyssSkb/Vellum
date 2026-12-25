@@ -315,26 +315,23 @@ struct PDFAnnotationPersistenceTests {
         }
         #expect(released == nil)
         try await waitForTestCondition("Independent writer replaced the original") {
-            autoreleasepool { fixture.persistence.verifiedReadHandle() == nil }
+            autoreleasepool { fixture.persistence.hasFileChanged(at: fixture.url) }
         }
         let saved = try #require(PDFDocument(url: fixture.url))
         #expect(saved.page(at: 0)?.annotations.first?.contents == "Detached edit")
     }
 
     @Test
-    func verifiedReadHandlePinsTheSavedVersionAcrossExternalReplacement() throws {
+    func onlyExternalReplacementInvalidatesASuccessfullySavedDocument() throws {
         let fixture = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
         addHighlight(to: fixture.document, text: "Saved version")
         fixture.persistence.save(fixture.document, changedPages: [0]) {}
         fixture.persistence.flush()
-        let original = try Data(contentsOf: fixture.url)
-        let handle = try #require(fixture.persistence.verifiedReadHandle())
-        defer { try? handle.close() }
+        #expect(!fixture.persistence.hasFileChanged(at: fixture.url))
         try Data("Replacement".utf8).write(to: fixture.url, options: .atomic)
-        #expect(fixture.persistence.verifiedReadHandle() == nil)
-        #expect(try handle.offset() == 0)
-        #expect(try handle.readToEnd() == original)
+        #expect(fixture.persistence.hasFileChanged(at: fixture.url))
+        #expect(fixture.document.page(at: 0)?.annotations.first?.contents == "Saved version")
     }
 
     @Test

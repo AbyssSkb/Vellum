@@ -1,3 +1,4 @@
+import ObjectiveC
 import PDFKit
 
 protocol PDFTabLoading {
@@ -27,7 +28,37 @@ struct PDFDocumentLoader: PDFTabLoading {
         let target = url.standardizedFileURL.resolvingSymlinksInPath()
         let persistence = PDFAnnotationPersistence(url: target)
         guard let document = PDFDocument(url: target) else { return nil }
+        PDFReadSource.prepare(for: document)
         PDFAnnotationPersistence.register(document, state: persistence)
         return PDFTab(url: url, document: document, snapshot: .initial)
+    }
+}
+
+// A copy made after layout can share materialized pages and their glyph caches
+// with the reader. Keep an untouched template from the original open instead.
+final class PDFReadSource: @unchecked Sendable {
+    private nonisolated(unsafe) static var associatedKey: UInt8 = 0
+    private let lock = NSLock()
+    private let template: PDFDocument
+
+    private init(_ template: PDFDocument) {
+        self.template = template
+    }
+
+    fileprivate static func prepare(for document: PDFDocument) {
+        guard !document.isEncrypted, let copy = document.copy() as? PDFDocument else { return }
+        objc_setAssociatedObject(document, &associatedKey, PDFReadSource(copy), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    static func existing(for document: PDFDocument) -> PDFReadSource? {
+        objc_getAssociatedObject(document, &associatedKey) as? PDFReadSource
+    }
+
+    func withDocument<T>(_ read: (PDFDocument) -> T) -> T? {
+        autoreleasepool {
+            // Only copying touches the shared template. Each worker owns its pages.
+            guard let document = lock.withLock({ template.copy() as? PDFDocument }) else { return nil }
+            return read(document)
+        }
     }
 }

@@ -88,18 +88,9 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
             self.contents = contents
         }
 
-        fileprivate func verifiedReadHandle(at url: URL) -> FileHandle? {
-            guard let file = try? OpenFile(url), verified(file, for: .navigation) != nil else { return nil }
-            return file.handle
-        }
-
         fileprivate func verified(at url: URL, for check: Check) -> Self? {
-            guard let file = try? OpenFile(url) else { return nil }
-            return verified(file, for: check)
-        }
-
-        private func verified(_ file: OpenFile, for check: Check) -> Self? {
-            guard info.st_dev == file.info.st_dev, info.st_ino == file.info.st_ino,
+            guard let file = try? OpenFile(url),
+                  info.st_dev == file.info.st_dev, info.st_ino == file.info.st_ino,
                   info.st_size == file.info.st_size,
                   Self.equal(info.st_mtimespec, file.info.st_mtimespec) else { return nil }
             switch contents {
@@ -257,10 +248,6 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
 
     var failure: SaveError? {
         lock.withLock { lastError }
-    }
-
-    func verifiedReadHandle() -> FileHandle? {
-        queue.sync { diskSignature?.verifiedReadHandle(at: url) }
     }
 
     func hasFileChanged(at url: URL) -> Bool {

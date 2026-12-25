@@ -80,10 +80,10 @@ enum PDFSearchScanner {
     @concurrent
     static func scan(
         _ indices: ArraySlice<Int>, term: String, box: PDFDisplayBox,
-        pageCount: Int, source: PDFAnnotationPersistence
+        pageCount: Int, source: PDFReadSource
     ) async -> [PDFSearchIndex.Page]? {
         guard !Task.isCancelled else { return nil }
-        return source.withVerifiedReadDocument { document -> [PDFSearchIndex.Page]? in
+        return source.withDocument { document -> [PDFSearchIndex.Page]? in
             guard document.pageCount == pageCount else { return nil }
             var pages: [PDFSearchIndex.Page] = []
             for index in indices {
