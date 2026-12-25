@@ -61,9 +61,7 @@ extension VellumPDFView {
         preferredX: CGFloat?,
         pageStarts: [Int]
     ) -> (caret: VimTextCaret, preferredX: CGFloat)? {
-        guard let document,
-              let totalLength = pageStarts.last,
-              totalLength > 0 else { return nil }
+        guard let totalLength = pageStarts.last, totalLength > 0 else { return nil }
 
         let fallbackActiveOffset = activeCharacterOffset(
             extentOffset: fallbackExtentOffset,
@@ -92,7 +90,6 @@ extension VellumPDFView {
         guard let targetLine = targetLine(
             from: currentLine,
             direction: direction,
-            document: document,
             pageStarts: pageStarts,
             preferredX: currentX
         ) else { return nil }
@@ -159,9 +156,9 @@ extension VellumPDFView {
     }
 
     func textLines(onPageAt pageIndex: Int, pageStarts: [Int]) -> [VisualLine] {
-        guard let document,
-              let page = document.page(at: pageIndex),
-              pageIndex + 1 < pageStarts.count else { return [] }
+        guard pageIndex + 1 < pageStarts.count,
+              pageStarts[pageIndex + 1] > pageStarts[pageIndex],
+              let document, let page = document.page(at: pageIndex) else { return [] }
 
         return textSelectionCache.visualLines(
             on: page, in: document, pageIndex: pageIndex,
@@ -202,7 +199,6 @@ extension VellumPDFView {
     func targetLine(
         from currentLine: VisualLine,
         direction: Int,
-        document: PDFDocument,
         pageStarts: [Int],
         preferredX: CGFloat
     ) -> VisualLine? {
@@ -223,14 +219,14 @@ extension VellumPDFView {
         }
 
         if direction > 0 {
-            for nextPageIndex in (currentLine.pageIndex + 1)..<document.pageCount {
+            for nextPageIndex in (currentLine.pageIndex + 1)..<(pageStarts.count - 1) {
                 let lines = textLines(onPageAt: nextPageIndex, pageStarts: pageStarts)
                 if let line = edgeLine(in: lines, edge: .top, preferredX: preferredX) {
                     return line
                 }
             }
-        } else if currentLine.pageIndex > 0 {
-            for previousPageIndex in stride(from: currentLine.pageIndex - 1, through: 0, by: -1) {
+        } else if let first = pageIndex(containing: 0, pageStarts: pageStarts), currentLine.pageIndex > first {
+            for previousPageIndex in stride(from: currentLine.pageIndex - 1, through: first, by: -1) {
                 let lines = textLines(onPageAt: previousPageIndex, pageStarts: pageStarts)
                 if let line = edgeLine(in: lines, edge: .bottom, preferredX: preferredX) {
                     return line

@@ -96,11 +96,22 @@ extension VellumPDFView {
             }
         }
 
-        guard let document else { return nil }
-        let documentText = documentText(in: document)
-        let range = documentText.range(of: selectedText)
+        // A cross-page fallback must not select a duplicate passage elsewhere.
+        guard let document, selection.pages.count > 1,
+              let first = selection.pages.first, let last = selection.pages.last else { return nil }
+        let lower = document.index(for: first)
+        let upper = document.index(for: last)
+        guard lower <= upper, upper < pageStarts.count - 1 else { return nil }
+        let passage = NSMutableString()
+        for index in lower...upper {
+            guard let page = document.page(at: index),
+                  let text = textSelectionCache.text(on: page, in: document) else { continue }
+            passage.append(text as String)
+        }
+        let range = passage.range(of: selectedText)
         guard range.location != NSNotFound, range.length > 0 else { return nil }
-        return (range.location, range.location + range.length)
+        let start = pageStarts[lower] + range.location
+        return (start, start + range.length)
     }
 
     func applyTextSelection(
@@ -137,10 +148,10 @@ extension VellumPDFView {
         }
 
         let selection = PDFSelection(document: document)
-        for pageIndex in 0..<document.pageCount {
-            guard pageIndex + 1 < pageStarts.count,
-                  let page = document.page(at: pageIndex) else { continue }
-
+        guard let first = pageIndex(containing: startOffset, pageStarts: pageStarts),
+              let last = pageIndex(containing: endOffset - 1, pageStarts: pageStarts) else { return false }
+        for pageIndex in first...last {
+            guard let page = document.page(at: pageIndex) else { continue }
             let pageStart = pageStarts[pageIndex]
             let pageEnd = pageStarts[pageIndex + 1]
             let localStart = max(startOffset, pageStart) - pageStart

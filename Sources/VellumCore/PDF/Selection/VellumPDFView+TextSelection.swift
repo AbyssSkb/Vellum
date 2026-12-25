@@ -26,15 +26,15 @@ extension VellumPDFView {
             return false
         }
 
-        let pageStarts = textPageStarts(in: document)
-        guard let totalLength = pageStarts.last, totalLength > 0 else { return false }
-
-        guard var state = textSelectionState(pageStarts: pageStarts) else { return false }
+        var pageStarts = textPageStarts(in: document)
+        guard var totalLength = pageStarts.last, totalLength > 0,
+              var state = textSelectionState(pageStarts: pageStarts) else { return false }
         let isLineBoundary = key == "^" || key == "$"
         let useVisualSelection = key == "j" || key == "k" || isLineBoundary
         var scrollCaretAfterSelection: VimTextCaret?
         var didMove = false
-        for _ in 0..<(isLineBoundary ? 1 : min(max(count, 1), VimInputController.maximumRepeatCount)) {
+        var remaining = isLineBoundary ? 1 : min(max(count, 1), VimInputController.maximumRepeatCount)
+        while remaining > 0 {
             var nextExtent: Int?
             var nextExtentCaret: VimTextCaret?
             var movementDirection = 0
@@ -88,6 +88,26 @@ extension VellumPDFView {
                 return false
             }
 
+            // A word or visual line may continue across a page boundary. Retry the
+            // same motion with one more text page, keeping both endpoints aligned.
+            let atBoundary: Bool
+            switch key {
+            case "j", "k": atBoundary = nextExtent == nil
+            case "b": atBoundary = nextExtent == 0
+            case "w", "e": atBoundary = nextExtent == totalLength
+            case "h": atBoundary = state.extentOffset == 0 || (nextExtent == 0 && state.anchorOffset == 0)
+            case "l": atBoundary = state.extentOffset == totalLength
+                || (nextExtent == totalLength && state.anchorOffset == totalLength)
+            default: atBoundary = false
+            }
+            if atBoundary, let pages = state.indexedPages,
+               let expanded = textSelectionCache.extending(pages, direction: movementDirection, in: document) {
+                pageStarts = textSelectionCache.pageStarts(in: document, pages: expanded)
+                state.rebase(by: pageStarts[pages.lowerBound], in: expanded)
+                totalLength = pageStarts[expanded.upperBound]
+                continue
+            }
+            remaining -= 1
             guard var extent = nextExtent else { break }
             extent = min(max(extent, 0), totalLength)
             if !useVisualSelection, extent == state.anchorOffset {
@@ -158,7 +178,8 @@ extension VellumPDFView {
                 atInsertionOffset: range.end,
                 preferTrailingEdge: true,
                 pageStarts: pageStarts
-            )
+            ),
+            indexedPages: textSelectionCache.indexedPages
         )
         textSelectionNavigationState = state
         return state

@@ -4,45 +4,58 @@ import PDFKit
 final class PDFTextSelectionCache {
     private weak var document: PDFDocument?
     private var pageCount = 0
-    private var starts: [Int]?
-    private var pageTexts: [ObjectIdentifier: NSString] = [:]
-    private var joinedText: NSString?
+    private(set) var indexedPages = 0..<0
+    private var starts: [Int] = []
+    private var lengths: [Int: Int] = [:]
+    private let pageTexts = NSCache<PDFPage, NSString>()
     private let lines = NSCache<NSNumber, CachedLines>()
 
     init() {
+        pageTexts.countLimit = 12
+        pageTexts.totalCostLimit = 1 << 20
         lines.countLimit = 12
         lines.totalCostLimit = 8 * 1024 * 1024
     }
 
-    func pageStarts(in document: PDFDocument) -> [Int] {
+    // Even numberOfCharacters can make PDFKit keep a page's complete text layout.
+    // Offsets start at the first selected page. Leading zeros keep PDF page indices
+    // usable without extracting any text from preceding pages.
+    func pageStarts(in document: PDFDocument, pages: Range<Int>) -> [Int] {
         prepare(document)
-        if let starts { return starts }
-
-        var result = [0]
-        for index in 0..<document.pageCount {
-            result.append(result.last! + (document.page(at: index)?.numberOfCharacters ?? 0))
+        if indexedPages == pages, !starts.isEmpty { return starts }
+        var result = Array(repeating: 0, count: pages.upperBound + 1)
+        for index in pages {
+            result[index + 1] = result[index] + length(of: index, in: document)
         }
         starts = result
+        indexedPages = pages
         return result
+    }
+
+    func extending(_ pages: Range<Int>, direction: Int, in document: PDFDocument) -> Range<Int>? {
+        var index = direction > 0 ? pages.upperBound : pages.lowerBound - 1
+        while (0..<document.pageCount).contains(index) {
+            if length(of: index, in: document) > 0 {
+                return direction > 0 ? pages.lowerBound..<(index + 1) : index..<pages.upperBound
+            }
+            index += direction
+        }
+        return nil
+    }
+
+    private func length(of index: Int, in document: PDFDocument) -> Int {
+        if let count = lengths[index] { return count }
+        let count = document.page(at: index)?.numberOfCharacters ?? 0
+        lengths[index] = count
+        return count
     }
 
     func text(on page: PDFPage, in document: PDFDocument) -> NSString? {
         prepare(document)
-        let key = ObjectIdentifier(page)
-        if let text = pageTexts[key] { return text }
+        if let text = pageTexts.object(forKey: page) { return text }
         guard let text = page.string as NSString? else { return nil }
-        pageTexts[key] = text
+        pageTexts.setObject(text, forKey: page, cost: text.length * 2)
         return text
-    }
-
-    func text(in document: PDFDocument) -> NSString {
-        prepare(document)
-        if let joinedText { return joinedText }
-        let result = (0..<document.pageCount).compactMap { index in
-            document.page(at: index).flatMap { text(on: $0, in: document) as String? }
-        }.joined() as NSString
-        joinedText = result
-        return result
     }
 
     func visualLines(
@@ -66,7 +79,7 @@ final class PDFTextSelectionCache {
            cached.bounds == bounds {
             return cached.value
         }
-        let value = build()
+        let value = autoreleasepool(invoking: build)
         lines.setObject(CachedLines(
             page: page, pageStart: pageStart, characterCount: characterCount,
             box: box, bounds: bounds, value: value
@@ -83,9 +96,10 @@ final class PDFTextSelectionCache {
 
     func clear() {
         document = nil
-        starts = nil
-        pageTexts.removeAll()
-        joinedText = nil
+        indexedPages = 0..<0
+        starts.removeAll()
+        lengths.removeAll()
+        pageTexts.removeAllObjects()
         lines.removeAllObjects()
     }
 

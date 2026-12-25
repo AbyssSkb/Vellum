@@ -16,9 +16,11 @@ struct PDFTextSelectionCacheTests {
         for extra in otherPages { document.insert(extra, at: document.pageCount) }
         let view = VellumPDFView(frame: .zero)
         view.document = document
+        for extra in otherPages { extra.resetCounts() }
         view.setCurrentSelection(page.selection(for: NSRange(location: 0, length: 5)), animate: false)
         #expect(view.currentSelection?.string == "first")
         #expect(view.handleTextSelectionKey("l", eventType: .keyDown))
+        #expect(otherPages.allSatisfy { $0.characterCountReads == 0 && $0.stringReads == 0 })
         let firstMove = try #require(page.selection(for: NSRange(location: 0, length: 6)))
         #expect(view.currentSelection?.range(at: 0, on: page) == firstMove.range(at: 0, on: page))
         for extra in otherPages { extra.resetCounts() }
@@ -28,6 +30,31 @@ struct PDFTextSelectionCacheTests {
         let expected = try #require(page.selection(for: NSRange(location: 0, length: 16)))
         #expect(view.currentSelection?.range(at: 0, on: page) == expected.range(at: 0, on: page))
         #expect(otherPages.allSatisfy { $0.characterCountReads == 0 && $0.stringReads == 0 })
+    }
+
+    @Test @MainActor
+    func lateSelectionAndReversedMotionSkipUnrelatedPages() throws {
+        let document = try makeTextPDF(pages: [
+            [("first word", NSPoint(x: 72, y: 720))], [], [("second word", NSPoint(x: 72, y: 720))]
+        ])
+        let unrelated = (0..<100).map { _ in CountingTextPage(text: "unrelated") }
+        for page in unrelated { document.insert(page, at: 0) }
+        let view = VellumPDFView(frame: .zero)
+        view.document = document
+        let last = try #require(document.page(at: 102))
+        for page in unrelated { page.resetCounts() }
+        view.setCurrentSelection(last.selection(for: NSRange(location: 0, length: 6)), animate: false)
+        try #require(view.vimSwapTextSelectionEndpoint())
+        try #require(view.vimNavigateTextSelection("h"))
+        let first = try #require(document.page(at: 100))
+        let selection = try #require(view.currentSelection)
+        #expect(selection.range(at: 0, on: first) == NSRange(location: first.numberOfCharacters - 1, length: 1))
+        #expect(selection.range(at: 0, on: last) == NSRange(location: 0, length: 6))
+        view.clearTextSelectionForVimNavigation()
+        view.vimRestoreTextSelection()
+        try #require(view.vimNavigateTextSelection("h"))
+        #expect(view.currentSelection?.range(at: 0, on: first).length == 2)
+        #expect(unrelated.allSatisfy { $0.characterCountReads == 0 && $0.stringReads == 0 })
     }
 
     @Test
@@ -106,10 +133,10 @@ struct PDFTextSelectionCacheTests {
         replacement.insert(CountingTextPage(text: "replacement"), at: 0)
         view.document = replacement
         #expect(view.textPageStarts(in: replacement) == [0, 11])
-        #expect(view.documentText(in: replacement) == "replacement")
+        #expect(view.textSelectionCache.text(on: try #require(replacement.page(at: 0)), in: replacement) == "replacement")
         replacement.insert(CountingTextPage(text: "next"), at: 1)
         #expect(view.textPageStarts(in: replacement) == [0, 11, 15])
-        #expect(view.documentText(in: replacement) == "replacementnext")
+        #expect(view.textSelectionCache.text(on: try #require(replacement.page(at: 1)), in: replacement) == "next")
     }
 }
 

@@ -167,14 +167,16 @@ final class VellumPDFView: PDFView {
                         self.clearPDFReferences()
                         self.savedTextSelection = nil
                         self.textSelectionNavigationState = nil
+                        self.releaseTextLayoutCaches()
                     } else if name == .PDFViewSelectionChanged {
                         self.textSelectionNavigationState = nil
                         if let document = self.document,
                            let selection = self.currentSelection,
                            selection.string?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false,
                            selection.pages.allSatisfy({ $0.document === document }) {
-                            _ = self.textSelectionState(pageStarts: self.textPageStarts(in: document))
-                            self.rememberTextSelection()
+                            if self.textSelectionState(pageStarts: self.textPageStarts(in: document)) == nil {
+                                self.rememberTextSelection()
+                            }
                         }
                     }
                     self.updateSelectionEndpointOverlay()

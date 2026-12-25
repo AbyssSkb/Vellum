@@ -6,10 +6,19 @@ struct VimTextSelectionNavigationState {
     var preferredX: CGFloat?
     var anchorCaret: VimTextCaret?
     var extentCaret: VimTextCaret?
+    var indexedPages: Range<Int>?
+
+    mutating func rebase(by shift: Int, in pages: Range<Int>) {
+        indexedPages = pages
+        anchorOffset += shift
+        extentOffset += shift
+        anchorCaret?.offset += shift
+        extentCaret?.offset += shift
+    }
 }
 
 struct VimTextCaret {
-    let offset: Int
+    var offset: Int
     let pageIndex: Int
     let slotIndex: Int
     let point: NSPoint
