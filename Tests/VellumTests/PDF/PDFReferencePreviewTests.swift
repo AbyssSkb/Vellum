@@ -57,6 +57,7 @@ struct PDFReferencePreviewTests {
         #expect(reader.handleReferencePreviewKey(try key("\u{1b}", in: fixture.window)))
 
         #expect(reader.referenceController?.preview == nil)
+        #expect(panel.pdfView.document == nil)
         #expect(reader.currentSelection?.string == "source")
         #expect(reader.snapshot() == before)
         #expect(reader.jumpBackStack.isEmpty)
@@ -341,12 +342,13 @@ struct PDFReferencePreviewTests {
         let link = addLink(on: try #require(document.page(at: 0)), y: 650,
                            destination: PDFDestination(page: try #require(document.page(at: 1)), at: NSPoint(x: 72, y: 650)))
         reader.showLinkPreview(for: link)
-        try #require(reader.referenceController?.preview != nil)
+        let renderer = try #require(reader.referenceController?.preview?.pdfView)
 
         reader.document = try makeTextPDF(pages: [[]])
         await nextTestMainQueueTurn()
 
         #expect(reader.referenceController == nil)
+        #expect(renderer.document == nil)
     }
 
     @Test

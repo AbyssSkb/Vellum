@@ -55,7 +55,7 @@ extension VellumPDFView {
     }
 
     func clearPDFReferences() {
-        referenceController?.clear()
+        cancelLinkPreview()
         referenceController = nil
     }
 }
@@ -201,6 +201,7 @@ final class PDFReferenceController {
         preview = panel
         reader.addSubview(panel)
         layoutPreview()
+        guard preview === panel else { return }
         reader.focus()
         reader.updateSelectionEndpointOverlay()
         monitorDismissal()
@@ -233,15 +234,14 @@ final class PDFReferenceController {
     }
 
     func closePreview() {
-        preview?.removeFromSuperview()
+        guard let panel = preview else { return }
         preview = nil
         sourceRect = nil
         stopMonitoring()
+        panel.removeFromSuperview()
+        // PDFKit can keep a renderer alive while analyzing its visible page.
+        panel.pdfView.document = nil
         reader?.updateSelectionEndpointOverlay()
-    }
-
-    func clear() {
-        closePreview()
     }
 
     func handleKey(_ event: NSEvent) -> Bool {
