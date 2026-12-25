@@ -33,19 +33,49 @@ struct DictionaryMultiLookupTests {
             }
             let page = try #require(view.results.first)
             let window = try #require(view.window)
+            let scroll = try #require(view.subviews.compactMap { $0 as? NSScrollView }.first)
+            try await installScrollClock(in: page.webView)
+            let releases: [(String, NSEvent.ModifierFlags)] = [("l", .option), ("h", .command), ("l", [])]
+            for (key, modifiers) in releases {
+                scroll.contentView.scroll(to: .zero)
+                _ = try await page.webView.evaluateJavaScript("window.scrollTo(900, 0)")
+                #expect(try view.handleKeyEvent(keyEvent(key, in: window)))
+                let moving = try await advanceScrollClock(12, in: page.webView)[0]
+                #expect(key == "l" ? moving > 900 : moving < 900)
+
+                // A repeat after another result becomes visible must not retarget the release.
+                scroll.contentView.scroll(to: NSPoint(x: 0, y: view.results[1].frame.midY))
+                try #require(!scroll.contentView.bounds.intersects(page.frame))
+                #expect(try view.handleKeyEvent(keyEvent(key, repeated: true, in: window)))
+                #expect(try view.handleKeyEvent(keyEvent(key, type: .keyUp, modifiers: modifiers, in: window)))
+                let stopped = try await advanceScrollClock(36, in: page.webView)[0]
+                #expect(try await advanceScrollClock(12, in: page.webView)[0] == stopped)
+            }
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func horizontalHoldEndsWhenAnotherResultStartsEditing() async throws {
+        try await withDictionaries { view, _, first, second, _, _ in
+            AppPreferences.setDictionaryLocations([first, second])
+            view.lookup("tall")
+            try await waitForTestCondition("Wide entries finish loading", timeout: .seconds(20), dispatchAppKitEvents: true) {
+                !view.isLoading && view.results.count == 2
+            }
+            let window = try #require(view.window)
+            let page = view.results[0]
+            let editor = view.results[1]
+            try await installScrollClock(in: page.webView)
             #expect(try view.handleKeyEvent(keyEvent("l", in: window)))
-            let deadline = ContinuousClock.now.advanced(by: .seconds(5))
-            var position: Double = 0
-            repeat {
-                position = try await page.webView.evaluateJavaScript("window.scrollX") as? Double ?? 0
-                if position > 0 { break }
-                try await Task.sleep(for: .milliseconds(30))
-            } while ContinuousClock.now < deadline
-            let release = try #require(NSEvent.keyEvent(with: .keyUp, location: .zero, modifierFlags: [], timestamp: 0,
-                                                        windowNumber: window.windowNumber, context: nil, characters: "l",
-                                                        charactersIgnoringModifiers: "l", isARepeat: false, keyCode: 0))
-            #expect(view.handleKeyEvent(release))
-            #expect(position > 0)
+            #expect(try await advanceScrollClock(12, in: page.webView)[0] > 0)
+            _ = try await editor.webView.evaluateJavaScript("document.getElementById('input').focus({preventScroll:true})")
+            try await waitForTestCondition("Another result starts editing", dispatchAppKitEvents: true) { editor.isEditingContent }
+            let stopped = try await advanceScrollClock(36, in: page.webView)[0]
+            #expect(try await advanceScrollClock(12, in: page.webView)[0] == stopped)
+            #expect(try !view.handleKeyEvent(keyEvent("h", type: .keyUp, modifiers: .option, in: window)))
+            #expect(try view.handleKeyEvent(keyEvent("l", type: .keyUp, modifiers: .option, in: window)))
+            #expect(try !view.handleKeyEvent(keyEvent("l", in: window)))
+            #expect(try !view.handleKeyEvent(keyEvent("l", type: .keyUp, in: window)))
         }
     }
 
@@ -138,10 +168,7 @@ struct DictionaryMultiLookupTests {
             try await waitForTestCondition("Holding j continues beyond the initial movement", dispatchAppKitEvents: true) {
                 scroll.contentView.bounds.minY > initial + 15
             }
-            let release = try #require(NSEvent.keyEvent(with: .keyUp, location: .zero, modifierFlags: [], timestamp: 0,
-                                                        windowNumber: window.windowNumber, context: nil, characters: "j",
-                                                        charactersIgnoringModifiers: "j", isARepeat: false, keyCode: 0))
-            #expect(view.handleKeyEvent(release))
+            #expect(try view.handleKeyEvent(keyEvent("j", type: .keyUp, in: window)))
             let stopped = scroll.contentView.bounds.minY
             try await Task.sleep(for: .milliseconds(100))
             #expect(scroll.contentView.bounds.minY == stopped)
@@ -281,9 +308,11 @@ struct DictionaryMultiLookupTests {
         try await body(view, trail, first, second, missing, broken)
     }
 
-    private func keyEvent(_ key: String, type: NSEvent.EventType = .keyDown, in window: NSWindow) throws -> NSEvent {
-        try #require(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0,
-                                      windowNumber: window.windowNumber, context: nil, characters: key,
-                                      charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0))
+    private func keyEvent(_ key: String, type: NSEvent.EventType = .keyDown, modifiers: NSEvent.ModifierFlags = [],
+                          repeated: Bool = false, in window: NSWindow) throws -> NSEvent {
+        let codes: [String: UInt16] = ["h": 4, "j": 38, "k": 40, "l": 37, "G": 5, "p": 35, "\u{1b}": 53]
+        return try #require(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers, timestamp: 0,
+                                             windowNumber: window.windowNumber, context: nil, characters: key,
+                                             charactersIgnoringModifiers: key, isARepeat: repeated, keyCode: codes[key] ?? 0))
     }
 }

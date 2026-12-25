@@ -236,17 +236,28 @@ struct GeneralSettingsView: View {
         panel.begin { response in
             guard response == .OK else { return }
             Task { @MainActor in
-                var locations = dictionaryLocations
-                for url in panel.urls.map(\.standardizedFileURL) {
-                    if locations.contains(url) {
-                        await DictionaryStore.shared.discardCachedArchive(at: url)
-                    } else {
-                        locations.append(url)
-                    }
+                await Self.addDictionaries(panel.urls, to: dictionaryLocations, save: saveDictionaries) { url in
+                    await DictionaryStore.shared.discardCachedArchive(at: url)
                 }
-                saveDictionaries(locations)
             }
         }
+    }
+
+    static func addDictionaries(_ selection: [URL], to locations: [URL], save: ([URL]) -> Void,
+                                refresh: @MainActor (URL) async -> Void) async {
+        var updated = locations
+        var cached: [URL] = []
+        for url in selection.lazy.map(\.standardizedFileURL) {
+            if updated.contains(url) {
+                cached.append(url)
+            } else {
+                updated.append(url)
+            }
+        }
+        // Commit additions before cache work can suspend and let the user edit the list.
+        if updated.count != locations.count { save(updated) }
+        for url in cached { await refresh(url) }
+        if !cached.isEmpty { DictionaryPopoverView.reusable = nil }
     }
 
     private func setDictionaryPasscode(_ location: URL) {

@@ -276,7 +276,7 @@ final class DictionaryPopoverView: NSView, DictionaryLookupPage, WKNavigationDel
         scroll("start(\(x),\(y))")
     }
 
-    private func endKeyboardScroll() {
+    func endKeyboardScroll() {
         guard scrollingKeyCode != nil else { return }
         scrollingKeyCode = nil
         scrollingKey = nil

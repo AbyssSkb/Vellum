@@ -198,29 +198,6 @@ struct DictionaryPageTests {
         }
     }
 
-    private func installScrollClock(in webView: WKWebView) async throws {
-        _ = try await webView.evaluateJavaScript("""
-            window.dictionaryTestTime = 1000;
-            performance.now = () => window.dictionaryTestTime;
-            window.requestAnimationFrame = callback => { window.dictionaryTestFrame = callback; return 1; };
-            window.cancelAnimationFrame = () => { window.dictionaryTestFrame = null; };
-            null;
-            """, in: nil, contentWorld: .defaultClient)
-    }
-
-    private func advanceScrollClock(_ frames: Int, in webView: WKWebView) async throws -> [Double] {
-        _ = try await webView.evaluateJavaScript("""
-            for (let i = 0; i < \(frames); i++) {
-              window.dictionaryTestTime += 1000 / 60;
-              const callback = window.dictionaryTestFrame;
-              window.dictionaryTestFrame = null;
-              callback?.(window.dictionaryTestTime);
-            }
-            null;
-            """, in: nil, contentWorld: .defaultClient)
-        return try #require(try await webView.evaluateJavaScript("[window.scrollX,window.scrollY]") as? [Double])
-    }
-
     @Test(.timeLimit(.minutes(1)))
     func customOriginRunsDictionaryScriptsAndStorageButBlocksRemoteRequests() async throws {
         let handler = DictionaryResourceHandler()
@@ -262,6 +239,31 @@ struct DictionaryPageTests {
             """, arguments: [:], in: nil, contentWorld: .page)
         #expect(blocked as? String == "connect-src")
     }
+}
+
+@MainActor
+func installScrollClock(in webView: WKWebView) async throws {
+    _ = try await webView.evaluateJavaScript("""
+        window.dictionaryTestTime = 1000;
+        performance.now = () => window.dictionaryTestTime;
+        window.requestAnimationFrame = callback => { window.dictionaryTestFrame = callback; return 1; };
+        window.cancelAnimationFrame = () => { window.dictionaryTestFrame = null; };
+        null;
+        """, in: nil, contentWorld: .defaultClient)
+}
+
+@MainActor
+func advanceScrollClock(_ frames: Int, in webView: WKWebView) async throws -> [Double] {
+    _ = try await webView.evaluateJavaScript("""
+        for (let i = 0; i < \(frames); i++) {
+          window.dictionaryTestTime += 1000 / 60;
+          const callback = window.dictionaryTestFrame;
+          window.dictionaryTestFrame = null;
+          callback?.(window.dictionaryTestTime);
+        }
+        null;
+        """, in: nil, contentWorld: .defaultClient)
+    return try #require(try await webView.evaluateJavaScript("[window.scrollX,window.scrollY]") as? [Double])
 }
 
 @MainActor

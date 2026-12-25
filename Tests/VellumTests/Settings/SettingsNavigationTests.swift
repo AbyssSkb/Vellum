@@ -451,6 +451,35 @@ struct SettingsNavigationTests {
         #expect(!log.contains("private-"))
     }
 
+    @Test(arguments: [false, true])
+    func dictionaryRefreshKeepsConcurrentRemovalAndReordering(alsoAddingFile: Bool) async throws {
+        let preferences = try TestPreferences()
+        let reusable = DictionaryPopoverView.reusable
+        defer {
+            DictionaryPopoverView.reusable = reusable
+            preferences.cleanup()
+        }
+        let first = URL(fileURLWithPath: "/tmp/first.mdx")
+        let second = URL(fileURLWithPath: "/tmp/second.mdx")
+        let third = URL(fileURLWithPath: "/tmp/third.mdx")
+        let fourth = URL(fileURLWithPath: "/tmp/fourth.mdx")
+        func save(_ locations: [URL]) {
+            AppPreferences.setDictionaryLocations(locations, in: preferences.defaults)
+        }
+        let initial = [first, second, third]
+        save(initial)
+        let selected = alsoAddingFile ? [first, fourth] : [first]
+        await GeneralSettingsView.addDictionaries(selected, to: initial, save: save) { _ in
+            await nextTestMainQueueTurn()
+            var latest = AppPreferences.dictionaryLocations(in: preferences.defaults)
+            latest.removeAll { $0 == second }
+            latest.swapAt(0, 1)
+            save(latest)
+        }
+        let expected = alsoAddingFile ? [third, first, fourth] : [third, first]
+        #expect(AppPreferences.dictionaryLocations(in: preferences.defaults) == expected)
+    }
+
     @Test(arguments: [AppUILanguage.english, .chinese])
     func dictionaryCredentialsHaveLocalizedInputLabels(language: AppUILanguage) {
         for text in [AppText.dictionaryPasscode, .dictionaryPasscodeSubtitle,

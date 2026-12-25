@@ -30,7 +30,11 @@ final class DictionaryResultsView: NSView, DictionaryLookupPage {
     private var audioGeneration = UUID()
     private var outstanding = 0
     private var pendingG = false
-    private weak var horizontalTarget: DictionaryPopoverView?
+    private struct HorizontalTarget {
+        weak var view: DictionaryPopoverView?
+        let keyCode: UInt16
+    }
+    private var horizontalTarget: HorizontalTarget?
     private var pendingAnchor: (location: URL, id: String)?
     private var verticalTimer: Timer?
     private var verticalKeyCode: UInt16?
@@ -71,6 +75,7 @@ final class DictionaryResultsView: NSView, DictionaryLookupPage {
         generation = UUID()
         audioGeneration = UUID()
         stopVerticalScroll()
+        horizontalTarget = nil
         pendingAnchor = source.flatMap { location in anchor.map { (location, $0) } }
         scrollView.contentView.scroll(to: .zero)
         scrollView.reflectScrolledClipView(scrollView.contentView)
@@ -93,7 +98,10 @@ final class DictionaryResultsView: NSView, DictionaryLookupPage {
                 self.audioGeneration = UUID()
                 self.results.filter { $0 !== view }.forEach { $0.stopAudio() }
             }
-            view.onEditingBegan = { [weak self] in self?.cancelVerticalTimer() }
+            view.onEditingBegan = { [weak self] in
+                self?.cancelVerticalTimer()
+                self?.horizontalTarget?.view?.endKeyboardScroll()
+            }
             view.onPreferredHeightChange = { [weak self] _ in self?.layoutResults() }
             view.onLookupMiss = { [weak self, weak view] _ in
                 guard let self, let view, self.generation == id else { return }
@@ -185,6 +193,11 @@ final class DictionaryResultsView: NSView, DictionaryLookupPage {
             stopVerticalScroll()
             return true
         }
+        if event.type == .keyUp, event.keyCode == horizontalTarget?.keyCode {
+            horizontalTarget?.view?.endKeyboardScroll()
+            horizontalTarget = nil
+            return true
+        }
         if key != "\u{1b}", isEditingContent { return false }
         guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else {
             stopVerticalScroll()
@@ -214,16 +227,12 @@ final class DictionaryResultsView: NSView, DictionaryLookupPage {
             return true
         }
         if key == "h" || key == "l" {
-            if event.type == .keyUp {
-                let handled = horizontalTarget?.handleKeyEvent(event) ?? true
-                horizontalTarget = nil
-                return handled
-            }
-            guard event.type == .keyDown else { return true }
+            guard event.type == .keyDown, !event.isARepeat else { return true }
             let visible = scrollView.contentView.bounds
-            let target = results.first { $0.frame.intersects(visible) } ?? results.first
-            horizontalTarget = target
-            return target?.handleKeyEvent(event) ?? true
+            guard let target = results.first(where: { $0.frame.intersects(visible) }) ?? results.first else { return true }
+            if horizontalTarget?.view !== target { horizontalTarget?.view?.endKeyboardScroll() }
+            horizontalTarget = HorizontalTarget(view: target, keyCode: event.keyCode)
+            return target.handleKeyEvent(event)
         }
         guard ["j", "k", "d", "u", "f", "b", " ", "g", "G"].contains(key) else { return false }
         guard event.type == .keyDown else { return true }
