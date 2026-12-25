@@ -1,6 +1,8 @@
 import Foundation
 
 struct CodexAppServerAIExplanationClient: AIExplaining {
+    var logger: AIRequestLogger = .shared
+
     func testConnection(configuration: AIConfiguration) async throws -> String {
         let models = try await fetchModels(configuration: configuration)
         return models.isEmpty
@@ -24,7 +26,7 @@ struct CodexAppServerAIExplanationClient: AIExplaining {
     }
 
     func fetchSettings(configuration: AIConfiguration) async throws -> CodexSettingsSnapshot {
-        let startedAt = Date()
+        let log = logger.start(operation: "codex.fetchSettings", configuration: configuration)
         do {
             let settings = try await withAppServerSession(configuration: configuration, timeout: 45) { session in
                 try session.send([
@@ -73,20 +75,10 @@ struct CodexAppServerAIExplanationClient: AIExplaining {
                 return CodexSettingsSnapshot(models: models)
             }
 
-            AIRequestLogger.recordLocal(
-                operation: "codex.fetchSettings",
-                configuration: configuration,
-                responseText: "Models: \(settings.models.map(\.id).joined(separator: ", "))",
-                startedAt: startedAt
-            )
+            log.record()
             return settings
         } catch {
-            AIRequestLogger.recordLocal(
-                operation: "codex.fetchSettings",
-                configuration: configuration,
-                startedAt: startedAt,
-                error: error
-            )
+            log.record(error: error)
             throw error
         }
     }
@@ -153,7 +145,7 @@ struct CodexAppServerAIExplanationClient: AIExplaining {
         timeout: TimeInterval,
         onChunk: (@MainActor (String) -> Void)?
     ) async throws -> String {
-        let startedAt = Date()
+        let log = logger.start(operation: operation, configuration: configuration, prompt: prompt)
         do {
             let text = try await withAppServerSession(configuration: configuration, timeout: timeout) { session in
                 try session.send([
@@ -233,22 +225,10 @@ struct CodexAppServerAIExplanationClient: AIExplaining {
                 return text
             }
 
-            AIRequestLogger.recordLocal(
-                operation: operation,
-                configuration: configuration,
-                prompt: prompt,
-                responseText: text,
-                startedAt: startedAt
-            )
+            log.record(responseText: text)
             return text
         } catch {
-            AIRequestLogger.recordLocal(
-                operation: operation,
-                configuration: configuration,
-                prompt: prompt,
-                startedAt: startedAt,
-                error: error
-            )
+            log.record(error: error)
             throw error
         }
     }

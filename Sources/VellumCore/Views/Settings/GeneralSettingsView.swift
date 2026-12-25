@@ -15,6 +15,7 @@ struct GeneralSettingsView: View {
     @AppStorage(AppPreferenceKeys.dictionaryPronunciationAccent) private var dictionaryPronunciationAccent = AIPronunciationAccentPreference.american.rawValue
     @AppStorage(AppPreferenceKeys.restorePreviousTabs) private var restorePreviousTabs = false
     @AppStorage(AppPreferenceKeys.openFileZoomBehavior) private var openFileZoomBehavior = OpenFileZoomPreference.fitWidth.rawValue
+    @AppStorage(AppPreferenceKeys.logAIRequestContent) private var logAIRequestContent = false
     @State private var logNotification: ToastMessage?
 
     var body: some View {
@@ -286,19 +287,28 @@ struct GeneralSettingsView: View {
 
     private var diagnosticsSection: some View {
         SettingsPanel(title: language.text(.troubleshootingGroup)) {
-            GeneralOptionRow(id: "ai-request-logs", title: language.text(.aiRequestLogs), subtitle: language.text(.aiRequestLogsSubtitle)) {
-                HStack(spacing: 8) {
-                    Button(action: openAIRequestLog) {
-                        Label(language.text(.openLog), systemImage: "doc.text.magnifyingglass")
-                    }
-                    .buttonStyle(GeneralActionButtonStyle())
-                    .settingsControl("open-log", action: openAIRequestLog)
+            VStack(spacing: 0) {
+                GeneralToggleRow(
+                    id: "log-ai-request-content",
+                    title: language.text(.logAIRequestContent),
+                    subtitle: language.text(.logAIRequestContentSubtitle),
+                    isOn: $logAIRequestContent
+                )
+                VellumDivider(axis: .horizontal)
+                GeneralOptionRow(id: "ai-request-logs", title: language.text(.aiRequestLogs), subtitle: language.text(.aiRequestLogsSubtitle)) {
+                    HStack(spacing: 8) {
+                        Button(action: openAIRequestLog) {
+                            Label(language.text(.openLog), systemImage: "doc.text.magnifyingglass")
+                        }
+                        .buttonStyle(GeneralActionButtonStyle())
+                        .settingsControl("open-log", action: openAIRequestLog)
 
-                    Button(action: clearAIRequestLog) {
-                        Label(language.text(.clearLog), systemImage: "trash")
+                        Button(action: clearAIRequestLog) {
+                            Label(language.text(.clearLog), systemImage: "trash")
+                        }
+                        .buttonStyle(GeneralActionButtonStyle())
+                        .settingsControl("clear-log", action: clearAIRequestLog)
                     }
-                    .buttonStyle(GeneralActionButtonStyle())
-                    .settingsControl("clear-log", action: clearAIRequestLog)
                 }
             }
         }
@@ -306,7 +316,7 @@ struct GeneralSettingsView: View {
 
     private func openAIRequestLog() {
         do {
-            try AIRequestLogger.openLog()
+            try AIRequestLogger.shared.openLog()
             logNotification = ToastMessage(language.text(.aiLogsOpened), kind: .success)
         } catch {
             logNotification = ToastMessage(language.text(.aiLogsFailed(error.localizedDescription)), kind: .error)
@@ -315,7 +325,7 @@ struct GeneralSettingsView: View {
 
     private func clearAIRequestLog() {
         do {
-            try AIRequestLogger.clearLog()
+            try AIRequestLogger.shared.clearLog()
             logNotification = ToastMessage(language.text(.aiLogsCleared), kind: .success)
         } catch {
             logNotification = ToastMessage(language.text(.aiLogsFailed(error.localizedDescription)), kind: .error)

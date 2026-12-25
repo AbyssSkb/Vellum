@@ -35,24 +35,19 @@ final class AIProviderRedirectPolicy: NSObject, URLSessionTaskDelegate {
 
 struct OpenAICompatibleAIExplanationClient: AIExplaining {
     var session: URLSession = .shared
+    var logger: AIRequestLogger = .shared
 
     func testConnection(configuration: AIConfiguration) async throws -> String {
         let request = AIRequestFactory.connectionTestRequest(configuration: configuration)
-        let (data, response) = try await data(for: request, operation: "testConnection", configuration: configuration)
-        try validate(data: data, response: response)
-
-        let models = try AIResponseParser.modelIDs(from: data)
+        let models = try await perform(request, operation: "testConnection", configuration: configuration, decode: AIResponseParser.modelIDs)
         let language = AppUILanguage.saved()
         return models.isEmpty ? language.text(.aiEndpointNoModels) : language.text(.aiEndpointModels(models.count))
     }
 
     func testFunction(configuration: AIConfiguration) async throws -> String {
         let request = try AIRequestFactory.functionTestRequest(configuration: configuration)
-        let (data, response) = try await data(for: request, operation: "testFunction", configuration: configuration)
-        try validate(data: data, response: response)
-
         do {
-            _ = try AIResponseParser.completionText(from: data, providerFormat: configuration.providerFormat)
+            _ = try await completion(request, operation: "testFunction", configuration: configuration)
             return AppUILanguage.saved().text(.aiModelResponded)
         } catch AIExplanationError.emptyResponse {
             return AppUILanguage.saved().text(.aiModelEmptyResponse)
@@ -61,10 +56,7 @@ struct OpenAICompatibleAIExplanationClient: AIExplaining {
 
     func fetchModels(configuration: AIConfiguration) async throws -> [String] {
         let request = AIRequestFactory.modelsRequest(configuration: configuration)
-        let (data, response) = try await data(for: request, operation: "fetchModels", configuration: configuration)
-        try validate(data: data, response: response)
-
-        return try AIResponseParser.modelIDs(from: data)
+        return try await perform(request, operation: "fetchModels", configuration: configuration, decode: AIResponseParser.modelIDs)
     }
 
     func explain(context: AIExplanationContext, configuration: AIConfiguration) async throws -> String {
@@ -72,9 +64,7 @@ struct OpenAICompatibleAIExplanationClient: AIExplaining {
             context: context,
             configuration: configuration
         )
-        let (data, response) = try await data(for: request, operation: "explain", configuration: configuration)
-        try validate(data: data, response: response)
-        return try AIResponseParser.completionText(from: data, providerFormat: configuration.providerFormat)
+        return try await completion(request, operation: "explain", configuration: configuration)
     }
 
     func streamExplanation(
@@ -114,9 +104,7 @@ struct OpenAICompatibleAIExplanationClient: AIExplaining {
                 messages: messages,
                 configuration: configuration
             )
-            let (data, response) = try await data(for: request, operation: "conversation", configuration: configuration)
-            try validate(data: data, response: response)
-            let text = try AIResponseParser.completionText(from: data, providerFormat: configuration.providerFormat)
+            let text = try await completion(request, operation: "conversation", configuration: configuration)
             await MainActor.run {
                 onChunk(text)
             }
@@ -142,13 +130,15 @@ struct OpenAICompatibleAIExplanationClient: AIExplaining {
         configuration: AIConfiguration,
         onChunk: @escaping @MainActor (String) -> Void
     ) async throws -> String {
-        let startedAt = Date()
-        let (bytes, response) = try await bytes(
-            for: request,
-            operation: operation,
-            configuration: configuration,
-            startedAt: startedAt
-        )
+        let log = logger.start(operation: operation, configuration: configuration, request: request)
+        let bytes: URLSession.AsyncBytes
+        let response: URLResponse
+        do {
+            (bytes, response) = try await session.bytes(for: request, delegate: AIProviderRedirectPolicy.shared)
+        } catch {
+            log.record(error: error, streamCompleted: false)
+            throw AIExplanationError.transport(AppUILanguage.saved().text(.aiConnectionFailed(error.localizedDescription)))
+        }
 
         var fullText = ""
         var didReceiveDone = false
@@ -188,12 +178,8 @@ struct OpenAICompatibleAIExplanationClient: AIExplaining {
                 finishReason: finishReason
             )
 
-            AIRequestLogger.recordHTTP(
-                operation: operation,
-                configuration: configuration,
-                request: request,
+            log.record(
                 response: response,
-                startedAt: startedAt,
                 responseText: trimmed,
                 streamCompleted: true,
                 streamDoneReceived: didReceiveDone,
@@ -201,13 +187,8 @@ struct OpenAICompatibleAIExplanationClient: AIExplaining {
             )
             return trimmed
         } catch {
-            AIRequestLogger.recordHTTP(
-                operation: operation,
-                configuration: configuration,
-                request: request,
+            log.record(
                 response: response,
-                startedAt: startedAt,
-                responseText: fullText,
                 error: error,
                 streamCompleted: false,
                 streamDoneReceived: didReceiveDone,
@@ -217,18 +198,11 @@ struct OpenAICompatibleAIExplanationClient: AIExplaining {
         }
     }
 
-    private func validate(data: Data, response: URLResponse) throws {
+    private func validate(data: Data = Data(), response: URLResponse) throws {
         if let httpResponse = response as? HTTPURLResponse,
            !(200..<300).contains(httpResponse.statusCode) {
             let message = AIHTTPErrorMessage.message(from: data, statusCode: httpResponse.statusCode)
             throw AIExplanationError.server(message)
-        }
-    }
-
-    private func validate(response: URLResponse) throws {
-        if let httpResponse = response as? HTTPURLResponse,
-           !(200..<300).contains(httpResponse.statusCode) {
-            throw AIExplanationError.server(AIHTTPErrorMessage.message(from: Data(), statusCode: httpResponse.statusCode))
         }
     }
 
@@ -253,54 +227,39 @@ struct OpenAICompatibleAIExplanationClient: AIExplaining {
         throw AIExplanationError.streamEndedPrematurely
     }
 
-    private func data(
-        for request: URLRequest,
-        operation: String,
-        configuration: AIConfiguration
-    ) async throws -> (Data, URLResponse) {
-        let startedAt = Date()
-        do {
-            let (data, response) = try await session.data(for: request, delegate: AIProviderRedirectPolicy.shared)
-            AIRequestLogger.recordHTTP(
-                operation: operation,
-                configuration: configuration,
-                request: request,
-                response: response,
-                startedAt: startedAt,
-                responseData: data
-            )
-            return (data, response)
-        } catch {
-            AIRequestLogger.recordHTTP(
-                operation: operation,
-                configuration: configuration,
-                request: request,
-                response: nil,
-                startedAt: startedAt,
-                error: error
-            )
-            throw AIExplanationError.transport(AppUILanguage.saved().text(.aiConnectionFailed(error.localizedDescription)))
-        }
+    private func completion(_ request: URLRequest, operation: String, configuration: AIConfiguration) async throws -> String {
+        try await perform(
+            request, operation: operation, configuration: configuration,
+            decode: { try AIResponseParser.completionText(from: $0, providerFormat: configuration.providerFormat) },
+            responseText: { $0 }
+        )
     }
 
-    private func bytes(
-        for request: URLRequest,
+    private func perform<Result>(
+        _ request: URLRequest,
         operation: String,
         configuration: AIConfiguration,
-        startedAt: Date
-    ) async throws -> (URLSession.AsyncBytes, URLResponse) {
+        decode: (Data) throws -> Result,
+        responseText: (Result) -> String? = { _ in nil }
+    ) async throws -> Result {
+        let log = logger.start(operation: operation, configuration: configuration, request: request)
+        let data: Data
+        let response: URLResponse
         do {
-            return try await session.bytes(for: request, delegate: AIProviderRedirectPolicy.shared)
+            (data, response) = try await session.data(for: request, delegate: AIProviderRedirectPolicy.shared)
         } catch {
-            AIRequestLogger.recordHTTP(
-                operation: operation,
-                configuration: configuration,
-                request: request,
-                response: nil,
-                startedAt: startedAt,
-                error: error
-            )
+            log.record(error: error)
             throw AIExplanationError.transport(AppUILanguage.saved().text(.aiConnectionFailed(error.localizedDescription)))
+        }
+
+        do {
+            try validate(data: data, response: response)
+            let result = try decode(data)
+            log.record(response: response, responseText: responseText(result))
+            return result
+        } catch {
+            log.record(response: response, error: error)
+            throw error
         }
     }
 }

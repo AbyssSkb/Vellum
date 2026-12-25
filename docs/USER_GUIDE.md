@@ -325,7 +325,11 @@ A Toast with a green checkmark confirms Vellum is up to date. Scroll long releas
 | `Tab` / `Shift-Tab` | Focus the next / previous button |
 | `Enter` | Activate the focused button, or the primary action if none is focused |
 
-AI diagnostics are stored at `~/Library/Application Support/Vellum/Logs/ai-requests.jsonl`. Use **Open Log** or **Clear Log** in General settings. Logs include request / response excerpts and can contain document text; credential headers are redacted. Review the contents before sharing a log with a bug report.
+In **Settings → General**, use **Open Log** to inspect AI diagnostics or **Clear Log** to remove all entries. By default, Vellum records only metadata such as the operation, provider format, status code, duration, and error category. It omits endpoint URLs, request headers, executable paths, and raw error messages.
+
+For troubleshooting, turn on **Include AI Request and Response Excerpts** to save excerpts from successful AI requests, including local Codex turns. These can contain private document text, prompts, and chat messages. Turning the option off does not erase earlier entries. Clear the log to remove them, including any excerpts saved by older versions. Review the file before sharing it.
+
+Vellum keeps one local file at `~/Library/Application Support/Vellum/Logs/ai-requests.jsonl`. When an entry would exceed the 2 MiB limit, Vellum starts the file over with that entry.
 
 ## Troubleshooting
 

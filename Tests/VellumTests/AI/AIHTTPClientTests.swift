@@ -68,6 +68,73 @@ struct AIHTTPClientTests {
         }
     }
 
+    @Test(arguments: ["done", "anthropic"])
+    func successfulResponsesAreMetadataOnlyByDefault(fixture: String) async throws {
+        let log = try TestAIRequestLog()
+        defer { log.cleanup() }
+        let session = makeSession()
+        defer { session.invalidateAndCancel() }
+        let client = OpenAICompatibleAIExplanationClient(session: session, logger: log.logger)
+        let configuration = try makeConfiguration(fixture: fixture)
+        _ = try await stream(client: client, configuration: configuration, conversation: true) { _ in }
+
+        let entry = try #require(log.entries().first)
+        #expect(entry["statusCode"] as? Int == 200)
+        #expect(entry["requestBody"] == nil)
+        #expect(entry["responseBody"] == nil)
+        let text = try log.text()
+        for value in ["Hello world", "Explain this.", "paper.pdf", "secret", "\(fixture).test"] {
+            #expect(!text.contains(value))
+        }
+
+        log.setContentEnabled(true)
+        _ = try await stream(client: client, configuration: configuration, conversation: true) { _ in }
+        let optedIn = try #require(log.entries().last)
+        #expect((optedIn["requestBody"] as? String)?.contains("Explain this.") == true)
+        #expect(optedIn["responseBody"] as? String == "Hello world")
+        #expect(try !log.text().contains("secret"))
+    }
+
+    @Test(arguments: [false, true])
+    func connectionAndProviderFailuresNeverPersistRawDetails(include: Bool) async throws {
+        let log = try TestAIRequestLog()
+        defer { log.cleanup() }
+        if include { log.setContentEnabled(true) }
+        let session = makeSession()
+        defer { session.invalidateAndCancel() }
+        let client = OpenAICompatibleAIExplanationClient(session: session, logger: log.logger)
+        for fixture in ["http-error", "connection-error"] {
+            do {
+                _ = try await client.testConnection(configuration: makeConfiguration(fixture: fixture))
+                Issue.record("Expected \(fixture) to fail")
+            } catch AIExplanationError.server(let message) {
+                #expect(fixture == "http-error")
+                #expect(message.contains("Unavailable"))
+            } catch AIExplanationError.transport {
+                #expect(fixture == "connection-error")
+            }
+        }
+        for fixture in ["provider-error", "connection-error"] {
+            do {
+                _ = try await stream(client: client, configuration: makeConfiguration(fixture: fixture), conversation: true) { _ in }
+                Issue.record("Expected \(fixture) to fail")
+            } catch AIExplanationError.server(let message) {
+                #expect(fixture == "provider-error")
+                #expect(message.contains("Quota exhausted"))
+            } catch AIExplanationError.transport {
+                #expect(fixture == "connection-error")
+            }
+        }
+        let entries = try log.entries()
+        #expect(entries.compactMap { $0["operation"] as? String } == ["testConnection", "testConnection", "streamConversation", "streamConversation"])
+        #expect(entries.allSatisfy { $0["error"] != nil })
+        #expect(entries.first?["statusCode"] as? Int == 503)
+        let text = try log.text()
+        for value in ["Quota exhausted", "quota", "Unavailable", "secret", ".test", "Explain this."] {
+            #expect(!text.contains(value))
+        }
+    }
+
     @Test(arguments: [
         ("https://FIRST.example:443/other", true),
         ("https://second.example/other", false),
@@ -139,6 +206,15 @@ private final class AIHTTPStubProtocol: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         let url = request.url!
         let fixture = url.host!.components(separatedBy: ".").first!
+        if fixture == "connection-error" {
+            let error = URLError(.cannotConnectToHost, userInfo: [
+                NSLocalizedDescriptionKey: "Cannot reach https://example.test/?token=secret",
+                NSURLErrorFailingURLErrorKey: url,
+                NSUnderlyingErrorKey: AIExplanationError.server("secret nested message")
+            ])
+            client?.urlProtocol(self, didFailWithError: error)
+            return
+        }
         if fixture == "cancelled" {
             client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
             return

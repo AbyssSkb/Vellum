@@ -36,10 +36,12 @@ struct AIRequestLoggerTests {
 
     @Test
     func openLogReportsRejectedLaunch() throws {
+        let log = try TestAIRequestLog()
+        defer { log.cleanup() }
         var openedURL: URL?
 
         do {
-            try AIRequestLogger.openLog {
+            try log.logger.openLog {
                 openedURL = $0
                 return false
             }
@@ -48,72 +50,198 @@ struct AIRequestLoggerTests {
             #expect(error.localizedDescription == AppUILanguage.saved().text(.aiLogOpenRejected))
         }
 
-        #expect(openedURL == AIRequestLogger.logFileURL)
+        #expect(openedURL == log.logger.logFileURL)
         let fileURL = try #require(openedURL)
         #expect(FileManager.default.fileExists(atPath: fileURL.path))
     }
 
     @Test
-    func sanitizedHeadersRedactSecrets() {
-        let headers = AIRequestLogger.sanitizedHeaders([
-            "Authorization": "Bearer secret",
-            "x-api-key": "secret-key",
-            "Content-Type": "application/json"
-        ])
+    func contentRequiresConsentForTheEntireRequestAndIsolatedPreferences() throws {
+        let log = try TestAIRequestLog()
+        let other = try TestAIRequestLog()
+        defer { log.cleanup(); other.cleanup() }
+        let configuration = try localConfiguration()
+        var built = false
+        func response() -> String {
+            built = true
+            return "private reply"
+        }
 
-        #expect(headers["Authorization"] == "<redacted>")
-        #expect(headers["x-api-key"] == "<redacted>")
-        #expect(headers["Content-Type"] == "application/json")
+        let pending = log.logger.start(operation: "codex.explain", configuration: configuration, prompt: "private text")
+        log.setContentEnabled(true)
+        pending.record(responseText: response())
+        other.logger.start(operation: "codex.explain", configuration: configuration, prompt: "private text")
+            .record(responseText: response())
+        let enabled = log.logger.start(operation: "codex.explain", configuration: configuration, prompt: "private text")
+        log.setContentEnabled(false)
+        enabled.record(responseText: response())
+
+        #expect(!built)
+        #expect(try log.entries().count == 2)
+        #expect(try other.entries().count == 1)
+        #expect(try !log.text().contains("private"))
+        #expect(try !other.text().contains("private"))
+
+        log.setContentEnabled(true)
+        log.logger.start(operation: "codex.explain", configuration: configuration, prompt: "private text")
+            .record(responseText: response())
+        log.setContentEnabled(false)
+        let entry = try #require(log.entries().last)
+        #expect(entry["requestBody"] as? String == "private text")
+        #expect(entry["responseBody"] as? String == "private reply")
+        #expect(entry["method"] as? String == "LOCAL")
+        #expect(try !log.text().contains("private-profile"))
+        #expect(try !log.text().contains("private-path"))
+    }
+
+    @Test(arguments: [false, true])
+    func localErrorsNeverIncludeProcessDetailsOrNestedProviderMessages(include: Bool) async throws {
+        let log = try TestAIRequestLog()
+        defer { log.cleanup() }
+        if include { log.setContentEnabled(true) }
+        let configuration = try localConfiguration()
+        let client = CodexAppServerAIExplanationClient(logger: log.logger)
+        do {
+            _ = try await client.testConnection(configuration: configuration)
+            Issue.record("Nonexistent executable succeeded")
+        } catch AIExplanationError.transport(let message) {
+            #expect(message.contains("private-path"))
+        }
+        log.logger.start(operation: "codex.explain", configuration: configuration, prompt: "private text")
+            .record(error: AIExplanationError.server(#"{"error":{"message":"private provider detail"}}"#))
+
+        let entries = try log.entries()
+        #expect(entries.compactMap { $0["error"] as? String } == ["transport", "provider"])
+        #expect(try !log.text().contains("private"))
     }
 
     @Test
-    func sanitizedURLRedactsCredentialsAndAllQueryValues() throws {
-        let url = try #require(URL(string: "https://us%65r:p%40ss@example.test:8443/v1/chat%20completions?api_key=secret&mode=debug&api_key=sec%72et%26nested%3Dvalue&empty=&flag"))
+    func optedInHTTPExcerptsExcludeHeadersEndpointCredentialsAndUnknownFinishReasons() throws {
+        let log = try TestAIRequestLog()
+        defer { log.cleanup() }
+        log.setContentEnabled(true)
+        let configuration = try AIConfiguration(baseURLString: "https://example.test", model: "test", apiKey: "private-key")
+        var request = URLRequest(url: try #require(URL(string: "https://private-user:private-password@private-host.test/private-path?token=private-value#private-fragment")))
+        request.httpMethod = "POST"
+        request.setValue("Bearer private-key", forHTTPHeaderField: "Authorization")
+        request.setValue("private-custom", forHTTPHeaderField: "X-Provider-Token")
+        request.setValue("private-cookie", forHTTPHeaderField: "Cookie")
+        request.httpBody = Data(#"{"messages":[{"content":"Prompt text"}]}"#.utf8)
+        let trace = log.logger.start(operation: "streamConversation", configuration: configuration, request: request)
+        trace.record(responseText: "Reply text", streamCompleted: true, finishReason: "private-finish")
+        log.logger.start(operation: "explain", configuration: configuration, request: request)
+            .record(responseText: "Credential echoed: private-key")
 
-        let sanitized = try #require(AIRequestLogger.sanitizedURL(url))
-        let components = try #require(URLComponents(string: sanitized))
-
-        #expect(components.user == nil)
-        #expect(components.password == nil)
-        #expect(components.host == "example.test")
-        #expect(components.port == 8443)
-        #expect(components.percentEncodedPath == "/v1/chat%20completions")
-        #expect(components.queryItems == [
-            URLQueryItem(name: "api_key", value: "<redacted>"),
-            URLQueryItem(name: "mode", value: "<redacted>"),
-            URLQueryItem(name: "api_key", value: "<redacted>"),
-            URLQueryItem(name: "empty", value: "<redacted>"),
-            URLQueryItem(name: "flag", value: nil)
-        ])
+        let entries = try log.entries()
+        let first = try #require(entries.first)
+        #expect((first["requestBody"] as? String)?.contains("Prompt text") == true)
+        #expect(first["responseBody"] as? String == "Reply text")
+        #expect(first["streamCompleted"] as? Bool == true)
+        #expect(entries.last?["responseBody"] as? String == "<redacted>")
+        #expect(try !log.text().contains("private"))
     }
 
     @Test
-    func sanitizedURLPreservesPlainURLsAndMissingURL() throws {
-        let url = try #require(URL(string: "https://example.test/v1/models"))
-
-        #expect(AIRequestLogger.sanitizedURL(url) == url.absoluteString)
-        #expect(AIRequestLogger.sanitizedURL(nil) == nil)
+    func credentialsEscapedInsideRequestJSONAreStillRedacted() throws {
+        let log = try TestAIRequestLog()
+        defer { log.cleanup() }
+        log.setContentEnabled(true)
+        let configuration = try AIConfiguration(baseURLString: "https://example.test", model: "test", apiKey: "private/part\"quoted")
+        var request = URLRequest(url: configuration.messagesURL)
+        request.httpBody = try JSONEncoder().encode(["content": "Pasted \(configuration.apiKey)"])
+        log.logger.start(operation: "explain", configuration: configuration, request: request)
+            .record(responseText: "Answer")
+        let entry = try #require(log.entries().first)
+        #expect(entry["requestBody"] as? String == "<redacted>")
+        #expect(entry["responseBody"] as? String == "Answer")
     }
 
     @Test
-    func textPreviewPrettyPrintsJSON() throws {
-        let data = Data(#"{"model":"test","messages":[{"role":"user","content":"hello"}]}"#.utf8)
+    func rotationKeepsWholeBoundedJSONLinesAndClearRemovesAllContent() throws {
+        let log = try TestAIRequestLog()
+        defer { log.cleanup() }
+        log.setContentEnabled(true)
+        let url = log.logger.logFileURL
+        try log.logger.openLog { $0 == url }
+        let limit = AIRequestLogger.maximumBytes
+        var previous = Data("{\"requestBody\":\"".utf8)
+        previous.append(Data(repeating: 0x61, count: limit - previous.count - 3))
+        previous.append(contentsOf: "\"}\n".utf8)
+        try previous.write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
 
-        let preview = try #require(AIRequestLogger.textPreview(from: data, maxCharacters: 200))
+        let configuration = try localConfiguration()
+        let prompt = "Prompt\n" + String(repeating: "\u{301}", count: 24_000) + "sensitive tail"
+        let reply = "Reply\n" + String(repeating: "例", count: 12_000) + "sensitive tail"
+        log.logger.start(operation: "codex.explain", configuration: configuration, prompt: prompt)
+            .record(responseText: reply)
+        log.logger.start(operation: "codex.fetchSettings", configuration: configuration).record()
 
-        let object = try #require(JSONSerialization.jsonObject(with: Data(preview.utf8)) as? [String: Any])
-        #expect(object["model"] as? String == "test")
-        #expect(object["messages"] as? [[String: String]] == [["role": "user", "content": "hello"]])
-        #expect(preview.contains("\n"))
+        let entries = try log.entries()
+        #expect(entries.compactMap { $0["operation"] as? String } == ["codex.explain", "codex.fetchSettings"])
+        let first = try #require(entries.first)
+        #expect((first["requestBody"] as? String)?.hasPrefix("Prompt\n") == true)
+        #expect((first["responseBody"] as? String)?.hasPrefix("Reply\n") == true)
+        #expect(try !log.text().contains("sensitive tail"))
+        #expect(try Data(contentsOf: url).count <= limit)
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        #expect(attributes[.posixPermissions] as? Int == 0o600)
+
+        try log.logger.clearLog()
+        #expect(try Data(contentsOf: url).isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path) == [url.lastPathComponent])
     }
 
     @Test
-    func textPreviewLimitsLength() throws {
-        let text = String(repeating: "a🪁", count: 50)
-        let preview = try #require(AIRequestLogger.textPreview(from: Data(text.utf8), maxCharacters: 40))
+    func interruptedLastWriteDoesNotCorruptTheNextEntry() throws {
+        let log = try TestAIRequestLog()
+        defer { log.cleanup() }
+        try log.logger.openLog { _ in true }
+        try Data("{\"requestBody\":\"partial".utf8).write(to: log.logger.logFileURL)
+        log.logger.start(operation: "codex.fetchSettings", configuration: try localConfiguration()).record()
+        let entry = try #require(log.entries().first)
+        #expect(entry["operation"] as? String == "codex.fetchSettings")
+    }
 
-        #expect(preview.hasPrefix(String(text.prefix(40))))
-        #expect(preview.contains("<truncated 60 characters>"))
-        #expect(preview.count < text.count)
+    private func localConfiguration() throws -> AIConfiguration {
+        try AIConfiguration(
+            baseURLString: "/private-path/\(UUID().uuidString)/codex", model: "private-model",
+            apiKey: "private-profile", providerFormat: .codexCLI
+        )
+    }
+}
+
+struct TestAIRequestLog {
+    let logger: AIRequestLogger
+    private let preferences: TestPreferences
+
+    init() throws {
+        preferences = try TestPreferences()
+        let suiteName = preferences.suiteName
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suiteName, isDirectory: true)
+        logger = AIRequestLogger(logFileURL: directory.appendingPathComponent("ai-requests.jsonl")) {
+            AppPreferences.logsAIRequestContent(in: UserDefaults(suiteName: suiteName)!)
+        }
+    }
+
+    func setContentEnabled(_ enabled: Bool) {
+        preferences.defaults.set(enabled, forKey: AppPreferenceKeys.logAIRequestContent)
+    }
+
+    func entries() throws -> [[String: Any]] {
+        let data = try Data(contentsOf: logger.logFileURL)
+        #expect(data.last == 0x0A)
+        return try data.split(separator: 0x0A).map { line in
+            try #require(JSONSerialization.jsonObject(with: line) as? [String: Any])
+        }
+    }
+
+    func text() throws -> String {
+        try String(contentsOf: logger.logFileURL, encoding: .utf8)
+    }
+
+    func cleanup() {
+        preferences.cleanup()
+        try? FileManager.default.removeItem(at: logger.logFileURL.deletingLastPathComponent())
     }
 }

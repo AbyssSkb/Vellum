@@ -13,6 +13,7 @@ public enum AppPreferenceKeys {
     public static let dictionaryPronunciationAccent = "VellumDictionaryPronunciationAccent"
     public static let aiExplanationAutoPronunciationEnabled = "VellumAIExplanationAutoPronunciationEnabled"
     public static let aiExplanationAutoPronunciationAccent = "VellumAIExplanationAutoPronunciationAccent"
+    static let logAIRequestContent = "VellumLogAIRequestContent"
     public static let restorePreviousTabs = "VellumRestorePreviousTabs"
     static let outlineWidth = "VellumOutlineWidth"
     public static let openFileZoomBehavior = "VellumOpenFileZoomBehavior"
@@ -234,6 +235,10 @@ public enum AppPreferences {
 
     public static func aiExplanationAutoPronunciationAccent(in defaults: UserDefaults = .standard) -> AIPronunciationAccentPreference {
         AIPronunciationAccentPreference.saved(in: defaults)
+    }
+
+    static func logsAIRequestContent(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: AppPreferenceKeys.logAIRequestContent) as? Bool ?? false
     }
 
     public static func restoresPreviousTabs(in defaults: UserDefaults = .standard) -> Bool {

@@ -149,6 +149,8 @@ public enum AppText {
     case aiLogsFailed(String)
     case aiRequestLogs
     case aiRequestLogsSubtitle
+    case logAIRequestContent
+    case logAIRequestContentSubtitle
     case aiProviders
     case aiProvidersHeaderSubtitle
     case apiKey
@@ -483,7 +485,9 @@ public extension AppText {
         case .aiLogsCleared: return "AI request log cleared."
         case .aiLogsFailed(let error): return "Log action failed: \(error)"
         case .aiRequestLogs: return "AI Request Logs"
-        case .aiRequestLogsSubtitle: return "Record AI request metadata, prompts, responses, status codes, durations, and errors. API keys are redacted."
+        case .aiRequestLogsSubtitle: return "By default, logs contain only metadata such as status codes, durations, and error categories."
+        case .logAIRequestContent: return "Include AI Request and Response Excerpts"
+        case .logAIRequestContentSubtitle: return "Excerpts may contain private document text and chat messages. Turning this off leaves existing entries in the log. Review the log before sharing."
         case .aiProviders: return "AI Providers"
         case .aiProvidersHeaderSubtitle: return "Configure shared endpoints, API keys, and local provider access."
         case .apiKey: return "API Key"
@@ -836,7 +840,9 @@ public extension AppText {
         case .aiLogsCleared: return "AI 请求日志已清除。"
         case .aiLogsFailed(let error): return "日志操作失败：\(error)"
         case .aiRequestLogs: return "AI 请求日志"
-        case .aiRequestLogsSubtitle: return "记录 AI 请求元信息、提示词、响应、状态码、耗时和错误。API 密钥会被隐藏。"
+        case .aiRequestLogsSubtitle: return "默认只记录状态码、耗时和错误类别等元数据。"
+        case .logAIRequestContent: return "在日志中包含 AI 请求和回答片段"
+        case .logAIRequestContentSubtitle: return "片段可能包含私密的文档内容和聊天消息。关闭后，已记录的片段仍会保留。分享前请检查日志。"
         case .aiProviders: return "AI 服务商"
         case .aiProvidersHeaderSubtitle: return "配置共享端点、API 密钥和本地服务商访问方式。"
         case .apiKey: return "API 密钥"

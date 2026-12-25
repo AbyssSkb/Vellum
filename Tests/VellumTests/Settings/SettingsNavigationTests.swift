@@ -419,6 +419,39 @@ struct SettingsNavigationTests {
     }
 
     @Test(arguments: [AppUILanguage.english, .chinese])
+    func diagnosticContentControlChangesWhatTheLoggerWrites(language: AppUILanguage) async throws {
+        let fixture = try AppFixture()
+        defer { fixture.close() }
+        fixture.preferences.defaults.set(language.rawValue, forKey: AppPreferenceKeys.appLanguage)
+        let suite = fixture.preferences.suiteName
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(suite).appendingPathComponent("test.jsonl")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let logger = AIRequestLogger(logFileURL: url) {
+            AppPreferences.logsAIRequestContent(in: UserDefaults(suiteName: suite)!)
+        }
+        let configuration = try AIConfiguration(
+            baseURLString: "/usr/local/bin/codex", model: "local", apiKey: "profile", providerFormat: .codexCLI
+        )
+        func record(_ text: String) {
+            logger.start(operation: "codex.explain", configuration: configuration, prompt: text).record(responseText: text)
+        }
+        func control() -> SettingsAnchorView? {
+            fixture.host.layoutSubtreeIfNeeded()
+            return fixture.anchors.first { $0.role == .control && $0.id == "log-ai-request-content" && $0.enabled }
+        }
+        try await waitForTestCondition("The diagnostics control is mounted") { control()?.action != nil }
+        let toggle = try #require(control()?.action)
+        record("private-before-opt-in")
+        toggle()
+        record("included-after-opt-in")
+        toggle()
+        record("private-after-opt-out")
+        let log = try String(contentsOf: url, encoding: .utf8)
+        #expect(log.contains("included-after-opt-in"))
+        #expect(!log.contains("private-"))
+    }
+
+    @Test(arguments: [AppUILanguage.english, .chinese])
     func dictionaryCredentialsHaveLocalizedInputLabels(language: AppUILanguage) {
         for text in [AppText.dictionaryPasscode, .dictionaryPasscodeSubtitle,
                      .dictionaryPasscodeUserID, .dictionaryPasscodeCode, .dictionaryPasscodeApply] {
