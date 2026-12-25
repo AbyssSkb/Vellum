@@ -62,6 +62,23 @@ struct MDictRecordBudgetTests {
     }
 
     @Test
+    func largeBlocksAreReusedWithinALookupButNotRetainedByTheArchive() throws {
+        let size = 8 * 1_024 * 1_024
+        let fixture = try resourceBlocks(blockSize: size, blockCount: 1)
+        try withRecordArchive(fixture) { archive in
+            var budget = MDictArchive.ReadBudget(decompressedBytes: size)
+            for _ in 0..<2 {
+                let entries = try archive.entries(for: "audio.mp3", budget: &budget)
+                #expect(entries.first?.data == Data([65]))
+            }
+            var next = MDictArchive.ReadBudget(decompressedBytes: 0)
+            #expect(throws: DictionaryError.invalidArchive) {
+                _ = try archive.entries(for: "audio.mp3", budget: &next)
+            }
+        }
+    }
+
+    @Test
     func readsWarmCacheWithoutDecompressionBudget() throws {
         let fixture = try resourceBlocks(blockSize: 4_096, blockCount: 1)
         try withRecordArchive(fixture) { archive in

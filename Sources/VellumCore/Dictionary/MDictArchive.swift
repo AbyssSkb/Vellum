@@ -22,12 +22,15 @@ final class MDictArchive {
         var records = 1_024
         var bytes = 64 * 1_024 * 1_024
         var decompressedBytes = 64 * 1_024 * 1_024
+        // Share large blocks across redirects, but release them with the lookup.
+        var largeBlock: (archive: MDictArchive, index: Int, data: Data)?
     }
 
     private struct Key {
         let text: String
         let offset: Int
         var end: Int = 0
+        var next = -1
     }
 
     private struct Block {
@@ -44,8 +47,7 @@ final class MDictArchive {
     private let stripKey: Bool
     private let isResource: Bool
     private var keys: [Key] = []
-    private var exactKeys: [String: [Int]] = [:]
-    private var normalizedKeys: [String: [Int]] = [:]
+    private var firstKey: [String: Int] = [:]
     private var blocks: [Block] = []
     private var cachedBlock: (index: Int, data: Data)?
 
@@ -210,31 +212,54 @@ final class MDictArchive {
         }
         guard position - recordBlocksStart == recordBlocksSize,
               keys.last.map({ $0.offset <= recordOffset }) ?? true else { throw DictionaryError.invalidArchive }
+        // Link equal normalized words in file order. Most words have one entry;
+        // they need neither a second spelling index nor a heap array per spelling.
         var recordEnd = recordOffset
         for ordinal in keys.indices.reversed() {
             if ordinal + 1 < keys.count, keys[ordinal].offset < keys[ordinal + 1].offset {
                 recordEnd = keys[ordinal + 1].offset
             }
             keys[ordinal].end = recordEnd
-        }
-        for (ordinal, key) in keys.enumerated() {
-            if !isResource { exactKeys[key.text, default: []].append(ordinal) }
-            normalizedKeys[normalize(key.text), default: []].append(ordinal)
+            let normalized = normalize(keys[ordinal].text)
+            keys[ordinal].next = firstKey.updateValue(ordinal, forKey: normalized) ?? -1
         }
     }
 
     deinit { try? file.close() }
 
     func entries(for text: String, budget: inout ReadBudget) throws -> [(word: String, data: Data)] {
-        let ordinals = exactKeys[text] ?? normalizedKeys[normalize(text)] ?? []
-        guard ordinals.count <= budget.records else { throw DictionaryError.invalidArchive }
-        budget.records -= ordinals.count
-        for ordinal in ordinals {
-            let size = keys[ordinal].end - keys[ordinal].offset
-            guard size <= budget.bytes else { throw DictionaryError.invalidArchive }
-            budget.bytes -= size
+        guard let first = firstKey[normalize(text)] else { return [] }
+        // Exact MDX spellings take precedence. MDD paths always match all aliases.
+        var ordinal = first
+        if !isResource {
+            while ordinal >= 0 && keys[ordinal].text != text { ordinal = keys[ordinal].next }
         }
-        return try ordinals.map { (keys[$0].text, try record(at: $0, budget: &budget)) }
+        let exact = !isResource && ordinal >= 0
+        if !exact { ordinal = first }
+        let start = ordinal
+        var count = 0
+        while ordinal >= 0 {
+            let key = keys[ordinal]
+            if !exact || key.text == text {
+                let size = key.end - key.offset
+                guard count < budget.records, size <= budget.bytes else { throw DictionaryError.invalidArchive }
+                budget.bytes -= size
+                count += 1
+            }
+            ordinal = key.next
+        }
+        budget.records -= count
+        var result: [(word: String, data: Data)] = []
+        result.reserveCapacity(count)
+        ordinal = start
+        while ordinal >= 0 {
+            let key = keys[ordinal]
+            if !exact || key.text == text {
+                result.append((key.text, try record(at: ordinal, budget: &budget)))
+            }
+            ordinal = key.next
+        }
+        return result
     }
 
     func text(from data: Data) throws -> String {
@@ -269,11 +294,19 @@ final class MDictArchive {
             let data: Data
             if let cachedBlock, cachedBlock.index == index {
                 data = cachedBlock.data
+            } else if let largeBlock = budget.largeBlock, largeBlock.archive === self, largeBlock.index == index {
+                data = largeBlock.data
             } else {
                 guard block.size <= budget.decompressedBytes else { throw DictionaryError.invalidArchive }
                 budget.decompressedBytes -= block.size
+                budget.largeBlock = nil
+                cachedBlock = nil
                 data = try decode(offset: block.fileOffset, compressedSize: block.compressedSize, size: block.size)
-                cachedBlock = (index, data)
+                if block.size <= 4 * 1_024 * 1_024 {
+                    cachedBlock = (index, data)
+                } else {
+                    budget.largeBlock = (self, index, data)
+                }
             }
             let start = max(key.offset, block.offset) - block.offset
             let end = min(key.end, block.offset + block.size) - block.offset

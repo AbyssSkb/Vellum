@@ -80,6 +80,21 @@ struct MDictArchiveTests {
     }
 
     @Test
+    func exactSpellingWinsEvenWhenTheNormalizedGroupExceedsTheBudget() throws {
+        let entries = [("HELLO", Data("first".utf8)), ("hello", Data("second".utf8)),
+                       ("HE-LLO", Data("third".utf8)), ("hello", Data("fourth".utf8))]
+        let files = try DictionaryFiles(archive: MDictFixture(entries: entries).data)
+        defer { files.cleanup() }
+        let archive = try MDictArchive(url: files.mdx)
+        var exact = MDictArchive.ReadBudget(records: 2)
+        let words = try archive.entries(for: "hello", budget: &exact)
+        #expect(try words.map { try archive.text(from: $0.data) } == ["second", "fourth"])
+        var normalized = MDictArchive.ReadBudget()
+        let fallback = try archive.entries(for: "Hello", budget: &normalized)
+        #expect(fallback.map(\.word) == entries.map(\.0))
+    }
+
+    @Test
     func rejectsExcessiveDuplicateHeadwordExpansion() async throws {
         let entries = Array(repeating: ("hello", Data("<p>hello</p>".utf8)), count: 1_025)
         let archive = try MDictFixture(entries: entries)
