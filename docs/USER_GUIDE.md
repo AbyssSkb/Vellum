@@ -253,6 +253,8 @@ Choose a color from the circular swatches in the tab bar, or press `c` to cycle 
 
 The highlight list includes ordinary highlights and highlights with saved AI answers. Type original text or a page number to filter it, use `↑` / `↓` to select a row, and press `Enter` to jump to the passage. `Esc` returns to your previous focus. A selected passage supports the existing `y`, `a`, `i`, and `d` actions. Highlights without extractable text can still be located, but text actions require a text layer.
 
+`d` removes all parts of an explicitly grouped highlight on the same page. For ungrouped highlights, it removes only the marks touching the selection, even if neighboring marks share a color or an AI answer.
+
 Annotations save automatically to the PDF in the background. If saving fails or the file changes on disk, Vellum preserves the in-memory annotations and offers **Retry** or **Save a Copy**. Closing the tab or quitting waits for pending changes to be saved or copied.
 
 ## Experimental AI

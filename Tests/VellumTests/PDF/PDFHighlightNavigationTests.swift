@@ -110,6 +110,50 @@ struct PDFHighlightNavigationTests {
         #expect(item.text.contains("second"))
     }
 
+    @Test(arguments: ["adjacent", "sameAnswer", "sameAnswerWithGroup", "explicitGroup"])
+    func deletionOnlyExpandsAnExplicitGroupAfterReopening(scenario: String) throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).pdf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let original = try makeTextPDF(pages: [[
+            ("first", NSPoint(x: 72, y: 650)),
+            ("second", NSPoint(x: 72, y: scenario == "adjacent" ? 625 : 300))
+        ]])
+        let page = try #require(original.page(at: 0))
+        let text = try #require(page.string as NSString?)
+        for word in ["first", "second"] {
+            let selection = try #require(page.selection(for: text.range(of: word)))
+            let mark = PDFAnnotation(bounds: selection.bounds(for: page), forType: .highlight, withProperties: nil)
+            mark.color = .yellow
+            mark.userName = word
+            mark.contents = "\(word) note"
+            if scenario.hasPrefix("sameAnswer") { AIExplanationAnnotation.save("Identical answer", in: mark) }
+            if scenario == "explicitGroup" || (scenario == "sameAnswerWithGroup" && word == "second") {
+                HighlightAnnotationMetadata.setGroupID("explicit", for: mark)
+            }
+            page.addAnnotation(mark)
+        }
+        try #require(original.write(to: url))
+        let document = try #require(PDFDocumentLoader().tab(for: url)?.document)
+        let loaded = try #require(document.page(at: 0))
+        let view = VellumPDFView()
+        view.document = document
+        view.setCurrentSelection(loaded.selection(for: text.range(of: "first")), animate: false)
+        try #require(view.vimDeleteHighlightsForSelection())
+        try #require(PDFAnnotationPersistence.existing(for: document)).flush()
+
+        let reopened = try #require(PDFDocument(url: url))
+        let marks = try #require(reopened.page(at: 0)).annotations.filter { $0.type == "Highlight" }
+        if scenario == "explicitGroup" {
+            #expect(marks.isEmpty)
+        } else {
+            #expect(marks.map(\.contents) == ["second note"])
+            #expect(marks.first?.userName == "second")
+            if scenario.hasPrefix("sameAnswer") {
+                #expect(marks.first.flatMap(AIExplanationAnnotation.answer) == "Identical answer")
+            }
+        }
+    }
+
     @Test
     func navigationSelectsTextWrapsAndKeepsExistingActionsUsable() async throws {
         let (window, view) = try await makeReader()

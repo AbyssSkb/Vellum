@@ -335,19 +335,17 @@ extension VellumPDFView {
     }
 
     func highlightAnnotationsToRemove(on page: PDFPage, intersecting selectionBounds: [NSRect]) -> [PDFAnnotation] {
-        let directlyHitHighlights = highlightAnnotations(on: page, intersecting: selectionBounds)
-        var seen = Set<ObjectIdentifier>()
-        var result: [PDFAnnotation] = []
-
-        for annotation in directlyHitHighlights {
-            for groupedAnnotation in highlightGroupAnnotations(for: annotation, on: page) {
-                let identifier = ObjectIdentifier(groupedAnnotation)
-                guard seen.insert(identifier).inserted else { continue }
-                result.append(groupedAnnotation)
-            }
+        // Proximity, color and equal explanations are display hints, not ownership.
+        let hits = highlightAnnotations(on: page, intersecting: selectionBounds)
+        let groups = Set(hits.compactMap { HighlightAnnotationMetadata.groupID(for: $0)?.nilIfEmpty })
+        guard !groups.isEmpty else { return hits }
+        let hitIDs = Set(hits.map(ObjectIdentifier.init))
+        return page.annotations.filter { annotation in
+            guard annotation.type == "Highlight" else { return false }
+            if hitIDs.contains(ObjectIdentifier(annotation)) { return true }
+            guard let group = HighlightAnnotationMetadata.groupID(for: annotation) else { return false }
+            return groups.contains(group)
         }
-
-        return result
     }
 
     func highlightGroupAnnotations(for seed: PDFAnnotation, on page: PDFPage) -> [PDFAnnotation] {
