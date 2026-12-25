@@ -145,6 +145,33 @@ struct PDFOutlineCoordinatorTests {
     }
 
     @Test
+    func cachedOutlineDropsOldDestinationsAndRelocalizesUnnamedItems() throws {
+        func makeDocument() -> PDFDocument {
+            let document = PDFDocument()
+            let page = PDFPage()
+            document.insert(page, at: 0)
+            let root = PDFOutline()
+            let child = PDFOutline()
+            child.destination = PDFDestination(page: page, at: .zero)
+            root.insertChild(child, at: 0)
+            document.outlineRoot = root
+            return document
+        }
+        let cache = PDFOutlineCache()
+        let first = makeDocument()
+        let original = try #require(cache.items(for: first, language: .english).first)
+        #expect(cache.items(for: first, language: .english).first === original)
+        let translated = try #require(cache.items(for: first, language: .chinese).first)
+        #expect(translated.title == AppUILanguage.chinese.text(.outlinePage(1)))
+        #expect(translated.title != original.title)
+        let second = makeDocument()
+        let replaced = try #require(cache.items(for: second, language: .chinese).first)
+        #expect(replaced.destination?.page?.document === second)
+        second.outlineRoot = nil
+        #expect(cache.items(for: second, language: .chinese).isEmpty)
+    }
+
+    @Test
     func switchingDocumentsWithIdenticalOutlinesReplacesDestinations() throws {
         let preferences = try TestPreferences()
         defer { preferences.cleanup() }

@@ -56,6 +56,13 @@ struct DictionaryMultiStoreTests {
         #expect(try await store.lookup("你好", at: second)?.html == "世界")
         await store.discardCachedArchive(at: first)
         #expect(try await store.lookup("你好", at: first)?.html == "世界")
+        let unprotected = root.appendingPathComponent("local.mdx")
+        try MDictFixture(entries: [("sample", Data("old".utf8))]).data.write(to: unprotected)
+        #expect(try await store.lookup("sample", at: unprotected)?.html == "old")
+        try MDictFixture(entries: [("sample", Data("new".utf8))]).data.write(to: unprotected, options: .atomic)
+        await store.discardCachedArchives()
+        #expect(try await store.lookup("sample", at: unprotected)?.html == "new")
+        #expect(try await store.lookup("你好", at: first)?.html == "世界")
         await store.forgetDictionary(at: first)
         await #expect(throws: DictionaryError.dictionaryPasscodeRequired) { try await store.lookup("你好", at: first) }
         #expect(try await store.lookup("你好", at: second)?.html == "世界")

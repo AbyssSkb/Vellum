@@ -27,6 +27,7 @@ public final class AppState: ObservableObject {
     var outlineReadingDestination: PDFDestination?
     @Published var outlineReadingItemID: String?
     @Published private(set) var selectedHighlightColor: HighlightColor
+    let outlineCache = PDFOutlineCache()
     var outlineStates: [PDFTab.ID: PDFOutlineView.State] = [:]
     var restoreOutlineWhenAvailable = false
 
@@ -52,11 +53,12 @@ public final class AppState: ObservableObject {
     let sessionDefaults: UserDefaults
     private var highlightColorPreferenceObserver: NSObjectProtocol?
     private var appWillResignActiveObserver: NSObjectProtocol?
+    private let memoryPressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
     var didRestorePreviousTabs = false
     var unresolvedSession: PersistedAppSession?
 
     weak var activeReaderController: ReaderController?
-    weak var previousReaderDocument: PDFDocument?
+    weak var previousReader: VellumPDFView?
     weak var activeOutlineView: PDFOutlineKeyView?
     var requestsOutlineFocus = true
     weak var readerWindow: NSWindow? {
@@ -94,6 +96,10 @@ public final class AppState: ObservableObject {
         let rawHighlightColor = UserDefaults.standard.string(forKey: AppPreferenceKeys.defaultHighlightColor)
         selectedHighlightColor = rawHighlightColor.flatMap(HighlightColor.init(rawValue:)) ?? .yellow
         keyboardController.delegate = self
+        memoryPressure.setEventHandler { [weak self] in
+            MainActor.assumeIsolated { self?.releaseReclaimableMemory() }
+        }
+        memoryPressure.activate()
         highlightColorPreferenceObserver = NotificationCenter.default.addObserver(
             forName: VellumAppNotification.highlightColorPreferenceChanged,
             object: nil,

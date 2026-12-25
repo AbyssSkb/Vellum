@@ -24,9 +24,9 @@ extension VellumPDFView {
             selection: currentSelection, navigation: textSelectionNavigationState,
             previousSelection: savedTextSelection
         )
+        searchController?.park()
         removeFromSuperview()
         self.document = nil
-        releaseTextLayoutCaches()
     }
 
     func displayDocument(_ newDocument: PDFDocument, restoring snapshot: ReaderSnapshot?) {
@@ -50,6 +50,7 @@ extension VellumPDFView {
                 textSelectionNavigationState = returning.navigation
             }
             savedTextSelection = returning.previousSelection
+            searchController?.resume()
         }
     }
 
@@ -67,6 +68,7 @@ extension VellumPDFView {
         cancelWordJump()
         searchController?.markReaderNavigated()
         searchController?.releaseInactiveCaches()
+        releaseTextLayoutCaches()
         stopViewportMovement()
         readerStateSaveWorkItem?.cancel()
     }

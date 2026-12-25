@@ -7,28 +7,18 @@ struct SearchResultLocation: Equatable {
     var documentOrder: Int
 }
 
-struct SearchTextMatch: Equatable {
-    var pageIndex: Int
-    var range: NSRange
-    var documentOrder: Int
+struct SearchTextMatch: Hashable {
+    let pageIndex: Int
+    let range: NSRange
 }
 
 enum SearchTextFinder {
-    static func matches(
-        in text: String,
-        term: String,
-        pageIndex: Int,
-        startingDocumentOrder: Int
-    ) -> [SearchTextMatch] {
+    static func matches(in text: String, term: String) -> [NSRange] {
         guard !term.isEmpty else { return [] }
 
         let haystack = text as NSString
-        let needleLength = (term as NSString).length
-        guard haystack.length > 0, needleLength > 0 else { return [] }
-
-        var matches: [SearchTextMatch] = []
+        var matches: [NSRange] = []
         var searchRange = NSRange(location: 0, length: haystack.length)
-        var documentOrder = startingDocumentOrder
 
         while searchRange.length > 0 {
             let foundRange = haystack.range(
@@ -38,14 +28,7 @@ enum SearchTextFinder {
             )
             guard foundRange.location != NSNotFound, foundRange.length > 0 else { break }
 
-            matches.append(
-                SearchTextMatch(
-                    pageIndex: pageIndex,
-                    range: foundRange,
-                    documentOrder: documentOrder
-                )
-            )
-            documentOrder += 1
+            matches.append(foundRange)
 
             let nextLocation = foundRange.location + foundRange.length
             guard nextLocation < haystack.length else { break }
@@ -93,27 +76,6 @@ extension SearchResultLocation {
             rowStart = rowEnd
         }
         return ordered
-    }
-}
-
-struct PDFSearchResult {
-    var match: SearchTextMatch
-    var location: SearchResultLocation?
-
-    var pageIndex: Int {
-        match.pageIndex
-    }
-
-    var documentOrder: Int {
-        match.documentOrder
-    }
-
-    var searchLocation: SearchResultLocation {
-        location ?? SearchResultLocation(
-            pageIndex: match.pageIndex,
-            boundsInDisplay: NSRect(x: 0, y: CGFloat.greatestFiniteMagnitude, width: 1, height: 1),
-            documentOrder: match.documentOrder
-        )
     }
 }
 
@@ -265,22 +227,16 @@ final class PDFSearchController {
         }
     }
 
-    nonisolated static func index(of activeMatch: SearchTextMatch?, in results: [PDFSearchResult]) -> Int? {
-        guard let activeMatch else { return nil }
-        return results.firstIndex {
-            $0.match.pageIndex == activeMatch.pageIndex
-                && $0.match.range.location == activeMatch.range.location
-                && $0.match.range.length == activeMatch.range.length
-        }
-    }
-
     private weak var pdfView: VellumPDFView?
     private weak var returnFocusView: NSView?
     private var overlay: SearchCommandOverlayView?
     private var query = ""
-    private var results: [PDFSearchResult] = []
-    // Only materialized matches own PDFKit objects; indices belong to the current result ordering.
-    private var materializedSelections: [Int: PDFSelection] = [:]
+    private var results = PDFSearchIndex()
+    // Page and range stay stable when a later batch inserts hits before the anchor.
+    private var materializedSelections: [SearchTextMatch: PDFSelection] = [:]
+    private var displayedPages = Set<Int>()
+    private var displayedActiveMatch: SearchTextMatch?
+    private var isParked = false
     private var activeIndex: Int?
     private var areMatchesVisible = false
     private var shouldAnchorNextMove = false
@@ -291,11 +247,11 @@ final class PDFSearchController {
     private weak var searchDocument: PDFDocument?
     private var completedQuery: String?
     private var lastJumpCheckpointTime: Date?
-    private var pageTextCache: [Int: String] = [:]
     private var pendingSearchJumpSource: ReaderSnapshot?
     private var initialSearchAnchor: SearchAnchor?
     private var pendingMoves: [(direction: Direction, count: Int)] = []
     private var shouldCommitAfterSearch = false
+    private var refreshScheduled = false
     nonisolated(unsafe) private var visiblePagesObserver: NSObjectProtocol?
 
     var hasVisibleHighlights: Bool {
@@ -303,13 +259,32 @@ final class PDFSearchController {
     }
 
     var needsAttachedDocument: Bool {
-        overlay != nil || hasVisibleHighlights || isSearchPending
+        overlay?.ownsFocus == true
     }
 
     func releaseInactiveCaches() {
-        guard !needsAttachedDocument else { return }
-        pageTextCache.removeAll()
+        guard isParked || !areMatchesVisible else { return }
         materializedSelections.removeAll()
+        displayedPages.removeAll()
+        displayedActiveMatch = nil
+    }
+
+    func park() {
+        isParked = true
+        searchGeneration += 1
+        cancelScheduledSearch()
+        pdfView?.highlightedSelections = []
+        releaseInactiveCaches()
+    }
+
+    func resume() {
+        guard isParked else { return }
+        isParked = false
+        if isSearchPending {
+            startPreviewSearch(generation: searchGeneration, preferAnchor: true)
+        } else {
+            refreshVisibleMatches()
+        }
     }
 
     var hasTextTarget: Bool {
@@ -328,7 +303,7 @@ final class PDFSearchController {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.refreshVisibleMatches()
+                self?.scheduleVisibleMatchRefresh()
             }
         }
     }
@@ -339,8 +314,19 @@ final class PDFSearchController {
         }
     }
 
+    // During a scroll PDFKit may report the union of the old and new pages.
+    // Coalesce clip and PDF notifications until the new layout has settled.
+    func scheduleVisibleMatchRefresh() {
+        guard areMatchesVisible, !isParked, !refreshScheduled else { return }
+        refreshScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            self?.refreshScheduled = false
+            self?.refreshVisibleMatches()
+        }
+    }
+
     func refreshVisibleMatches() {
-        guard areMatchesVisible else { return }
+        guard areMatchesVisible, !isParked else { return }
         if materializeVisibleMatchesAroundActive() {
             applyVisibleHighlights()
         }
@@ -521,9 +507,7 @@ final class PDFSearchController {
         lastJumpCheckpointTime = nil
 
         guard let pdfView, pdfView.document != nil else {
-            replaceResults(with: [])
-            activeIndex = nil
-            areMatchesVisible = false
+            resetResults()
             shouldAnchorNextMove = false
             isSearchPending = false
             updateOverlayStatus()
@@ -532,9 +516,7 @@ final class PDFSearchController {
 
         let term = nextQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else {
-            replaceResults(with: [])
-            activeIndex = nil
-            areMatchesVisible = false
+            resetResults()
             shouldAnchorNextMove = false
             isSearchPending = false
             pdfView.highlightedSelections = []
@@ -544,9 +526,7 @@ final class PDFSearchController {
         }
 
         isSearchPending = true
-        replaceResults(with: [])
-        activeIndex = nil
-        areMatchesVisible = false
+        resetResults()
         shouldAnchorNextMove = false
         pdfView.highlightedSelections = []
         scheduleSearch(generation: searchGeneration, preferAnchor: resetSelection)
@@ -593,9 +573,7 @@ final class PDFSearchController {
     private func resetSearchStateForNewCommand() {
         searchGeneration += 1
         query = ""
-        replaceResults(with: [])
-        activeIndex = nil
-        areMatchesVisible = false
+        resetResults()
         shouldAnchorNextMove = false
         isSearchPending = false
         completedQuery = nil
@@ -723,9 +701,7 @@ final class PDFSearchController {
 
     private func continueSearchIfNeeded() -> Bool {
         guard let pdfView, let document = pdfView.document else {
-            replaceResults(with: [])
-            activeIndex = nil
-            areMatchesVisible = false
+            resetResults()
             shouldAnchorNextMove = false
             isSearchPending = false
             updateOverlayStatus()
@@ -734,9 +710,7 @@ final class PDFSearchController {
 
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else {
-            replaceResults(with: [])
-            activeIndex = nil
-            areMatchesVisible = false
+            resetResults()
             shouldAnchorNextMove = false
             isSearchPending = false
             pdfView.highlightedSelections = []
@@ -751,9 +725,7 @@ final class PDFSearchController {
             pendingMoves.removeAll()
             shouldCommitAfterSearch = false
             prepareSearchDocument(document)
-            replaceResults(with: [])
-            activeIndex = nil
-            areMatchesVisible = false
+            resetResults()
             pdfView.highlightedSelections = []
         }
         isSearchPending = true
@@ -771,57 +743,60 @@ final class PDFSearchController {
         previewSearchTask = Task { @MainActor [weak self] in
             guard let self, !Task.isCancelled, self.searchGeneration == generation else { return }
             guard let document = self.pdfView?.document else {
+                self.resetResults()
                 self.publishPreviewResults([], preferAnchor: preferAnchor, isComplete: true)
                 return
             }
             self.prepareSearchDocument(document)
 
-            var previewResults: [PDFSearchResult] = []
-            var lastPublish = Date.distantPast
             let pageCount = document.pageCount
             let term = self.query.trimmingCharacters(in: .whitespacesAndNewlines)
-            let anchorPageIndex = self.currentSearchAnchor(in: document).pageIndex
-            let pageScanOrder = Self.previewPageScanOrder(
-                pageCount: pageCount,
-                anchorPageIndex: anchorPageIndex
-            )
-
-            guard !term.isEmpty, !pageScanOrder.isEmpty else {
+            let anchor = self.currentSearchAnchor(in: document).pageIndex
+            let order = Self.previewPageScanOrder(pageCount: pageCount, anchorPageIndex: anchor)
+            let box = self.pdfView?.displayBox ?? .cropBox
+            self.resetResults(anchor: anchor)
+            guard !term.isEmpty, !order.isEmpty else {
                 self.publishPreviewResults([], preferAnchor: preferAnchor, isComplete: true)
                 return
             }
 
-            for (scanIndex, pageIndex) in pageScanOrder.enumerated() {
+            // Publish the reading page immediately. Scan other pages on independent
+            // documents, or yield per live page for locked, edited or memory-only sources.
+            var source = document.isEncrypted ? nil : PDFAnnotationPersistence.existing(for: document)
+            var batch: [PDFSearchIndex.Page] = []
+            var lastPublish = Date.distantPast
+            var cursor = 0
+            while cursor < pageCount {
                 guard !Task.isCancelled, self.searchGeneration == generation,
                       self.pdfView?.document === document else { return }
-
-                if let text = self.pageText(pageIndex: pageIndex, in: document) {
-                    let pageMatches = SearchTextFinder.matches(
-                        in: text,
-                        term: term,
-                        pageIndex: pageIndex,
-                        startingDocumentOrder: previewResults.count
+                if cursor > 0, let reader = source {
+                    let end = min(cursor + PDFSearchScanner.batchSize, pageCount)
+                    let pages = await PDFSearchScanner.scan(
+                        order[cursor..<end], term: term, box: box, pageCount: pageCount, source: reader
                     )
-                    previewResults.append(
-                        contentsOf: self.searchResults(for: pageMatches, in: document)
-                    )
+                    guard !Task.isCancelled, self.searchGeneration == generation,
+                          self.pdfView?.document === document else { return }
+                    guard let pages else {
+                        source = nil
+                        continue
+                    }
+                    batch.append(contentsOf: pages)
+                    cursor = end
+                } else {
+                    let index = order[cursor]
+                    if let page = document.page(at: index) {
+                        batch.append(PDFSearchScanner.matches(on: page, index: index, term: term, box: box))
+                    }
+                    cursor += 1
                 }
 
-                let isComplete = scanIndex == pageScanOrder.count - 1
-                let shouldPublish = isComplete
-                    || scanIndex == 0
-                    || Date().timeIntervalSince(lastPublish) > 0.035
-
-                if shouldPublish {
-                    self.publishPreviewResults(
-                        previewResults,
-                        preferAnchor: preferAnchor,
-                        isComplete: isComplete
-                    )
+                let isComplete = cursor == pageCount
+                if isComplete || cursor == 1 || Date().timeIntervalSince(lastPublish) > 0.035 {
+                    self.publishPreviewResults(batch, preferAnchor: preferAnchor, isComplete: isComplete)
+                    batch.removeAll(keepingCapacity: true)
                     lastPublish = Date()
                 }
-
-                await Task.yield()
+                if !isComplete { await Task.yield() }
             }
         }
     }
@@ -829,23 +804,24 @@ final class PDFSearchController {
     nonisolated static func previewPageScanOrder(pageCount: Int, anchorPageIndex: Int) -> [Int] {
         guard pageCount > 0 else { return [] }
         let anchor = min(max(anchorPageIndex, 0), pageCount - 1)
-        return [anchor]
-            + Array((anchor + 1)..<pageCount)
-            + Array(0..<anchor)
+        var order = [Int]()
+        order.reserveCapacity(pageCount)
+        order.append(contentsOf: anchor..<pageCount)
+        order.append(contentsOf: 0..<anchor)
+        return order
     }
 
     private func publishPreviewResults(
-        _ nextResults: [PDFSearchResult],
+        _ pages: [PDFSearchIndex.Page],
         preferAnchor: Bool,
         isComplete: Bool
     ) {
-        let activeMatch = activeIndex.flatMap { index in
-            results.indices.contains(index) ? results[index].match : nil
-        }
+        let activeMatch = activeIndex.map { results[$0] }
         let hadActiveResult = activeMatch != nil
-        let previousActiveIndex = activeIndex
-
-        replaceResults(with: orderedResults(nextResults))
+        for page in pages where !page.ranges.isEmpty {
+            results.append(page)
+            displayedPages.remove(page.index)
+        }
         isSearchPending = !isComplete
         completedQuery = isComplete ? query.trimmingCharacters(in: .whitespacesAndNewlines) : nil
         if isComplete { previewSearchTask = nil }
@@ -853,16 +829,12 @@ final class PDFSearchController {
         if results.isEmpty {
             activeIndex = nil
             areMatchesVisible = false
-        } else if initialSearchAnchor == nil,
-                  let preservedIndex = Self.index(of: activeMatch, in: results) {
-            activeIndex = preservedIndex
-            areMatchesVisible = true
-        } else if preferAnchor || activeIndex == nil {
-            activeIndex = anchoredIndex(for: .next, materializeLocations: true) ?? 0
-            areMatchesVisible = true
-        } else if let activeIndex = previousActiveIndex {
-            self.activeIndex = min(activeIndex, results.count - 1)
-            materializeVisibleMatchesAroundActive()
+        } else {
+            if initialSearchAnchor == nil, let activeMatch {
+                activeIndex = results.index(of: activeMatch)
+            } else {
+                activeIndex = anchoredIndex(for: .next, materializeLocations: true) ?? 0
+            }
             areMatchesVisible = true
         }
 
@@ -878,10 +850,9 @@ final class PDFSearchController {
                 for move in moves { moveSelection(move.direction, count: move.count) }
             }
         }
-        if areMatchesVisible {
-            materializeVisibleMatchesAroundActive()
+        if !areMatchesVisible || materializeVisibleMatchesAroundActive() {
+            applyVisibleHighlights()
         }
-        applyVisibleHighlights()
         updateOverlayStatus()
 
         if shouldRecordJump, activeIndex != nil {
@@ -902,108 +873,74 @@ final class PDFSearchController {
 
     private func prepareSearchDocument(_ document: PDFDocument) {
         if searchDocument !== document {
-            pageTextCache.removeAll()
             completedQuery = nil
             searchDocument = document
         }
     }
 
-    private func pageText(pageIndex: Int, in document: PDFDocument) -> String? {
-        if let cached = pageTextCache[pageIndex] {
-            return cached
-        }
-
-        guard let text = document.page(at: pageIndex)?.string else { return nil }
-        pageTextCache[pageIndex] = text
-        return text
-    }
-
-    private func searchResults(for matches: [SearchTextMatch], in document: PDFDocument) -> [PDFSearchResult] {
-        orderedResults(matches.map { match in
-            var location: SearchResultLocation?
-            if let page = document.page(at: match.pageIndex) {
-                let bounds = page.characterBounds(at: match.range.location)
-                if !bounds.isEmpty {
-                    location = SearchResultLocation(
-                        pageIndex: match.pageIndex,
-                        boundsInDisplay: PDFPageDisplayGeometry(page: page, box: pdfView?.displayBox ?? .cropBox)
-                            .rect(forPageRect: bounds),
-                        documentOrder: match.documentOrder
-                    )
-                }
-            }
-            return PDFSearchResult(match: match, location: location)
-        })
-    }
-
-    private func orderedResults(_ results: [PDFSearchResult]) -> [PDFSearchResult] {
-        SearchResultLocation.orderedIndices(results.map(\.searchLocation)).map { results[$0] }
-    }
-
-    private func replaceResults(with newResults: [PDFSearchResult]) {
-        materializedSelections.removeAll()
-        results = newResults
+    private func resetResults(anchor: Int = 0) {
+        results = PDFSearchIndex(anchor: anchor)
+        activeIndex = nil
+        areMatchesVisible = false
+        releaseInactiveCaches()
     }
 
     private func materializedSelection(at index: Int) -> PDFSelection? {
-        guard let pdfView, let document = pdfView.document, document === searchDocument,
+        guard let document = pdfView?.document, document === searchDocument,
               results.indices.contains(index) else { return nil }
-        if let selection = materializedSelections[index] {
-            return selection
-        }
-
-        guard let page = document.page(at: results[index].match.pageIndex),
-              let selection = page.selection(for: results[index].match.range) else {
-            return nil
-        }
-
-        let lineSelection = selection.selectionsByLine().first ?? selection
-        let bounds = HighlightGeometry.tightBounds(for: lineSelection, on: page)
-            ?? selection.bounds(for: page)
-        guard bounds.width > 0, bounds.height > 0 else { return nil }
-
-        materializedSelections[index] = selection
-        results[index].location = SearchResultLocation(
-            pageIndex: results[index].match.pageIndex,
-            boundsInDisplay: PDFPageDisplayGeometry(page: page, box: pdfView.displayBox).rect(forPageRect: bounds),
-            documentOrder: results[index].match.documentOrder
-        )
+        let match = results[index]
+        if let selection = materializedSelections[match] { return selection }
+        guard let page = document.page(at: match.pageIndex),
+              let selection = page.selection(for: match.range),
+              !selection.bounds(for: page).isEmpty else { return nil }
+        materializedSelections[match] = selection
         return selection
     }
 
     @discardableResult
     private func materializeVisibleMatchesAroundActive() -> Bool {
-        guard let pdfView, let document = pdfView.document else { return false }
-        var didMaterialize = false
-        if let activeIndex, materializedSelections[activeIndex] == nil {
-            didMaterialize = materializedSelection(at: activeIndex) != nil
+        guard let pdfView, let document = pdfView.document, document === searchDocument else { return false }
+        let visible = Set(pdfView.visiblePages.map { document.index(for: $0) })
+        let active = activeIndex.map { results[$0] }
+        guard displayedPages != visible || displayedActiveMatch != active else { return false }
+        displayedPages = visible
+        displayedActiveMatch = active
+        if materializedSelections.keys.contains(where: { $0 != active && !visible.contains($0.pageIndex) }) {
+            materializedSelections = materializedSelections.filter { $0.key == active || visible.contains($0.key.pageIndex) }
         }
-        let visiblePageIndices = Set(pdfView.visiblePages.map { document.index(for: $0) })
-        for index in results.indices {
-            guard visiblePageIndices.contains(results[index].pageIndex), materializedSelections[index] == nil else { continue }
-            didMaterialize = materializedSelection(at: index) != nil || didMaterialize
+        for page in visible {
+            for index in results.indices(on: page) { _ = materializedSelection(at: index) }
         }
-        return didMaterialize
+        if let activeIndex { _ = materializedSelection(at: activeIndex) }
+        return true
     }
 
     private func anchoredIndex(for direction: Direction, materializeLocations: Bool) -> Int? {
         guard let pdfView, let document = pdfView.document, !results.isEmpty else { return nil }
         let anchor = currentSearchAnchor(in: document)
-        if materializeLocations {
-            materializeMatches(on: anchor.pageIndex)
+        let indices = results.indices(on: anchor.pageIndex)
+        guard !indices.isEmpty, let page = document.page(at: anchor.pageIndex) else {
+            return direction == .next ? indices.upperBound % results.count
+                : (indices.lowerBound + results.count - 1) % results.count
         }
-        let locations = results.map(\.searchLocation)
+        let geometry = PDFPageDisplayGeometry(page: page, box: pdfView.displayBox)
+        let cacheLocations = materializeLocations && pdfView.visiblePages.contains { $0 === page }
+        let locations = indices.map { index in
+            let match = results[index]
+            let selection = cacheLocations ? materializedSelection(at: index)
+                : materializedSelections[match] ?? (materializeLocations ? page.selection(for: match.range) : nil)
+            let bounds = selection.flatMap { HighlightGeometry.tightBounds(for: $0.selectionsByLine().first ?? $0, on: page) }
+                ?? page.characterBounds(at: match.range.location)
+            return SearchResultLocation(pageIndex: anchor.pageIndex,
+                                        boundsInDisplay: geometry.rect(forPageRect: bounds), documentOrder: index)
+        }
         switch direction {
         case .next:
-            return SearchResultNavigator.firstIndex(atOrAfter: anchor, in: locations) ?? 0
+            let local = SearchResultNavigator.firstIndex(atOrAfter: anchor, in: locations)
+            return (indices.lowerBound + (local ?? indices.count)) % results.count
         case .previous:
-            return SearchResultNavigator.lastIndex(beforeOrAt: anchor, in: locations) ?? results.count - 1
-        }
-    }
-
-    private func materializeMatches(on pageIndex: Int) {
-        for index in results.indices where results[index].pageIndex == pageIndex {
-            _ = materializedSelection(at: index)
+            let local = SearchResultNavigator.lastIndex(beforeOrAt: anchor, in: locations)
+            return (indices.lowerBound + (local ?? -1) + results.count) % results.count
         }
     }
 
@@ -1014,14 +951,11 @@ final class PDFSearchController {
             return
         }
 
-        let highlighted = results.indices.compactMap { index -> PDFSelection? in
-            guard let selection = materializedSelections[index] else { return nil }
-            selection.color = index == activeIndex
-                ? Self.activeMatchColor
-                : Self.inactiveMatchColor
+        let active = activeIndex.map { results[$0] }
+        pdfView.highlightedSelections = materializedSelections.map { match, selection in
+            selection.color = match == active ? Self.activeMatchColor : Self.inactiveMatchColor
             return selection
         }
-        pdfView.highlightedSelections = highlighted
     }
 
     private func currentSearchAnchor(in document: PDFDocument) -> SearchAnchor {

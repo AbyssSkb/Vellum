@@ -38,7 +38,7 @@ struct PDFReader: NSViewRepresentable {
                 container.discardReader()
                 return
             }
-            if appState.previousReaderDocument !== document { view.parkRenderingIfPossible() }
+            if appState.previousReader !== view { view.parkRenderingIfPossible() }
             return
         }
 

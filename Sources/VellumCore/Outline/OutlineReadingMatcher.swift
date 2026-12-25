@@ -10,36 +10,26 @@ enum OutlineReadingMatcher {
               let readingPosition = position(of: destination) else { return nil }
         let pageIndex = document.index(for: page)
         guard pageIndex != NSNotFound else { return nil }
-        let allItems = items.flattened()
-        if let preferredID,
-           let preferred = allItems.first(where: { $0.id == preferredID }),
-           preferred.destination?.page === page {
-            return preferred
-        }
-
         var match: PDFOutlineItem?
-        var matchedPage = -1
-        var matchedPosition: CGFloat = -1
-        var matchedDepth = -1
-        for item in allItems {
-            guard let anchor = item.destination, let anchorPage = anchor.page,
-                  anchorPage.document === document, let anchorPosition = position(of: anchor) else { continue }
-            let anchorIndex = document.index(for: anchorPage)
-            guard anchorIndex != NSNotFound, anchorIndex <= pageIndex,
-                  anchorIndex < pageIndex || anchorPosition <= readingPosition else { continue }
-            var depth = 0
-            var parent = item.parent
-            while let ancestor = parent { depth += 1; parent = ancestor.parent }
-            if anchorIndex > matchedPage
-                || (anchorIndex == matchedPage && anchorPosition > matchedPosition)
-                || (anchorIndex == matchedPage && anchorPosition == matchedPosition && depth > matchedDepth) {
-                match = item
-                matchedPage = anchorIndex
-                matchedPosition = anchorPosition
-                matchedDepth = depth
+        var best = (-1, CGFloat(-1), -1)
+        func visit(_ nodes: [PDFOutlineItem], depth: Int) -> PDFOutlineItem? {
+            for item in nodes {
+                if let anchor = item.destination, let anchorPage = anchor.page, anchorPage.document === document {
+                    if preferredID == item.id, anchorPage === page { return item }
+                    let index = document.index(for: anchorPage)
+                    if index >= best.0, index <= pageIndex, let y = position(of: anchor),
+                       index < pageIndex || y <= readingPosition, (index, y, depth) > best {
+                        best = (index, y, depth)
+                        match = item
+                    }
+                }
+                if !item.children.isEmpty, let preferred = visit(item.children, depth: depth + 1) {
+                    return preferred
+                }
             }
+            return nil
         }
-        return match
+        return visit(items, depth: 0) ?? match
     }
 
     private static func position(of destination: PDFDestination) -> CGFloat? {

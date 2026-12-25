@@ -8,7 +8,7 @@ struct OutlineSidebar: View {
     var body: some View {
         VStack(spacing: 0) {
             if let tab, let document = tab.document {
-                let items = PDFOutlineBuilder.items(for: document, language: language)
+                let items = appState.outlineCache.items(for: document, language: language)
                 OutlineSidebarHeader(pageCount: document.pageCount)
                 VellumDivider(axis: .horizontal)
                     .opacity(0.5)

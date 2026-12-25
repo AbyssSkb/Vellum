@@ -15,7 +15,6 @@ extension PDFOutlineView {
         var appState: AppState
         var lastFocusGeneration = 0
         private var items: [PDFOutlineItem]
-        private var itemSignature: String
         private var tabID: PDFTab.ID
         private var documentID: ObjectIdentifier
         private var language: AppUILanguage
@@ -34,7 +33,6 @@ extension PDFOutlineView {
             self.documentID = documentID
             self.appState = appState
             self.language = language
-            itemSignature = Self.signature(for: items)
             super.init()
         }
 
@@ -46,15 +44,12 @@ extension PDFOutlineView {
             language nextLanguage: AppUILanguage,
             in outlineView: PDFOutlineKeyView
         ) -> Bool {
-            let nextSignature = Self.signature(for: nextItems)
-            guard nextSignature != itemSignature || nextTabID != tabID || nextDocumentID != documentID || nextLanguage != language else {
-                return false
-            }
-
             let readerChanged = nextTabID != tabID || nextDocumentID != documentID
+            if !readerChanged, nextLanguage == language,
+               items.elementsEqual(nextItems, by: Self.sameItem) { return false }
+
             saveState(in: outlineView)
             items = nextItems
-            itemSignature = nextSignature
             tabID = nextTabID
             documentID = nextDocumentID
             language = nextLanguage
@@ -291,14 +286,12 @@ extension PDFOutlineView {
             outlineView.selectFoldItem(item)
         }
 
-        private static func signature(for items: [PDFOutlineItem]) -> String {
-            items.flattened()
-                .map { item in
-                    let documentID = (item.destination?.page?.document).map(ObjectIdentifier.init)
-                    let action = (item.action as? PDFActionNamed).map { "Named:\($0.name.rawValue)" } ?? ""
-                    return "\(String(describing: documentID))|\(item.id)|\(item.title)|\(item.pageIndex ?? -1)|\(String(describing: item.destination?.point))|\(action)"
-                }
-                .joined(separator: "\n")
+        private static func sameItem(_ lhs: PDFOutlineItem, _ rhs: PDFOutlineItem) -> Bool {
+            if lhs === rhs { return true }
+            return lhs.id == rhs.id && lhs.title == rhs.title && lhs.pageIndex == rhs.pageIndex
+                && lhs.destination?.page === rhs.destination?.page && lhs.destination?.point == rhs.destination?.point
+                && (lhs.action as? PDFActionNamed)?.name == (rhs.action as? PDFActionNamed)?.name
+                && lhs.children.elementsEqual(rhs.children, by: sameItem)
         }
     }
 }

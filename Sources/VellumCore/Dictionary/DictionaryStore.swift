@@ -20,8 +20,12 @@ public actor DictionaryStore {
 
     public init() {}
 
-    public func forgetAllDictionaries() {
+    func discardCachedArchives() {
         dictionaries.removeAll()
+    }
+
+    public func forgetAllDictionaries() {
+        discardCachedArchives()
         passcodes.removeAll()
     }
 

@@ -405,50 +405,21 @@ struct SearchCommandTests {
 
     @Test
     func textFinderMatchesCaseAndDiacriticsInsensitively() {
-        let matches = SearchTextFinder.matches(
-            in: "Cafe CAFÉ cafe",
-            term: "café",
-            pageIndex: 4,
-            startingDocumentOrder: 7
-        )
-
-        #expect(matches.map(\.pageIndex) == [4, 4, 4])
-        #expect(matches.map(\.documentOrder) == [7, 8, 9])
-        #expect(matches.map(\.range.location) == [0, 5, 10])
+        let matches = SearchTextFinder.matches(in: "Cafe CAFÉ cafe", term: "café")
+        #expect(matches.map(\.location) == [0, 5, 10])
     }
 
     @Test
     func textFinderFindsMultipleMatchesOnOnePage() {
-        let matches = SearchTextFinder.matches(
-            in: "alpha beta alpha alpha",
-            term: "alpha",
-            pageIndex: 2,
-            startingDocumentOrder: 3
-        )
-
-        #expect(matches.map(\.range.location) == [0, 11, 17])
-        #expect(matches.map(\.range.length) == [5, 5, 5])
-        #expect(matches.map(\.documentOrder) == [3, 4, 5])
+        let matches = SearchTextFinder.matches(in: "alpha beta alpha alpha", term: "alpha")
+        #expect(matches.map(\.location) == [0, 11, 17])
+        #expect(matches.map(\.length) == [5, 5, 5])
     }
 
     @Test
     func textFinderRejectsEmptyInputs() {
-        #expect(
-            SearchTextFinder.matches(
-                in: "",
-                term: "needle",
-                pageIndex: 0,
-                startingDocumentOrder: 0
-            ).isEmpty
-        )
-        #expect(
-            SearchTextFinder.matches(
-                in: "haystack",
-                term: "",
-                pageIndex: 0,
-                startingDocumentOrder: 0
-            ).isEmpty
-        )
+        #expect(SearchTextFinder.matches(in: "", term: "needle").isEmpty)
+        #expect(SearchTextFinder.matches(in: "haystack", term: "").isEmpty)
     }
 
     @Test
@@ -461,27 +432,18 @@ struct SearchCommandTests {
 
     @Test
     func activePreviewMatchIsPreservedWhenFullResultsArePublished() {
-        let activeMatch = SearchTextMatch(
-            pageIndex: 2,
-            range: NSRange(location: 40, length: 3),
-            documentOrder: 0
-        )
-        let results = [
-            PDFSearchResult(
-                match: SearchTextMatch(pageIndex: 0, range: NSRange(location: 12, length: 3), documentOrder: 0),
-                location: nil
-            ),
-            PDFSearchResult(
-                match: SearchTextMatch(pageIndex: 2, range: NSRange(location: 40, length: 3), documentOrder: 4),
-                location: nil
-            ),
-            PDFSearchResult(
-                match: SearchTextMatch(pageIndex: 2, range: NSRange(location: 90, length: 3), documentOrder: 5),
-                location: nil
-            )
-        ]
+        var results = PDFSearchIndex(anchor: 2)
+        results.append(.init(index: 2, ranges: [NSRange(location: 40, length: 3), NSRange(location: 90, length: 3)]))
+        let active = results[0]
+        results.append(.init(index: 4, ranges: [NSRange(location: 60, length: 3)]))
+        results.append(.init(index: 0, ranges: [NSRange(location: 12, length: 3)]))
 
-        #expect(PDFSearchController.index(of: activeMatch, in: results) == 1)
+        #expect(results.index(of: active) == 1)
+        #expect(results.indices.map { results[$0].pageIndex } == [0, 2, 2, 4])
+        #expect(results.indices(on: 1) == 1..<1)
+        #expect(results.indices(on: 2) == 1..<3)
+        #expect(results.indices(on: 3) == 3..<3)
+        #expect(results.indices(on: 5) == 4..<4)
     }
 
     @Test(arguments: [false, true])

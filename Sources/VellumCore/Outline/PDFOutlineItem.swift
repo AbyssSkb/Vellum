@@ -41,6 +41,34 @@ final class PDFOutlineItem: NSObject {
     }
 }
 
+// Only the selected document needs an outline. A document reload or a language
+// change must replace destinations and localized fallback titles together.
+@MainActor
+final class PDFOutlineCache {
+    private weak var document: PDFDocument?
+    private weak var root: PDFOutline?
+    private var language: AppUILanguage?
+    private var items: [PDFOutlineItem] = []
+
+    func items(for document: PDFDocument, language: AppUILanguage = .saved()) -> [PDFOutlineItem] {
+        let root = document.outlineRoot
+        if self.document !== document || self.root !== root || self.language != language
+            || items.count != (root?.numberOfChildren ?? 0) {
+            self.document = document
+            self.root = root
+            self.language = language
+            items = PDFOutlineBuilder.items(for: document, language: language)
+        }
+        return items
+    }
+
+    func clear() {
+        document = nil
+        root = nil
+        items.removeAll()
+    }
+}
+
 enum PDFOutlineBuilder {
     static func items(for document: PDFDocument, language: AppUILanguage = .saved()) -> [PDFOutlineItem] {
         guard let root = document.outlineRoot else { return [] }

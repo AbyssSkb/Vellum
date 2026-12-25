@@ -164,8 +164,8 @@ struct PDFSelectedTextSearchTests {
 
     private func phraseSelections(_ phrase: String, on page: PDFPage) throws -> [PDFSelection] {
         let text = try #require(page.string)
-        return try SearchTextFinder.matches(in: text, term: phrase, pageIndex: 0, startingDocumentOrder: 0).map {
-            try #require(page.selection(for: $0.range))
+        return try SearchTextFinder.matches(in: text, term: phrase).map {
+            try #require(page.selection(for: $0))
         }
     }
 

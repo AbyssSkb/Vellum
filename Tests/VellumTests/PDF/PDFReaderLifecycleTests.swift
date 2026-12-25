@@ -153,6 +153,55 @@ struct PDFReaderLifecycleTests {
         }
     }
 
+    @Test(arguments: [false, true])
+    func searchRestoresAfterParkingOrMemoryPressure(pressure: Bool) async throws {
+        let fixture = try CloseCommandFixture(tabCount: 3)
+        defer { fixture.cleanUp() }
+        let text = try makeTextPDF(pages: Array(repeating: [("alpha", NSPoint(x: 72, y: 650))], count: 4))
+        for url in fixture.urls { try #require(text.write(to: url)) }
+        fixture.state.openInNewTabs(urls: fixture.urls)
+        func activate(_ tab: PDFTab) async throws -> VellumPDFView {
+            fixture.state.selectTab(tab.id)
+            try await waitForTestCondition("Reader ready", dispatchAppKitEvents: true) {
+                fixture.host.layoutSubtreeIfNeeded()
+                guard let view = fixture.state.activeReaderController as? VellumPDFView else { return false }
+                return view.document === tab.document && view.window === fixture.window && view.pendingRestoreAction == nil
+            }
+            return try #require(fixture.state.activeReaderController as? VellumPDFView)
+        }
+        let tab = try #require(fixture.state.selectedTab)
+        let reader = try await activate(tab)
+        let document = try #require(reader.document)
+        let search = PDFSearchController(pdfView: reader)
+        reader.searchController = search
+        search.searchSelectedText("alpha")
+        try await waitForTestCondition("Original search is complete") { !search.isSearchPending }
+        search.move(.next)
+        await nextTestMainQueueTurn()
+        let active = try #require(search.activeSearchSelection?.pages.first)
+        let others = fixture.state.tabs.filter { $0.id != tab.id }
+        let current = try await activate(others[0])
+        if pressure {
+            #expect(reader.document === document)
+            fixture.state.releaseReclaimableMemory()
+            #expect(current.document === others[0].document)
+        } else {
+            _ = try await activate(others[1])
+        }
+        try await waitForTestCondition("Cold search releases PDFView rendering", dispatchAppKitEvents: true) {
+            fixture.host.layoutSubtreeIfNeeded()
+            return reader.document == nil && reader.window == nil
+        }
+        #expect(reader.highlightedSelections?.isEmpty != false)
+        let restored = try await activate(tab)
+        #expect(restored === reader)
+        #expect(restored.document === document)
+        #expect(search.activeSearchSelection?.pages.first === active)
+        #expect(restored.highlightedSelections?.isEmpty == false)
+        search.move(.next)
+        #expect(search.activeSearchSelection?.pages.first !== active)
+    }
+
     @Test
     func closingReaderPreservesSnapshotForReopen() async throws {
         let fixture = try CloseCommandFixture(tabCount: 1, useRealDocument: true)

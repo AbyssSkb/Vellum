@@ -24,6 +24,20 @@ extension AppState {
         saveSnapshot(snapshot, for: selectedTabID)
     }
 
+    func releaseReclaimableMemory() {
+        if !isOutlineVisible { outlineCache.clear() }
+        let reader = activeReaderController as? VellumPDFView
+        reader?.releaseTextLayoutCaches()
+        DictionaryPopoverView.reusable = nil
+        if reader?.isDictionaryInteractionActive != true {
+            Task { await DictionaryStore.shared.discardCachedArchives() }
+        }
+        if let previousReader, previousReader !== activeReaderController,
+           previousReader.document !== selectedTab?.document {
+            previousReader.parkRenderingIfPossible()
+        }
+    }
+
     func prepareForSelectedReaderChange(keepingTabSwitcherOpen: Bool = false) {
         if let document = selectedTab?.document {
             let hasContents = (document.outlineRoot?.numberOfChildren ?? 0) > 0
@@ -39,10 +53,11 @@ extension AppState {
         }
         recordReadingFocusIntent(outline: isOutlineVisible && readerWindow?.firstResponder is PDFOutlineKeyView)
         if let reader = activeReaderController as? VellumPDFView {
-            previousReaderDocument = reader.document
+            previousReader = reader
             reader.dismissDictionaryPopover(restoreFocus: false)
         }
         activeReaderController = nil
+        outlineCache.clear()
         outlineReadingDestination = nil
         outlineReadingItemID = nil
         keyboardController.cancelInput()
@@ -63,7 +78,7 @@ extension AppState {
         if userNavigated, outlineReadingItemID != nil { outlineReadingItemID = nil }
         if pinSection {
             outlineReadingItemID = OutlineReadingMatcher.item(
-                for: destination, in: PDFOutlineBuilder.items(for: document)
+                for: destination, in: outlineCache.items(for: document)
             )?.id
         }
         if outlineReadingDestination?.page !== destination.page

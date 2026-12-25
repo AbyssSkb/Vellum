@@ -317,11 +317,79 @@ struct PDFSearchGeometryTests {
         #expect(visibleBefore.isSubset(of: highlightedPages(in: view)))
 
         view.scrollToDocumentEdge(.bottom)
-        try await waitForTestCondition("Scrolled pages receive their search highlights") {
+        try await waitForTestCondition("Scrolled pages receive highlights and offscreen pages release them") {
             let visible = Set(view.visiblePages.map(ObjectIdentifier.init))
-            return visible != visibleBefore && visible.isSubset(of: highlightedPages(in: view))
+            return !visible.isEmpty && visible != visibleBefore && !visible.contains(ObjectIdentifier(activePage))
+                && highlightedPages(in: view) == visible.union([ObjectIdentifier(activePage)])
         }
         #expect(controller.activeSearchSelection?.pages.first === activePage)
+    }
+
+    @Test @MainActor
+    func movingThroughDenseMatchesKeepsOnlyVisibleAndActiveHighlights() async throws {
+        let (window, view) = try makeReader(pageCount: 12, wordPage: nil, multipleMatches: true)
+        let controller = PDFSearchController(pdfView: view)
+        view.searchController = controller
+        defer { controller.clear(); window.close() }
+        controller.searchSelectedText("alpha")
+        try await waitForTestCondition("All dense matches indexed") { !controller.isSearchPending }
+        var visited = Set<ObjectIdentifier>()
+        for _ in 0..<12 {
+            controller.move(.next, count: 3)
+            controller.refreshVisibleMatches()
+            let active = try #require(controller.activeSearchSelection?.pages.first)
+            let visible = Set(view.visiblePages.map(ObjectIdentifier.init))
+            visited.insert(ObjectIdentifier(active))
+            #expect(highlightedPages(in: view) == visible.union([ObjectIdentifier(active)]))
+            #expect((view.highlightedSelections?.count ?? 0) <= 3 * visible.count + 1)
+        }
+        #expect(visited.count == 12)
+    }
+
+    @Test @MainActor
+    func parkingBeforeFirstPublicationRestartsTheUnfinishedSearchOnReturn() async throws {
+        let (window, view) = try makeReader(pageCount: 4, wordPage: 3)
+        let document = try #require(view.document)
+        let controller = PDFSearchController(pdfView: view)
+        view.searchController = controller
+        defer { controller.clear(); window.close() }
+        controller.searchSelectedText("alpha")
+        try #require(controller.isSearchPending)
+        view.suspendInactiveTab()
+        view.parkRenderingIfPossible()
+        await nextTestMainQueueTurn()
+        #expect(view.document == nil)
+        #expect(controller.activeSearchSelection == nil)
+        window.contentView = view
+        view.displayDocument(document, restoring: nil)
+        try await waitForTestCondition("Resumed search finds the last page") {
+            !controller.isSearchPending && controller.activeSearchSelection?.pages.first === document.page(at: 3)
+        }
+        #expect(view.jumpBackStack.isEmpty)
+    }
+
+    @Test(arguments: [false, true]) @MainActor
+    func fileSearchUsesTheOpenDocumentEvenIfTheFileWasReplaced(replaced: Bool) async throws {
+        let (window, view) = try makeReader(pageCount: 3, wordPage: 2)
+        defer { view.searchController?.clear(); window.close() }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).pdf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try #require(view.document?.write(to: url) == true)
+        let document = try #require(PDFDocumentLoader().tab(for: url)?.document)
+        view.document = document
+        view.layoutDocumentView()
+        view.goToFirstPage(nil)
+        if replaced {
+            let other = try makeTextPDF(pages: Array(repeating: [("other", NSPoint(x: 72, y: 650))], count: 3))
+            try #require(other.dataRepresentation()).write(to: url, options: .atomic)
+        }
+        let controller = PDFSearchController(pdfView: view)
+        view.searchController = controller
+        controller.searchSelectedText("alpha")
+        try await waitForTestCondition("File search completed") { !controller.isSearchPending }
+        let match = try #require(controller.activeSearchSelection)
+        #expect(match.string == "alpha")
+        #expect(match.pages.first === document.page(at: 2))
     }
 
     @Test(arguments: [0, 90, 180, 270]) @MainActor

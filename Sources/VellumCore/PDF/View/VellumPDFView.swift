@@ -648,7 +648,7 @@ final class VellumPDFView: PDFView {
                     && self.animationState.zoomTargetScale == nil
                     && (self.animationState.scrollTargetOrigin != nil
                         || event?.type == .scrollWheel || draggingContent)
-                self.searchController?.refreshVisibleMatches()
+                self.searchController?.scheduleVisibleMatchRefresh()
                 self.updateSelectionEndpointOverlay()
                 self.scheduleReaderStateSave()
                 self.scheduleReadingPositionReport(userNavigated: moved && userScrolling)
