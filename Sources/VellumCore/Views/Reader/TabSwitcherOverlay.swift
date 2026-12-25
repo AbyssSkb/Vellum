@@ -121,12 +121,14 @@ struct TabSwitcherOverlay: View {
         VStack(spacing: 16) {
             ZStack {
                 if let tab {
-                    let size = layout.paperSize(for: tab)
+                    let failed = previews.failedTabIDs.contains(tab.id)
+                    let size = failed ? layout.paperBox : layout.paperSize(for: tab)
                     paper(tab: tab)
                         .frame(width: size.width, height: size.height)
                         .contentShape(Rectangle())
                         .onTapGesture { dismiss(committing: tab) }
                         .accessibilityLabel(tab.title)
+                        .accessibilityValue(failed ? language.text(.pagePreviewUnavailable) : "")
                         .accessibilityAddTraits(.isButton)
                         .accessibilityAction { dismiss(committing: tab) }
                 }
@@ -152,6 +154,11 @@ struct TabSwitcherOverlay: View {
                 .interpolation(.high)
                 .clipShape(RoundedRectangle(cornerRadius: 2))
                 .shadow(color: .black.opacity(0.25), radius: 6, y: 3)
+        } else if previews.failedTabIDs.contains(tab.id) {
+            Text(language.text(.pagePreviewUnavailable))
+                .font(.system(size: 13))
+                .foregroundStyle(VellumColors.mutedColor)
+                .multilineTextAlignment(.center)
         } else {
             RoundedRectangle(cornerRadius: 2).fill(VellumColors.panelElevatedColor)
                 .overlay {

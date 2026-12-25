@@ -286,6 +286,55 @@ struct PageOverviewGalleryTests {
     }
 
     @Test
+    func failedPagesRevealTheGalleryRetireOldPaperAndRetry() async throws {
+        _ = NSApplication.shared
+        let document = PDFDocument()
+        for index in 0..<2 {
+            let page = PDFPage()
+            page.setBounds(NSRect(x: 0, y: 0, width: 200, height: 300), for: .mediaBox)
+            document.insert(page, at: index)
+        }
+        let first = try #require(document.page(at: 0))
+        first.rotation = 90
+        let loader = PageOverviewThumbnailLoader { page, size in
+            page.rotation == 90 ? nil : page.thumbnail(of: size, for: .cropBox)
+        }
+        let overlay = PageOverviewOverlayView(document: document, selectedIndex: 0, columns: 3,
+                                              thumbnailLoader: loader)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 500),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = overlay
+        window.orderFront(nil)
+        defer { overlay.dismiss(animated: false); window.contentView = nil; window.close() }
+        let failure = try #require(overlay.subviews.compactMap { $0 as? NSTextField }.first {
+            $0.stringValue == AppUILanguage.saved().text(.pagePreviewUnavailable)
+        })
+        let spinner = try #require(overlay.subviews.compactMap { $0 as? NSProgressIndicator }.first)
+        try await waitForTestCondition("First page failure is visible with usable navigation") {
+            overlay.alphaValue == 1 && !failure.isHidden && loader.images[1] != nil
+        }
+        #expect(spinner.isHidden)
+        overlay.update(selectedIndex: 1)
+        #expect(failure.isHidden)
+        let second = try #require(overlay.layer?.sublayers?.first { $0.name == "page-1" })
+        let centered = second.position
+        overlay.update(selectedIndex: 0)
+        try await waitForTestCondition("Failed target no longer presents the previous page as selected") {
+            !failure.isHidden && second.position != centered
+        }
+        #expect(spinner.isHidden)
+        first.rotation = 0
+        overlay.update(selectedIndex: 0)
+        try await waitForTestCondition("A subsequent request replaces the failure with the page") {
+            failure.isHidden && loader.images[0] != nil
+        }
+        #expect(spinner.isHidden)
+        let current = try #require(overlay.layer?.sublayers?.first { $0.name == "page-0" })
+        #expect(current.sublayers?.first?.contents != nil)
+    }
+
+    @Test
     func pendingTargetDrivesControlsAndCommitsDespiteClickOnRetainedPaper() async throws {
         _ = NSApplication.shared
         let document = PDFDocument()

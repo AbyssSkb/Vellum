@@ -68,6 +68,60 @@ struct TabSwitcherPreviewTests {
         #expect(store.images.isEmpty)
     }
 
+    @Test
+    func samePathReplacementBeforeTheFirstRequestDoesNotReplaceAnOpenTab() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("tab-replaced-\(UUID()).pdf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let originalPDF = try document(colors: [.red])
+        try #require(originalPDF.write(to: url))
+        let opened = try #require(PDFDocument(url: url))
+        let tab = PDFTab(url: url, document: opened)
+        let externalPDF = try document(colors: [.blue])
+        let replacement = try #require(externalPDF.dataRepresentation())
+        try replacement.write(to: url, options: .atomic)
+        let store = TabSwitcherPreviewStore()
+        defer { store.cancel() }
+        let size = NSSize(width: 160, height: 160)
+        store.update(tabs: [tab], maximumPixelSize: size)
+        try await waitForTestCondition("The unregistered document uses its own page") { store.images[tab.id] != nil }
+        let original = try #require(store.images[tab.id])
+        let center = try color(of: original)
+        #expect(center.redComponent > 0.9 && center.redComponent > center.blueComponent + 0.5)
+
+        let page = try #require(opened.page(at: 0))
+        page.rotation = 90
+        store.update(tabs: [tab], maximumPixelSize: size)
+        #expect(store.images[tab.id] == nil)
+        try await waitForTestCondition("Same tab and pixel budget reflect its live rotation") { store.images[tab.id] != nil }
+        let rotated = try #require(store.images[tab.id])
+        #expect(rotated.size.width > rotated.size.height)
+        #expect(try color(of: rotated).redComponent > 0.9)
+    }
+
+    private final class RecoveringPage: PDFPage {
+        var canExport = false
+        override var dataRepresentation: Data? { canExport ? super.dataRepresentation : nil }
+    }
+
+    @Test
+    func aFailedPreviewCanRetryAtTheSameSizeWithoutChangingTabs() async throws {
+        let document = PDFDocument()
+        let page = RecoveringPage()
+        page.setBounds(CGRect(x: 0, y: 0, width: 120, height: 160), for: .mediaBox)
+        document.insert(page, at: 0)
+        let tab = PDFTab(url: nil, document: document)
+        let store = TabSwitcherPreviewStore()
+        defer { store.cancel() }
+        let size = NSSize(width: 120, height: 160)
+        store.update(tabs: [tab], maximumPixelSize: size)
+        try await waitForTestCondition("Unavailable preview is reported") { store.failedTabIDs.contains(tab.id) }
+        #expect(store.images[tab.id] == nil)
+        page.canExport = true
+        store.update(tabs: [tab], maximumPixelSize: size)
+        try await waitForTestCondition("Recovered preview is delivered") { store.images[tab.id] != nil }
+        #expect(!store.failedTabIDs.contains(tab.id))
+    }
+
     private func snapshot(pageIndex: Int) -> ReaderSnapshot {
         var value = ReaderSnapshot.initial
         value.pageIndex = pageIndex

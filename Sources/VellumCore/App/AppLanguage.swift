@@ -312,6 +312,7 @@ public enum AppText {
     case linkJumpNoMatch
     case linkPreview
     case linkPreviewNoLinks
+    case pagePreviewUnavailable
     case figurePreview(String)
     case tablePreview(String)
     case algorithmPreview(String)
@@ -673,6 +674,7 @@ public extension AppText {
         case .linkJumpNoMatch: return "No match · Link selection ended"
         case .linkPreview: return "Link Preview"
         case .linkPreviewNoLinks: return "No previewable links in view"
+        case .pagePreviewUnavailable: return "Page preview unavailable"
         case .figurePreview(let number): return "Figure \(number)"
         case .tablePreview(let number): return "Table \(number)"
         case .algorithmPreview(let number): return "Algorithm \(number)"
@@ -1025,6 +1027,7 @@ public extension AppText {
         case .linkJumpNoMatch: return "无匹配，已退出链接选择"
         case .linkPreview: return "链接预览"
         case .linkPreviewNoLinks: return "当前视野内没有可预览的链接"
+        case .pagePreviewUnavailable: return "无法预览此页"
         case .figurePreview(let number): return "图 \(number)"
         case .tablePreview(let number): return "表 \(number)"
         case .algorithmPreview(let number): return "算法 \(number)"

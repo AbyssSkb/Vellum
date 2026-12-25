@@ -60,14 +60,14 @@ struct PageOverviewThumbnailTests {
         }
     }
 
-    @Test
+    @Test(arguments: [false, true])
     @MainActor
-    func renderingUsesAnIndependentPageOffMainWithCurrentCropAndRotation() async throws {
+    func renderingUsesAnIndependentPageOffMainWithCurrentCropAndRotation(registered: Bool) async throws {
         let data = try Self.makePDFData(pageCount: 1)
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("overview-\(UUID()).pdf")
         try data.write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
-        let document = try #require(PDFDocument(url: url))
+        let document = try #require(registered ? PDFDocumentLoader().tab(for: url)?.document : PDFDocument(url: url))
         let livePage = try #require(document.page(at: 0))
         let livePageID = ObjectIdentifier(livePage)
         let crop = NSRect(x: 20, y: 30, width: 500, height: 200)
@@ -152,6 +152,102 @@ struct PageOverviewThumbnailTests {
         loader.update(document: document, pageIndexes: [0], selectedIndex: 0, maximumPixelSize: NSSize(width: 960, height: 630)) { didLoad = true }
         try await waitForTestCondition("Thumbnail annotation delivery") { didLoad }
         #expect(loader.images[0] != nil)
+    }
+
+    @Test(arguments: [false, true])
+    @MainActor
+    func queuedFilePreviewUsesTheOpenPageAndOverlaysAfterDiskChange(removing: Bool) async throws {
+        func annotatedPDF(color: NSColor, noteText: String) throws -> Data {
+            // PDFKit drops newly attached note popups when rewriting a CG-backed
+            // page. Author both fixtures as new pages so the popup is on disk.
+            let image = NSImage(size: NSSize(width: 612, height: 792), flipped: false) { rect in
+                color.setFill()
+                rect.fill()
+                return true
+            }
+            let document = PDFDocument()
+            let page = try #require(PDFPage(image: image))
+            document.insert(page, at: 0)
+            let note = PDFAnnotation(bounds: NSRect(x: 30, y: 40, width: 18, height: 18),
+                                     forType: .text, withProperties: nil)
+            note.contents = noteText
+            page.addAnnotation(note)
+            let popup = try #require(note.popup)
+            popup.bounds = NSRect(x: 55, y: 75, width: 120, height: 60)
+            note.popup = popup
+            return try #require(document.dataRepresentation())
+        }
+
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("overview-replaced-\(UUID()).pdf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try annotatedPDF(color: .red, noteText: "Open note").write(to: url)
+        let document = try #require(PDFDocumentLoader().tab(for: url)?.document)
+        let page = try #require(document.page(at: 0))
+        let crop = NSRect(x: 20, y: 25, width: 500, height: 620)
+        page.setBounds(crop, for: .cropBox)
+        page.rotation = 90
+        let popup = try #require(page.annotations.first { $0.type == "Popup" })
+        let popupBounds = NSRect(x: 72, y: 96, width: 150, height: 70)
+        popup.bounds = popupBounds
+        popup.setBoolean(true, forAnnotationKey: .open)
+        let highlight = PDFAnnotation(bounds: NSRect(x: 50, y: 200, width: 120, height: 15),
+                                      forType: .highlight, withProperties: nil)
+        highlight.contents = "Unsaved"
+        page.addAnnotation(highlight)
+
+        let queue = OperationQueue()
+        queue.isSuspended = true
+        defer { queue.isSuspended = false }
+        let loader = PageOverviewThumbnailLoader(queue: queue) { page, size in
+            #expect(!Thread.isMainThread)
+            #expect(page.rotation == 90)
+            #expect(page.bounds(for: .cropBox) == crop)
+            #expect(page.annotations.first { $0.type == "Highlight" }?.contents == "Unsaved")
+            #expect(page.annotations.first { $0.type == "Text" }?.contents == "Open note")
+            let popup = page.annotations.first { $0.type == "Popup" }
+            #expect(popup?.bounds == popupBounds)
+            #expect((popup?.value(forAnnotationKey: .open) as? NSNumber)?.boolValue == true)
+            return page.thumbnail(of: size, for: .cropBox)
+        }
+        var finished = false
+        loader.update(document: document, pageIndexes: [0], selectedIndex: 0,
+                      maximumPixelSize: NSSize(width: 310, height: 250)) { finished = true }
+        if removing {
+            try FileManager.default.removeItem(at: url)
+        } else {
+            let replacement = try annotatedPDF(color: .blue, noteText: "External note")
+            let external = try #require(PDFDocument(data: replacement))
+            let externalPage = try #require(external.page(at: 0))
+            #expect(PDFPopupSnapshot.capture(from: externalPage).count == PDFPopupSnapshot.capture(from: page).count)
+            try replacement.write(to: url, options: .atomic)
+        }
+        queue.isSuspended = false
+        try await waitForTestCondition("Open revision preview after a disk change") { finished }
+        let image = try #require(loader.images[0]?.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        let center = try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+        #expect(center.redComponent > 0.9 && center.redComponent > center.blueComponent + 0.5)
+        #expect(highlight.page === page)
+        #expect(popup.bounds == popupBounds)
+    }
+
+    @Test
+    @MainActor
+    func zoomedPreviewRastersStayBoundedAndAreReleasedOnCancellation() async throws {
+        let document = try #require(PDFDocument(data: Self.makePDFData(pageCount: 3)))
+        let loader = PageOverviewThumbnailLoader { _, size in NSImage(size: size) }
+        loader.update(document: document, pageIndexes: [1, 0, 2], selectedIndex: 1,
+                      maximumPixelSize: NSSize(width: 30_000, height: 30_000)) {}
+        try await waitForTestCondition("Bounded gallery previews") { loader.images.count == 3 }
+        let selected = try #require(loader.images[1])
+        #expect(selected.size.height <= 4096)
+        for index in [0, 2] {
+            let neighbor = try #require(loader.images[index])
+            #expect(neighbor.size.height < selected.size.height)
+            #expect(abs(neighbor.size.width / neighbor.size.height - 612.0 / 792) < 0.001)
+        }
+        loader.cancel()
+        #expect(loader.images.isEmpty)
     }
 
     @Test

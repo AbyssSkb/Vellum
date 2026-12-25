@@ -166,6 +166,7 @@ final class PageOverviewOverlayView: NSView {
     private let previousButton = NSButton()
     private let nextButton = NSButton()
     private let loadingIndicator = NSProgressIndicator()
+    private let failureLabel = NSTextField(labelWithString: "")
     private var delayedIndicator: DispatchWorkItem?
     private(set) var dismissed = false
     private var transitionGeneration = 0
@@ -200,6 +201,12 @@ final class PageOverviewOverlayView: NSView {
         loadingIndicator.isHidden = true
         loadingIndicator.setAccessibilityLabel(AppUILanguage.saved().text(.loading))
         addSubview(loadingIndicator)
+        failureLabel.stringValue = AppUILanguage.saved().text(.pagePreviewUnavailable)
+        failureLabel.font = .systemFont(ofSize: 13)
+        failureLabel.textColor = VellumColors.muted
+        failureLabel.alignment = .center
+        failureLabel.isHidden = true
+        addSubview(failureLabel)
         for (button, symbol, action) in [
             (previousButton, "chevron.left", #selector(previousPage)),
             (nextButton, "chevron.right", #selector(nextPage))
@@ -341,6 +348,10 @@ final class PageOverviewOverlayView: NSView {
         super.viewDidMoveToWindow()
         guard window != nil, !dismissed else {
             clearLoadingIndicator()
+            thumbnails.cancel()
+            for paper in papers.values { paper.removeFromSuperlayer() }
+            papers.removeAll()
+            displayedIndex = nil
             return
         }
         layoutPapers(animated: false)
@@ -452,18 +463,28 @@ final class PageOverviewOverlayView: NSView {
         previousButton.frame = NSRect(x: bounds.midX - 94, y: 16, width: 36, height: 36)
         nextButton.frame = NSRect(x: bounds.midX + 58, y: 16, width: 36, height: 36)
         loadingIndicator.frame = NSRect(x: bounds.midX + 44, y: 28, width: 12, height: 12)
-        // Keep the previous paper in place until the requested page can replace it.
-        let targetReady = thumbnails.images[selectedIndex] != nil
+        // Retain the previous paper only while the replacement is actually pending.
+        let failed = thumbnails.failedIndexes.contains(selectedIndex)
+        let targetReady = thumbnails.images[selectedIndex] != nil || failed
         if displayedIndex != nil, !targetReady {
             scheduleLoadingIndicator()
             return
         }
         clearLoadingIndicator()
+        failureLabel.frame = NSRect(x: 0, y: bounds.midY - 10, width: bounds.width, height: 20)
+        failureLabel.isHidden = !failed
         transitionGeneration += 1
         let generation = transitionGeneration
         let startsEntry = displayedIndex == nil && targetReady
-        if targetReady { displayedIndex = selectedIndex }
-        let sourceRect = startsEntry ? entryPageRect : nil
+        if targetReady, displayedIndex != selectedIndex {
+            // Don't extend older departures with each successive navigation animation.
+            for (index, paper) in papers where paper.opacity == 0 && !visibleIndexes.contains(index) {
+                paper.removeFromSuperlayer()
+                papers.removeValue(forKey: index)
+            }
+            displayedIndex = selectedIndex
+        }
+        let sourceRect = startsEntry && !failed ? entryPageRect : nil
         let duration = sourceRect == nil ? 0.26 : 0.34
         let animate = (animated || startsEntry) && !reducesMotion && window?.isVisible == true
         CATransaction.begin()
@@ -515,6 +536,8 @@ final class PageOverviewOverlayView: NSView {
             image.contentsScale = window?.backingScaleFactor ?? 2
             if let thumbnail = thumbnails.images[index] {
                 image.contents = thumbnail.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            } else if thumbnails.failedIndexes.contains(index) {
+                image.contents = nil
             }
             number.frame = CGRect(x: 0, y: 2, width: size.width, height: 20)
             number.contentsScale = image.contentsScale
@@ -581,7 +604,7 @@ final class PageOverviewOverlayView: NSView {
 
     private func removeDepartedPapers(completedThrough generation: Int = .max) {
         guard !dismissed else { return }
-        guard thumbnails.images[selectedIndex] != nil else { return }
+        guard thumbnails.images[selectedIndex] != nil || thumbnails.failedIndexes.contains(selectedIndex) else { return }
         for index in Array(papers.keys) where !visibleIndexes.contains(index) {
             let animation = papers[index]?.animation(forKey: Self.transitionKey)
             guard (animation?.value(forKey: "galleryGeneration") as? Int ?? 0) <= generation else { continue }
