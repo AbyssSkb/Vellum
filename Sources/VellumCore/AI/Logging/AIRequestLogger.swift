@@ -115,6 +115,25 @@ struct AIRequestLogger: Sendable {
         }
     }
 
+    func contents() throws -> String {
+        try Self.lock.withLock {
+            let manager = FileManager.default
+            guard manager.fileExists(atPath: logFileURL.path) else { return "" }
+            let attributes = try manager.attributesOfItem(atPath: logFileURL.path)
+            guard attributes[.type] as? FileAttributeType == .typeRegular else { throw CocoaError(.fileReadInvalidFileName) }
+            let file = try FileHandle(forReadingFrom: logFileURL)
+            defer { try? file.close() }
+            let size = try file.seekToEnd()
+            if size > Self.maximumBytes {
+                try file.seek(toOffset: size - UInt64(Self.maximumBytes))
+            } else {
+                try file.seek(toOffset: 0)
+            }
+            let bytes = try file.read(upToCount: Self.maximumBytes) ?? Data()
+            return String(decoding: bytes, as: UTF8.self)
+        }
+    }
+
     func openLog(using opener: (URL) -> Bool = { NSWorkspace.shared.open($0) }) throws {
         try updateFile()
         guard opener(logFileURL) else { throw LogOpenError() }

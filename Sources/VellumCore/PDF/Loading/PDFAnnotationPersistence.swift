@@ -140,6 +140,7 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
             // Reopened annotations populate private keys lazily. Read them before
             // asking for the dictionary, including when a different mark was edited.
             _ = AIExplanationAnnotation.answer(in: annotation)
+            _ = AIExplanationAnnotation.hasLiteralNote(annotation)
             _ = HighlightAnnotationMetadata.groupID(for: annotation)
             var values = annotation.annotationKeyValues
             for key in [PDFAnnotationKey.popup, .page] where values[key.rawValue] != nil {
@@ -165,7 +166,8 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
                     continue
                 }
                 guard let original = linked.removeValue(forKey: owner) else { throw SaveError.unreadable }
-                if original.contents != value.contents { original.contents = value.contents }
+                AIExplanationAnnotation.setLiteralNote(AIExplanationAnnotation.hasLiteralNote(value), in: original)
+                if (original.contents as NSString?) != (value.contents as NSString?) { original.contents = value.contents }
                 if original.userName != value.userName { original.userName = value.userName }
                 if original.color != value.color { original.color = value.color }
                 if let answer = AIExplanationAnnotation.answer(in: value),

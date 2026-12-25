@@ -51,6 +51,10 @@ public final class AppState: ObservableObject {
     let keyboardController: KeyboardController
     let pdfQuickOpenSearch: PDFQuickOpenSearch
     let sessionDefaults: UserDefaults
+    let configuration: SettingsConfiguration?
+    lazy var externalDocuments = ExternalDocuments()
+    private var configurationChanges: AnyCancellable?
+    private var lastConfigurationError: String?
     private var highlightColorPreferenceObserver: NSObjectProtocol?
     private var appWillResignActiveObserver: NSObjectProtocol?
     private let memoryPressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
@@ -79,7 +83,7 @@ public final class AppState: ObservableObject {
     var tabBeforeSwitcher: PDFTab.ID?
 
     public convenience init() {
-        self.init(sessionDefaults: .standard, openURLRelay: .shared)
+        self.init(sessionDefaults: .standard, openURLRelay: .shared, configuration: .shared)
     }
 
     init(
@@ -87,15 +91,19 @@ public final class AppState: ObservableObject {
         tabLoader: any PDFTabLoading = PDFDocumentLoader(),
         keyboardController: KeyboardController = KeyboardController(),
         pdfQuickOpenSearch: PDFQuickOpenSearch = PDFQuickOpenSearch(),
-        openURLRelay: OpenURLRelay? = nil
+        openURLRelay: OpenURLRelay? = nil,
+        configuration: SettingsConfiguration? = nil
     ) {
         self.sessionDefaults = sessionDefaults
+        self.configuration = configuration
         self.tabLoader = tabLoader
         self.keyboardController = keyboardController
         self.pdfQuickOpenSearch = pdfQuickOpenSearch
-        let rawHighlightColor = UserDefaults.standard.string(forKey: AppPreferenceKeys.defaultHighlightColor)
+        let rawHighlightColor = sessionDefaults.string(forKey: AppPreferenceKeys.defaultHighlightColor)
         selectedHighlightColor = rawHighlightColor.flatMap(HighlightColor.init(rawValue:)) ?? .yellow
         keyboardController.delegate = self
+        configurationChanges = configuration?.changes.sink { [weak self] in self?.configurationChanged() }
+        configurationChanged()
         memoryPressure.setEventHandler { [weak self] in
             MainActor.assumeIsolated { self?.releaseReclaimableMemory() }
         }
@@ -219,18 +227,27 @@ public final class AppState: ObservableObject {
         activeReaderController?.vimPerformPDFAction(action)
     }
 
-    func selectHighlightColor(_ color: HighlightColor) {
+    private func configurationChanged() {
+        guard let configuration else { return }
+        keyboardController.keyBindings = configuration.keyBindings
+        let error = configuration.diagnostic
+        if let error, lastConfigurationError != error { showNotification(error, kind: .error) }
+        lastConfigurationError = error
+    }
+
+    func selectHighlightColor(_ color: HighlightColor, preserveFocus: Bool = false) {
         selectedHighlightColor = color
-        UserDefaults.standard.set(color.rawValue, forKey: AppPreferenceKeys.defaultHighlightColor)
-        focusActiveReaderSoon()
+        if let configuration {
+            do { try configuration.selectHighlight(color) }
+            catch { showNotification(AppUILanguage.saved().text(.configHighlightNotSaved), kind: .warning) }
+        } else {
+            sessionDefaults.set(color.rawValue, forKey: AppPreferenceKeys.defaultHighlightColor)
+        }
+        if !preserveFocus { focusActiveReaderSoon() }
     }
 
     func cycleHighlightColor(preserveFocus: Bool = false) {
-        selectedHighlightColor = selectedHighlightColor.next
-        UserDefaults.standard.set(selectedHighlightColor.rawValue, forKey: AppPreferenceKeys.defaultHighlightColor)
-        if !preserveFocus {
-            focusActiveReaderSoon()
-        }
+        selectHighlightColor(selectedHighlightColor.next, preserveFocus: preserveFocus)
     }
 
     func presentReaderList(_ list: ReaderList) {

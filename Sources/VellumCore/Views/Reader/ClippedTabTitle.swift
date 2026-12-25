@@ -4,7 +4,15 @@ import SwiftUI
 struct ClippedTabTitle: NSViewRepresentable {
     let title: String
     let isSelected: Bool
-    var isHovered = false
+    let isHovered: Bool
+    let textColor: NSColor
+
+    init(title: String, isSelected: Bool, isHovered: Bool = false) {
+        self.title = title
+        self.isSelected = isSelected
+        self.isHovered = isHovered
+        textColor = isSelected || isHovered ? VellumColors.foreground : VellumColors.muted
+    }
 
     @MainActor
     final class Coordinator {
@@ -31,9 +39,7 @@ struct ClippedTabTitle: NSViewRepresentable {
     func updateNSView(_ view: PDFOutlineTitleView, context: Context) {
         let textField = view.textField
         textField.font = .systemFont(ofSize: 13, weight: isSelected ? .medium : .regular)
-        textField.textColor = isSelected || isHovered
-            ? VellumColors.foreground
-            : VellumColors.muted
+        textField.textColor = textColor
         view.invalidateIntrinsicContentSize()
         let previous = context.coordinator
         let activated = isSelected && (!previous.isSelected || previous.title != title)

@@ -1,16 +1,46 @@
 @preconcurrency import AppKit
+import Observation
 import SwiftUI
+import Synchronization
 
 public enum VellumColors {
-    public static var background: NSColor { color(0x141820) }
-    public static var backgroundDeep: NSColor { color(0x0E1015) }
-    public static var panel: NSColor { color(0x1D222C) }
-    public static var panelElevated: NSColor { color(0x262D38) }
-    public static var selection: NSColor { color(0x232B36) }
-    public static var border: NSColor { color(0x303743) }
-    public static var foreground: NSColor { color(0xE5E8EF) }
-    public static var muted: NSColor { color(0xA1AAB9) }
-    public static var blue: NSColor { color(0xA3AEC4) }
+    // SwiftUI tracks palette reads in each view body. HTML renderers can read
+    // the same immutable snapshot off the main actor.
+    private final class Palette: Observable, Sendable {
+        private let observation = ObservationRegistrar()
+        private let storage = Mutex(SettingsTheme.standard)
+
+        var theme: SettingsTheme {
+            observation.access(self, keyPath: \.theme)
+            return storage.withLock { $0 }
+        }
+
+        @MainActor
+        func apply(_ theme: SettingsTheme) {
+            guard storage.withLock({ $0 != theme }) else { return }
+            observation.withMutation(of: self, keyPath: \.theme) {
+                storage.withLock { $0 = theme }
+            }
+        }
+    }
+
+    private static let palette = Palette()
+    static var theme: SettingsTheme { palette.theme }
+
+    @MainActor
+    static func apply(_ theme: SettingsTheme) {
+        palette.apply(theme)
+    }
+
+    public static var background: NSColor { theme[.background] }
+    public static var backgroundDeep: NSColor { theme[.backgroundDeep] }
+    public static var panel: NSColor { theme[.panel] }
+    public static var panelElevated: NSColor { theme[.panelElevated] }
+    public static var selection: NSColor { theme[.selection] }
+    public static var border: NSColor { theme[.border] }
+    public static var foreground: NSColor { theme[.foreground] }
+    public static var muted: NSColor { theme[.muted] }
+    public static var blue: NSColor { theme[.blue] }
     public static var cyan: NSColor { color(0x7DCFFF) }
     public static var purple: NSColor { color(0xBB9AF7) }
     public static var red: NSColor { color(0xF7768E) }
@@ -35,7 +65,7 @@ public enum VellumColors {
                       Int((rgb.blueComponent * 255).rounded()))
     }
 
-    private static func color(_ hex: Int) -> NSColor {
+    static func color(_ hex: Int) -> NSColor {
         NSColor(
             calibratedRed: CGFloat((hex >> 16) & 0xFF) / 255,
             green: CGFloat((hex >> 8) & 0xFF) / 255,

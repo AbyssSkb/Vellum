@@ -14,6 +14,7 @@ struct ReaderStack: View {
     let emptyScale: CGFloat
 
     var body: some View {
+        let canvasColor = VellumColors.panel
         ZStack {
             if appState.tabs.isEmpty {
                 EmptyReader(scale: emptyScale)
@@ -26,7 +27,8 @@ struct ReaderStack: View {
                             tabID: tab.id,
                             document: document,
                             snapshot: tab.snapshot,
-                            isActive: isSelected
+                            isActive: isSelected,
+                            canvasColor: canvasColor
                         )
                         .opacity(isSelected ? 1 : 0)
                         .allowsHitTesting(isSelected)

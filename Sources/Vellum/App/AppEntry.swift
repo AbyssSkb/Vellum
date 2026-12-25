@@ -34,10 +34,8 @@ struct VellumApp: App {
             }
 
             CommandGroup(replacing: .appSettings) {
-                Button(language.text(.settingsMenu)) {
-                    appDelegate.openSettings()
-                }
-                .keyboardShortcut(",", modifiers: [.command])
+                Button(language.text(.settingsMenu)) { appDelegate.openSettings() }
+                    .keyboardShortcut(",", modifiers: .command)
             }
 
             CommandGroup(replacing: .newItem) {
@@ -49,6 +47,16 @@ struct VellumApp: App {
                 Button(language.text(.quickOpenPDF)) {
                     appState.showPDFQuickOpen()
                 }
+                Divider()
+                Button(language.text(.editReadingNotes)) { appState.editReadingNotes() }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+                    .disabled(!appState.canEditReadingNotes)
+                Button(language.text(.readingNotes)) { appState.showReadingNotes() }
+                    .keyboardShortcut("n", modifiers: [.command, .option])
+                    .disabled(!appState.canEditReadingNotes)
+                Button(language.text(.editHighlightNote)) { appState.editHighlightNote() }
+                    .keyboardShortcut("m", modifiers: [.command, .shift])
+                    .disabled(!appState.canEditHighlightNote)
             }
 
             CommandGroup(after: .newItem) {

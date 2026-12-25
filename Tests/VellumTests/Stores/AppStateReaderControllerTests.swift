@@ -143,12 +143,10 @@ struct AppStateReaderControllerTests {
         state.handleVimCommand(.counted(.closeTab, 5))
         #expect(state.tabs.map(\.id) == [first.id])
 
-        let colorKey = AppPreferenceKeys.defaultHighlightColor
-        let savedColor = UserDefaults.standard.object(forKey: colorKey)
-        defer { UserDefaults.standard.set(savedColor, forKey: colorKey) }
         let color = state.selectedHighlightColor
         state.handleVimCommand(.counted(.cycleHighlightColor, 5))
         #expect(state.selectedHighlightColor == color.next)
+        #expect(state.sessionDefaults.string(forKey: AppPreferenceKeys.defaultHighlightColor) == color.next.rawValue)
     }
 
     @Test

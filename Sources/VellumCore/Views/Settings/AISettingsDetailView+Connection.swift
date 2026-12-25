@@ -63,8 +63,19 @@ final class AISettingsValidation: ObservableObject {
         isFetchingModels = false
     }
 
+    var isBusy: Bool { isTesting || isFetchingModels }
+
     func invalidate(clearModels: Bool = true) {
         if !clearModels && isFetchingModels { return }
+        leaveEditor()
+        if clearModels {
+            availableModels.removeAll()
+            codexSettings = nil
+        }
+    }
+
+    // Leaving the editor cancels even a catalog request, but keeps completed results.
+    func leaveEditor() {
         requestTask?.cancel()
         requestTask = nil
         requestID = nil
@@ -72,10 +83,6 @@ final class AISettingsValidation: ObservableObject {
         notification = nil
         isTesting = false
         isFetchingModels = false
-        if clearModels {
-            availableModels.removeAll()
-            codexSettings = nil
-        }
     }
 
     func unsupportedReasoningEffort(configuration: AIConfiguration) -> String? {
@@ -88,75 +95,70 @@ final class AISettingsValidation: ObservableObject {
     }
 }
 
-extension AIProviderSettingsDetailView {
-    func testConnection() {
-        validation.start { requestID in
-            do {
-                let configuration = try currentConfiguration(requireModel: false)
-                validation.status = .working(configuration.providerFormat.usesCodexExecutable ? language.text(.checkingCodex) : language.text(.checkingEndpoint))
-                let message = try await AIExplanationClient.testConnection(configuration: configuration)
-                validation.finish(requestID, status: .success(message))
-            } catch {
-                validation.finish(requestID, status: .failure(error.localizedDescription))
-            }
-        }
+@MainActor
+final class AISettingsSession: ObservableObject {
+    // The active field can disappear before SwiftUI reports loss of focus.
+    struct Input {
+        let target: AISettingsTarget
+        let option: SettingOption
+        let text: String
+    }
+    @Published var input: Input?
+
+    // Both usage profiles share one connection per provider. Only keep model IDs
+    // and capabilities across editors, never a configuration or its credentials.
+    private var catalogs: [String: AISettingsValidation] = [:]
+
+    func validation(for preset: AIProviderPreset) -> AISettingsValidation {
+        if let current = catalogs[preset.id] { return current }
+        let validation = AISettingsValidation()
+        catalogs[preset.id] = validation
+        return validation
     }
 
-    func fetchModels() {
-        validation.start(fetchingModels: true) { requestID in
-            do {
-                let configuration = try currentConfiguration(requireModel: false)
-                validation.status = .working(language.text(.fetchingModels))
-                let models = try await AIExplanationClient.fetchModels(configuration: configuration)
-                validation.finish(requestID, status: .success(models.isEmpty
-                    ? language.text(.connectedNoModels)
-                    : language.text(.modelsLoaded(models.count))), models: models)
-            } catch {
-                validation.finish(requestID, status: .failure(error.localizedDescription))
-            }
-        }
+    func invalidate() {
+        for validation in catalogs.values { validation.invalidate() }
+        catalogs.removeAll()
     }
 }
 
-extension AISettingsDetailView {
-    func testFunction() {
-        validation.start { requestID in
+extension AISettingsValidation {
+    func run(for target: AISettingsTarget, fetchingModels: Bool, language: AppUILanguage) {
+        guard !isBusy else { return }
+        start(fetchingModels: fetchingModels) { [self] request in
+            var key = ""
             do {
-                let configuration = try currentConfiguration(requireModel: !selectedPreset.format.usesCodexExecutable)
-                if let effort = validation.unsupportedReasoningEffort(configuration: configuration) {
-                    validation.finish(requestID, status: .failure(language.text(.reasoningEffortUnsupported(effort))))
-                    return
-                }
-                let target = configuration.providerFormat.usesCodexExecutable
-                    ? "Codex"
-                    : configuration.model
-                validation.status = .working(language.text(.askingTarget(target)))
-                let message = try await AIExplanationClient.testFunction(configuration: configuration)
-                validation.finish(requestID, status: .success(message))
-            } catch {
-                validation.finish(requestID, status: .failure(error.localizedDescription))
-            }
-        }
-    }
-
-    func fetchModels() {
-        validation.start(fetchingModels: true) { requestID in
-            do {
-                let configuration = try currentConfiguration(requireModel: false)
-                validation.status = .working(language.text(.fetchingModels))
-                let settings = configuration.providerFormat.usesCodexExecutable
-                    ? try await CodexAppServerAIExplanationClient().fetchSettings(configuration: configuration)
-                    : nil
-                let models = if let settings {
-                    settings.models.map(\.id)
+                let configuration = try target.configuration(fetchingModels: fetchingModels)
+                guard isCurrent(request) else { return }
+                if !configuration.providerFormat.usesCodexExecutable { key = configuration.apiKey }
+                if fetchingModels {
+                    status = .working(language.text(.fetchingModelsFrom(target.preset.name)))
+                    let settings = configuration.providerFormat.usesCodexExecutable
+                        ? try await CodexAppServerAIExplanationClient().fetchSettings(configuration: configuration)
+                        : nil
+                    let models = if let settings {
+                        settings.models.map(\.id)
+                    } else {
+                        try await AIExplanationClient.fetchModels(configuration: configuration)
+                    }
+                    let message = models.isEmpty ? language.text(.connectedNoModels) : language.text(.modelsLoaded(models.count))
+                    finish(request, status: .success(message), models: models, codexSettings: settings)
+                } else if target.profile == nil {
+                    status = .working(language.text(configuration.providerFormat.usesCodexExecutable ? .checkingCodex : .checkingEndpoint))
+                    let message = try await AIExplanationClient.testConnection(configuration: configuration)
+                    finish(request, status: .success(message))
+                } else if let effort = unsupportedReasoningEffort(configuration: configuration) {
+                    finish(request, status: .failure(language.text(.reasoningEffortUnsupported(effort))))
                 } else {
-                    try await AIExplanationClient.fetchModels(configuration: configuration)
+                    let name = configuration.providerFormat.usesCodexExecutable ? "Codex" : configuration.model
+                    status = .working(language.text(.askingTarget(name)))
+                    let message = try await AIExplanationClient.testFunction(configuration: configuration)
+                    finish(request, status: .success(message))
                 }
-                validation.finish(requestID, status: .success(models.isEmpty
-                    ? language.text(.connectedNoModels)
-                    : language.text(.modelsLoaded(models.count))), models: models, codexSettings: settings)
             } catch {
-                validation.finish(requestID, status: .failure(error.localizedDescription))
+                let message = (error as? AIExplanationError)?.message(language: language) ?? error.localizedDescription
+                // A custom endpoint can echo its Authorization header in an error.
+                finish(request, status: .failure(key.isEmpty ? message : message.replacingOccurrences(of: key, with: "•••")))
             }
         }
     }

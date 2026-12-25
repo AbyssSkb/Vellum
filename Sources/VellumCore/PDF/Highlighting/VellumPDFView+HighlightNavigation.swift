@@ -59,6 +59,20 @@ extension VellumPDFView {
         }
     }
 
+    var selectedHighlightNoteTarget: PDFAnnotation? {
+        guard let document, let currentSelection else { return nil }
+        let hits = highlightedAnnotations(intersecting: currentSelection).filter(\.shouldDisplay)
+        guard let first = hits.first, first.page?.document === document else { return nil }
+        if hits.count == 1 { return first }
+
+        // A selection may span several lines of one Vellum highlight. Never infer
+        // ownership from proximity, color or a shared AI answer.
+        guard let group = HighlightAnnotationMetadata.groupID(for: first), !group.isEmpty,
+              hits.allSatisfy({ $0.page?.document === document && HighlightAnnotationMetadata.groupID(for: $0) == group })
+        else { return nil }
+        return hits.min { highlightPrecedes($0, $1, in: document) }
+    }
+
     func vimSelectHighlight(_ item: HighlightListItem) {
         guard let document, let annotation = item.annotations.first, let page = annotation.page,
               item.annotations.allSatisfy({ annotation in

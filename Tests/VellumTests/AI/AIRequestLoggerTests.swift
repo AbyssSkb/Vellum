@@ -35,6 +35,29 @@ struct AIRequestLoggerTests {
     }
 
     @Test
+    func readingLogIsBoundedAndNeverCreatesOrFollowsFiles() throws {
+        let log = try TestAIRequestLog()
+        defer { log.cleanup() }
+        let url = log.logger.logFileURL
+        let manager = FileManager.default
+        #expect(try log.logger.contents().isEmpty)
+        #expect(!manager.fileExists(atPath: url.path))
+        try manager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let target = url.deletingLastPathComponent().appendingPathComponent("other")
+        try "private".write(to: target, atomically: true, encoding: .utf8)
+        try manager.createSymbolicLink(at: url, withDestinationURL: target)
+        #expect(throws: CocoaError.self) { try log.logger.contents() }
+        try manager.removeItem(at: url)
+        var data = Data(repeating: 0x61, count: AIRequestLogger.maximumBytes + 5)
+        data.append(contentsOf: "newest\n".utf8)
+        try data.write(to: url)
+        let contents = try log.logger.contents()
+        #expect(contents.utf8.count == AIRequestLogger.maximumBytes)
+        #expect(contents.hasSuffix("newest\n"))
+        #expect(try Data(contentsOf: url) == data)
+    }
+
+    @Test
     func openLogReportsRejectedLaunch() throws {
         let log = try TestAIRequestLog()
         defer { log.cleanup() }

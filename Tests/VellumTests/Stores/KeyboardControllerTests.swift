@@ -8,6 +8,168 @@ import Testing
 struct KeyboardControllerTests {
     private let notificationCenter = NotificationCenter()
 
+    private func bindings(_ values: String...) throws -> ReaderKeyBindings {
+        var bindings = ReaderKeyBindings()
+        for (line, value) in values.enumerated() {
+            try bindings.add(value, line: line, language: .english)
+        }
+        return bindings
+    }
+
+    @Test
+    func readerBindingsResolveOnceAndDisabledKeysConsumePendingCounts() throws {
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
+        let delegate = RecordingKeyboardDelegate()
+        controller.delegate = delegate
+        controller.keyBindings = try bindings("q x", "x none", "Q n")
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "q", keyCode: 12)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "q", keyCode: 12, isRepeat: true)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "3", keyCode: 20)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "x", keyCode: 7)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "x", keyCode: 7, isRepeat: true)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyUp, key: "x", keyCode: 7)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "Q", keyCode: 12, modifierFlags: .shift)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "Q", keyCode: 12, isRepeat: true, modifierFlags: .shift)))
+        #expect(!controller.handleKeyEvent(keyEvent(.keyDown, key: "q", keyCode: 12, modifierFlags: .command)))
+        #expect(delegate.commands == [.closeTab, .searchNext, .searchNext])
+    }
+
+    @Test
+    func mappedMovementUsesThePhysicalKeyForCountsRepeatsAndRelease() async throws {
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
+        let delegate = RecordingKeyboardDelegate()
+        controller.delegate = delegate
+        controller.keyBindings = try bindings("Q j", "q k")
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "3", keyCode: 20)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "Q", keyCode: 12, modifierFlags: .shift)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "q", keyCode: 12, isRepeat: true)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyUp, key: "q", keyCode: 12)))
+        #expect(delegate.commands == [.counted(.scrollDown, 3)])
+
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "Q", keyCode: 12, modifierFlags: .shift)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "q", keyCode: 12, isRepeat: true)))
+        #expect(!controller.handleKeyEvent(keyEvent(.keyUp, key: "j", keyCode: 38)))
+        try await waitForHeldScroll(delegate)
+        #expect(controller.handleKeyEvent(keyEvent(.keyUp, key: "q", keyCode: 12)))
+        let commands = delegate.commands
+        #expect(commands.dropFirst().allSatisfy { $0 == .scrollDown })
+        try await observeHeldKeyTimerTurns()
+        #expect(delegate.commands == commands)
+    }
+
+    @Test
+    func changingBindingsCancelsPendingPrefixesAndHeldInputUntilTheNextPress() async throws {
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
+        let delegate = RecordingKeyboardDelegate()
+        controller.delegate = delegate
+        let initial = try bindings("q j")
+        controller.keyBindings = initial
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "2", keyCode: 19)))
+        controller.keyBindings = initial
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "q", keyCode: 12)))
+        #expect(delegate.commands == [.counted(.scrollDown, 2)])
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "q", keyCode: 12)))
+        try await waitForHeldScroll(delegate)
+        let commands = delegate.commands
+        controller.keyBindings = try bindings("q k")
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "q", keyCode: 12, isRepeat: true)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyUp, key: "q", keyCode: 12)))
+        try await observeHeldKeyTimerTurns()
+        #expect(delegate.commands == commands)
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "q", keyCode: 12)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyUp, key: "q", keyCode: 12)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "2", keyCode: 19)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "g", keyCode: 5)))
+        controller.keyBindings = ReaderKeyBindings()
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "n", keyCode: 45)))
+        #expect(delegate.commands == commands + [.scrollUp, .searchNext])
+    }
+
+    @Test(arguments: [
+        ("gg", VimCommand.jumpToPage(3)), ("gt", .nextTab), ("gT", .previousTab),
+        ("gv", .restoreTextSelection), ("gn", .nextHighlight), ("gN", .previousHighlight)
+    ])
+    func mappedSequencesConsumeCountsAndNeverRepeatTheirFinalKey(target: String, command: VimCommand) throws {
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
+        let delegate = RecordingKeyboardDelegate()
+        controller.delegate = delegate
+        controller.keyBindings = try bindings("q \(target)", "g none")
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "3", keyCode: 20)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "q", keyCode: 12)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "q", keyCode: 12, isRepeat: true)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyUp, key: "q", keyCode: 12)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "n", keyCode: 45)))
+        #expect(delegate.commands == [command, .searchNext])
+    }
+
+    @Test
+    func mappedSelectionMotionAndLookupKeepTheirReaderPrecedence() throws {
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
+        let delegate = RecordingKeyboardDelegate()
+        controller.delegate = delegate
+        controller.keyBindings = try bindings("q w", "r K")
+        delegate.reader.hasNavigableTextSelection = true
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "2", keyCode: 19)))
+        delegate.reader.textSelectionKeyResult = true
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "q", keyCode: 12)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "q", keyCode: 12, isRepeat: true)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyUp, key: "q", keyCode: 12)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "r", keyCode: 15)))
+        #expect(delegate.reader.actions == [.countedSelection("w", 2)])
+        #expect(delegate.commands == [.lookupDictionary])
+    }
+
+    @Test
+    func readerBindingsLeaveTextEntryAIAndDictionaryInputAlone() throws {
+        let window = makeWindow()
+        defer { window.close() }
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
+        let delegate = RecordingKeyboardDelegate()
+        delegate.readerWindow = window
+        controller.delegate = delegate
+        controller.keyBindings = try bindings("q x")
+        let event = WindowKeyboardEvent()
+        event.targetWindow = window
+        event.key = "q"
+        event.physicalKeyCode = 12
+        let content = try #require(window.contentView)
+        let editor = NSTextView(frame: content.bounds)
+        content.addSubview(editor)
+        #expect(window.makeFirstResponder(editor))
+        #expect(!controller.routeKeyEvent(event))
+        #expect(window.makeFirstResponder(nil))
+        delegate.reader.isAIInteractionActive = true
+        #expect(!controller.routeKeyEvent(event))
+        delegate.reader.isAIInteractionActive = false
+        delegate.reader.isDictionaryInteractionActive = true
+        delegate.reader.dictionaryKeyResult = true
+        #expect(controller.routeKeyEvent(event))
+        #expect(delegate.reader.actions == [.aiKey, .dictionaryKey("q")])
+        #expect(delegate.commands.isEmpty)
+    }
+
+    @Test
+    func wordLabelsReferenceAndGallerySeeRawKeysBeforeReaderMappings() throws {
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
+        let delegate = RecordingKeyboardDelegate()
+        controller.delegate = delegate
+        controller.keyBindings = try bindings("q s", "j x")
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "q", keyCode: 12)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "j", keyCode: 38)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "\u{1b}", keyCode: 53)))
+        delegate.reader.isReferencePreviewActive = true
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "j", keyCode: 38)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "x", keyCode: 7)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "\t", keyCode: 48)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "j", keyCode: 38)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyUp, key: "\t", keyCode: 48)))
+        #expect(delegate.commands == [.beginWordJump])
+        #expect(delegate.reader.actions == [
+            .beginWordJump, .wordJumpKey("j"), .cancelWordJump, .referencePreviewKey("j"), .referencePreviewKey("x"),
+            .beginPageOverview, .movePageOverview(.nextRow), .finishPageOverview
+        ])
+    }
+
     @Test
     func restoreSelectionSequenceDoesNotMaterializeSearchOnRepeat() {
         let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)

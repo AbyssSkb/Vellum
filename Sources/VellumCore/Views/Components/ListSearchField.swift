@@ -5,11 +5,12 @@ struct ListSearchField: NSViewRepresentable {
     @Binding var text: String
     let placeholder: String
     let font: NSFont
-    let canFocus: () -> Bool
+    let canFocus: (() -> Bool)?
     let onMoveUp: () -> Void
     let onMoveDown: () -> Void
     let onCommit: () -> Void
     let onCancel: () -> Void
+    var onCreate: ((ListSearchTextField) -> Void)?
 
     func makeNSView(context: Context) -> ListSearchTextField {
         let textField = ListSearchTextField()
@@ -20,6 +21,7 @@ struct ListSearchField: NSViewRepresentable {
         textField.onCancel = onCancel
         textField.configure(placeholder: placeholder, font: font)
         textField.canFocus = canFocus
+        onCreate?(textField)
         return textField
     }
 
@@ -82,7 +84,7 @@ final class ListSearchTextField: NSTextField {
     }
 
     func focusInitiallyIfNeeded() {
-        guard needsInitialFocus, let window else { return }
+        guard needsInitialFocus, canFocus != nil, let window else { return }
         if let responder = window.firstResponder,
            responder === self || responder === currentEditor() {
             needsInitialFocus = false

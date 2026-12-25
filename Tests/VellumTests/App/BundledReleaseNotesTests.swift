@@ -16,6 +16,23 @@ struct BundledReleaseNotesTests {
         ])
     }
 
+    @Test @MainActor
+    func settingsSearchIncludesTheLastBundledNoteAndIgnoresOtherVersions() throws {
+        let notes = (1...12).map { "- Change \($0)." }.joined(separator: "\n")
+        let url = try makeBundle(version: "0.8.17", files: [
+            "ReleaseNotes-0.8.17.md": "## v0.8.17\n\(notes)",
+            "ReleaseNotes-0.8.16.md": "- Obsolete."
+        ])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let bundle = try #require(Bundle(url: url))
+        let suite = try TestPreferences()
+        defer { suite.cleanup() }
+        let index = SettingsSearchIndex(preferences: SettingsPreferences(defaults: suite.defaults),
+                                        language: .chinese, bundle: bundle)
+        #expect(index.matches("change 12.").map(\.id) == [SettingsDestination(page: .about, anchor: .releaseNotes)])
+        #expect(index.matches("Obsolete").isEmpty)
+    }
+
     @Test
     func neverUsesAnotherVersionsNotes() throws {
         let url = try makeBundle(version: "0.8.17", files: ["ReleaseNotes-0.8.16.md": "- Old change."])

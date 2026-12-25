@@ -10,7 +10,7 @@ Vellum is a native macOS PDF reader with keyboard navigation, an immersive page 
 
 Download the app from [GitHub Releases](https://github.com/AbyssSkb/Vellum/releases/latest), open the disk image, and drag Vellum to Applications. Launch it and press `o` to open a PDF.
 
-`Command-O`, or `o` when no text is selected, follows **Settings → Reading → Default open mode**, initially set to replace the current tab. With text selected in the reader, `o` switches the selection endpoint being adjusted; `Command-O` still opens a PDF. `O` opens PDFs in new tabs and supports selecting several files at once. Files opened through Finder also open in new tabs.
+`Command-O`, or `o` when no text is selected, uses the default opening behavior in Settings, initially replacing the current tab. With text selected in the reader, `o` switches the selection endpoint being adjusted; `Command-O` still opens a PDF. `O` opens PDFs in new tabs and supports selecting several files at once. Files opened through Finder also open in new tabs.
 
 Each file has one tab. Opening an already open file selects its existing tab. If a symbolic link now points to another open PDF, reopening the link selects that PDF and keeps the original tab's reading position. If the file has changed on disk, reopening reloads its current contents after protecting any unsaved annotations. `X` restores the most recently closed PDF from disk.
 
@@ -29,7 +29,7 @@ Each file has one tab. Opening an already open file selects its existing tab. If
 
 In the tab switcher, type part of a filename or folder path to filter the list. Use `↑` / `↓` or click a row to preview that document's last-read page. Press `Enter`, click the selected page preview, or double-click a row to switch files. `Esc` returns to your original document and focus. Letters are search input while this overlay is open.
 
-Long tab titles scroll once when opened or selected, and can be revealed again by hovering. Enable **Restore previous tabs** in General settings to reopen your session on the next launch; it is initially off.
+Long tab titles scroll once when opened or selected, and can be revealed again by hovering. Enable session restoration in Settings to reopen your session on the next launch. It is initially off.
 
 ### Quick Open a PDF
 
@@ -62,7 +62,7 @@ Short taps move the page; holding a scroll or zoom key continues the movement.
 | `0` | Fit the whole page |
 | `z` | Fit page width |
 
-Page jumps and outline destinations are included in jump history. Numeric page jumps use the PDF's one-based page position. Fitting preserves the page's proportions: `z` fills the reading width, while `0` keeps the whole page visible. Reading settings let you choose Fit width or Fit page when opening a file.
+Page jumps and outline destinations are included in jump history. Numeric page jumps use the PDF's one-based page position. Fitting preserves the page's proportions: `z` fills the reading width, while `0` keeps the whole page visible. Choose the initial fit in **Settings → Reading**.
 
 Reader motions accept counts: `10j` scrolls ten steps, `5f` moves five pages, and `3n` / `3N` move three search matches forward / backward. Page movement stops at the first or last page; search wraps through the results. With text selected, `3w` repeats the word motion three times; counts also apply to `h` / `j` / `k` / `l` / `b` / `e`. Counts execute once, up to 1,000 steps per command. Bare scroll keys still support holding. `Esc` clears a pending count, and `12G` / `12gg` remain absolute page jumps.
 
@@ -211,24 +211,24 @@ Word jump uses extractable PDF text. Scanned pages need a text layer before word
 
 ## Local dictionaries
 
-Press `K` (`Shift-K`) to look up selected text in the PDF. With a dictionary configured and no text selected, it starts the same word hints as `s`: type a word prefix, then its label; Vellum looks up the chosen word automatically. `Esc` cancels this selection without a lookup. Ordinary `s` still selects text without opening the dictionary. Lowercase `k` keeps its existing scrolling and selection behavior. You can also set the text double-click action to **Dictionary** in **Settings → Reading**. Matching entries appear in a floating panel in your configured dictionary order, with each dictionary's HTML formatting, styles, images, and local scripts. Double-click a word or follow a word link inside an entry to look it up in the same panel.
+Press `K` (`Shift-K`) to look up selected text in the PDF. With a dictionary configured and no text selected, it starts the same word hints as `s`: type a word prefix, then its label; Vellum looks up the chosen word automatically. `Esc` cancels this selection without a lookup. Ordinary `s` still selects text without opening the dictionary. Lowercase `k` keeps its existing scrolling and selection behavior. Choose **Dictionary** as the double-click action in Settings to look up words by double-clicking. Matching entries appear in a floating panel in your configured dictionary order, with each dictionary's HTML formatting, styles, images, and local scripts. Double-click a word or follow a word link inside an entry to look it up in the same panel.
 
 If a lookup from the PDF has no match or no dictionary is configured, a brief notification appears and focus returns to the reader with the selection cleared. Inside an open entry, an unsuccessful lookup keeps the current entry and reading position. After following a word, click the back arrow or press `Command-[` to return to where you were in the previous entry.
 
 ### Set up a dictionary
 
 1. Keep each `.mdx` file, its `.mdd` resource files, and any companion CSS or JavaScript files together in one folder. Keep numbered resource volumes such as `dictionary.1.mdd` alongside `dictionary.mdd`.
-2. Vellum starts with no dictionary selected. Open **Settings → Local Dictionary** and add one or more `.mdx` files. Allow access if macOS requests permission to read their folders.
-3. Use the controls beside each dictionary to move it up or down or remove it. Matching entries appear in that order.
+2. Vellum starts with no dictionary selected. Open **Settings → Dictionary** and add one or more `.mdx` files. Allow access if macOS requests permission to read their folders.
+3. Use the controls beside each filename to reorder dictionaries. Results appear in that order. Removing a dictionary leaves its files on disk.
 4. Select a word and press `K`, or double-click it when the double-click action is **Dictionary**.
 
 Vellum reads MDict 1.x and 2.x files directly from disk. It supports UTF-8, UTF-16LE, GBK, GB2312, GB18030, and Big5 text, and uncompressed, zlib, or LZO blocks. Version 2 key-index encryption and credential-protected keyword headers are supported. Encrypted version 1 files, version 3 files, and other encodings remain unsupported. The app does not include dictionary content.
 
-For a credential-protected dictionary, use its credentials control in **Settings → Local Dictionary** and enter its 32-character hexadecimal registration code and user ID (email or device ID; the ID may be empty). Credentials are kept in memory for the current session. The same credentials are used for that dictionary's MDX and MDD resource volumes.
+For a credential-protected dictionary, use its credentials control in **Settings → Dictionary** and enter its 32-character hexadecimal registration code and user ID (email or device ID; the ID may be empty). Credentials are kept in memory for the current session. The same credentials are used for that dictionary's MDX and MDD resource volumes.
 
 ### Pronunciation and double-clicks
 
-Automatic pronunciation is on by default, with American selected. Choose British pronunciation or turn automatic pronunciation off in Local Dictionary settings. Vellum plays the first matching dictionary's recognizable headword recording for the selected accent; if none is recognizable, automatic playback is skipped. Entries with other layouts can still use their manual audio links. The entry's original UK / US speaker links play the corresponding local recordings regardless of the automatic preference.
+Automatic pronunciation is on by default, with American selected. In **Settings → Dictionary**, switch to British pronunciation or turn off automatic playback. Vellum plays the first matching dictionary's recognizable headword recording for the selected accent; if none is recognizable, automatic playback is skipped. Entries with other layouts can still use their manual audio links. The entry's original UK / US speaker links play the corresponding local recordings regardless of the automatic preference.
 
 Press `p` in the dictionary panel to play or replay the first recognizable headword recording in your selected accent, including when automatic pronunciation is off. It uses the same local recordings and reports when the selected accent is unavailable.
 
@@ -259,15 +259,23 @@ The highlight list includes ordinary highlights and highlights with saved AI ans
 
 Annotations save automatically to the PDF in the background. If saving fails or the file changes on disk, Vellum preserves the in-memory annotations and offers **Retry** or **Save a Copy**. Closing the tab or quitting waits for pending changes to be saved or copied.
 
+### Markdown notes
+
+`Shift-Command-N` opens a notebook for the current PDF in your editor. `Option-Command-N` shows the saved text in a read-only window that updates on save. Notebooks live under `~/Library/Application Support/Vellum/Notes/`, grouped by PDF path. Moving or renaming the PDF gives it a different notebook. A notebook stays local and is separate from the PDF.
+
+Select text in one highlight and press `Shift-Command-M` to edit its note. Saving while the PDF is open updates the PDF annotation and preserves any attached AI answer. If the selection spans several fragments of one group, the first selected fragment in reading order receives the note. Select only one highlight group. The PDF must permit comments. If the highlight changed or disappeared, Vellum keeps the Markdown draft on disk. Reopening a divergent draft asks for confirmation; save a new edit to apply it.
+
+Use local UTF-8 files up to 1 MiB. The editor can read the text you open, including private notes.
+
 ## Experimental AI
 
-AI is an optional experimental feature. To configure a provider, open Settings with `Command-,`.
+AI is an optional experimental feature. Press `Command-,` and choose **AI Assistant**. Browsing or searching settings does not read credentials or contact a provider.
 
-1. In **AI Providers**, select a preset or a custom OpenAI-compatible endpoint. Use HTTPS for remote services; HTTP is available for loopback servers on this Mac. Vellum stores each API key in the macOS Keychain for its provider, protocol, host, and port. Changing only the URL path keeps the key; a new origin needs its own key. Existing keys migrate when you use that provider. If the Keychain is unavailable, Vellum keeps the original key for retry. Local Codex profiles remain ordinary preferences.
+1. In **Providers**, select a preset or a custom OpenAI-compatible endpoint. To add or replace an API key, choose to edit the key, enter it in the secure field and save. Use HTTPS for remote services; HTTP is available for loopback servers on this Mac. Vellum stores each API key in the macOS Keychain for its provider, protocol, host, and port. Changing only the URL path keeps the key; a new origin needs its own key. Existing keys migrate when you use that provider. If the Keychain is unavailable, Vellum keeps the original key for retry. Local Codex profiles remain ordinary preferences.
 2. For the **Codex** preset, supply the executable path of an installed, authenticated Codex CLI. Vellum uses the CLI's existing authentication. With Codex CLI 0.162.1, leave **Codex Profile** empty.
-3. In **AI Explanation** and **AI Conversation**, choose the provider and model independently. Use **Fetch Models** to view available choices and **Test Model** to verify the configuration. The Codex model field can be empty to use the CLI's configured default.
+3. In **Explanation** and **Conversation**, choose the provider and model independently. Enter a model ID or click **Fetch Models** to contact the provider and pick from its list. Use **Test Model** to verify the configuration. The Codex model field can be empty to use the CLI's configured default.
 4. For Codex, choose **Reasoning Depth** separately for explanations and conversations. Explanations default to **Medium** and conversations to **High**. Each page remembers your chosen depth. Available levels come from Codex's model catalog; use **Fetch Models** to refresh the choices.
-5. Choose the target output language and, optionally, customize each prompt template. Output language is independent of Vellum's English / Chinese interface setting.
+5. Set the output language independently of the app language. Edit each prompt template directly in Settings. Use the variable list to add placeholders and preview the result offline with sample data. Save the template to apply it. Resetting the prompt restores the default template and keeps the target language.
 
 AI requests send the selection and extracted nearby context, such as its page, outline heading, and surrounding paragraphs, to the configured provider. Models accessed through the local Codex CLI may use a remote service.
 
@@ -280,36 +288,58 @@ AI requests send the selection and extracted nearby context, such as its page, o
 | `A` | Browse explanation history for the current PDF |
 | `I` | Browse conversation history for the current PDF |
 
-Choose **AI** as the text double-click action in Reading settings to trigger an explanation or translation by double-clicking. A middle click on selected text is another explanation trigger.
+Choose **AI** as the double-click action in Settings to trigger an explanation or translation by double-clicking. A middle click on selected text is another explanation trigger.
 
 Asking for an explanation leaves the PDF unchanged. In the explanation, use `j` / `k` to scroll, `c` to choose a highlight color, and `m` to save the answer to the PDF. Saving preserves the note and author on an existing highlight. `Esc` dismisses the explanation. Hover a highlight with a saved explanation to reopen its answer.
 
-For a word or short term, the explanation can include pronunciation and translation. AI Explanation settings provide optional automatic pronunciation with American or British English voices.
+For a word or short term, the explanation can include pronunciation and translation. In Settings, enable automatic pronunciation and choose an American or British accent.
 
 In a conversation, type a follow-up question and press `Enter` to send. Long follow-ups scroll within the input so you can still read the answer above. `Shift-Enter` inserts a newline; `Esc` closes the conversation. Conversations and unsaved explanations are kept for the current app session. Answers saved to highlights are embedded in the PDF and remain available when it is reopened.
 
 ## Settings and updates
 
-**General** contains the interface language, tab restoration, and AI diagnostics. **Reading** contains the default open mode, text double-click action, initial page fit, and default highlight color. **Local Dictionary** contains the dictionary file, automatic pronunciation, and accent. The AI group contains **AI Providers**, **AI Explanation**, and **AI Conversation**. **Shortcuts** contains an in-app key reference. **About & Updates** shows the installed version, its bundled release notes, and update controls; **About Vellum** in the Vellum menu opens this same page. The bundled notes remain available offline.
+Press `Command-,` to open Settings. Click a page in the sidebar or press `Command-F` to search English and Chinese labels, including reader actions. Use `Tab` / `Shift-Tab` to move between controls, the arrow keys to move through choices, `Return` to select and `Esc` to dismiss. The reader’s Vim keys still work in the PDF.
 
-Use `j` / `k` to choose a category in the sidebar. Press `l` or `Enter` to return to the last setting you used on that page. Mouse clicks and native `Tab` navigation share the same focus.
+- **General** and **Reading** cover app and reading preferences. Changes apply directly.
+- **Appearance** lets you choose a theme and customize its palette.
+- **Shortcuts** lists built-in actions. To remap a reader key, choose the key and its new action in the mapping controls.
+- **Dictionary** manages local dictionaries and pronunciation. **AI Assistant** contains **Providers**, **Explanation** and **Conversation**.
+- **Advanced** contains editor and terminal choices, file controls, diagnostics and AI request logs.
+- **About Vellum** shows the installed version, offline release notes and update controls.
 
-| In a settings page | Action |
-| --- | --- |
-| `j` / `k` | Next / previous setting. A group of choices counts as one setting, even when it wraps. |
-| `h` / `l` | Previous / next choice within the setting, without applying it. At the first choice, `h` returns to the sidebar. |
-| `Enter` / `Space` | Apply the focused choice, toggle, or button. |
-| `i` / `Enter` on a field | Start typing. Navigation letters and input methods then work as ordinary text input. |
-| `Esc` | Leave editing on the same field. Outside editing, return directly to the sidebar. |
-| `gg` / `G` | First / last setting, or first / last category in the sidebar. |
+### Optional file editing
 
-For example, in **Reading**, use `h` / `l` to compare opening modes, `Enter` to choose one, or `j` to leave the value alone and move to the zoom setting. In **Shortcuts** and the release notes, `j` / `k` scroll and `gg` / `G` go to the beginning or end. At a scroll edge, press `j` or `k` again to continue to an adjacent setting if there is one.
+Settings works without an external editor. If you prefer one, use **Advanced** to open the configuration, selected theme or prompt files, reveal them in Finder or reload from disk. The editor choice also applies to Markdown notebooks and highlight notes.
+
+Vellum uses your existing `~/.config/vellum/vellum.conf` or creates it from current preferences on first edit. Local previews use a separate Application Support directory. Changes to file-backed settings update the files, and external saves reload automatically. Use local UTF-8 files up to 1 MiB. If validation fails, Vellum reports the error and keeps the last valid settings. Correct the file and save again.
+
+The prompt files are `prompts/explanation.md` and `prompts/conversation.md` beside `vellum.conf`. Opening a missing file for editing exports the current template. API keys, endpoints, model profiles and dictionary locations stay out of `vellum.conf`.
+
+Edit the existing entries instead of duplicating them. Put one name and value on each line, separated by whitespace. Use separate lines for `#` comments. Comment out or delete an option to restore its default. The reader’s color picker and `c` also update `highlight`.
+
+```conf
+editor nvim
+terminal kitty
+zoom page
+restore true
+map q x
+map W gg
+map Z none
+```
+
+`editor system` uses the macOS file association, then the plain-text editor or TextEdit. Other choices are `textedit`, `code` (Visual Studio Code), `zed` and `nvim`. Neovim requires an installed terminal: `kitty` (default), `ghostty` or `wezterm`. Vellum looks for `nvim` on its PATH, in Homebrew and MacPorts locations, and in `~/.local/bin`. If an editor fails to launch, choose **Open in TextEdit** to repair the configuration.
+
+`map` binds one case-sensitive, visible non-digit character to a built-in reader key, `gg`, `gt`, `gT`, `gv`, `gn`, `gN` or `none`. The examples close a tab with `q`, go to the first page with `W` and disable `Z`. Each source appears once; mappings apply once, not recursively. They affect the reader and selections, not modifier shortcuts, the outline, gallery, hints, popovers or text input.
+
+With the built-in theme selected, **Advanced** opens `themes/custom.conf` for editing. Set `theme custom` to activate it or `theme default` to return to the built-in palette. `theme night` loads `themes/night.conf`. Names use up to 64 ASCII letters, digits, hyphens or underscores. Set one color per line, e.g. `background #141820`. The generated file lists the available colors. Missing entries inherit built-in colors; PDF highlights keep their own colors.
+
+### Notifications and updates
 
 Operation feedback appears as a Toast at the top of the window and disappears after a few seconds. It keeps the current keyboard focus, so you can continue reading or typing. Update check results use the same notifications; an error offers a details action. Ongoing update progress and annotation save recovery keep their interaction windows so you can finish or resolve them.
 
 Unavailable keyboard actions explain the reason, such as missing selected text, highlights, a search query, or jump history. Copying text briefly confirms success. Repeating the same notification does not extend its display time. Failed file opens, restores, and reloads report the filename and a confirmed reason; batch failures appear together. Hover over a long message or use accessibility to read its full contents.
 
-Sparkle handles updates, with automatic checks enabled initially. New versions download and prepare in the background. Once ready, choose **Restart and Update** to install immediately, or **Later** to keep reading; a prepared update can also install when you normally quit Vellum. Manual checks in About & Updates or the Vellum menu use the same update window. Choose **Update and Restart** to download, install, and restart in one step. Vellum saves annotations and the reading session before restarting.
+Sparkle handles updates, with automatic checks enabled initially. New versions download and prepare in the background. Once ready, choose **Restart and Update** to install immediately, or **Later** to keep reading; a prepared update can also install when you normally quit Vellum. Manual checks in **About Vellum** or the Vellum menu use the same update window. Choose **Update and Restart** to download, install, and restart in one step. Vellum saves annotations and the reading session before restarting.
 
 A Toast with a green checkmark confirms Vellum is up to date. Scroll long release notes with the keys below; the action buttons stay visible. Press a letter shown on a button to activate it; lowercase and uppercase both work.
 
@@ -327,9 +357,11 @@ A Toast with a green checkmark confirms Vellum is up to date. Scroll long releas
 | `Tab` / `Shift-Tab` | Focus the next / previous button |
 | `Enter` | Activate the focused button, or the primary action if none is focused |
 
-In **Settings → General**, use **Open Log** to inspect AI diagnostics or **Clear Log** to remove all entries. By default, Vellum records only metadata such as the operation, provider format, status code, duration, and error category. It omits endpoint URLs, request headers, executable paths, and raw error messages.
+### AI request logs
 
-For troubleshooting, turn on **Include AI Request and Response Excerpts** to save excerpts from successful AI requests, including local Codex turns. These can contain private document text, prompts, and chat messages. Turning the option off does not erase earlier entries. Clear the log to remove them, including any excerpts saved by older versions. Review the file before sharing it.
+In **Settings → Advanced**, use **Open Log** to inspect AI diagnostics or **Clear Log** to remove all entries. By default, Vellum records only metadata such as the operation, provider format, status code, duration, and error category. It omits endpoint URLs, request headers, executable paths, and raw error messages.
+
+For troubleshooting, enable content logging in **Advanced** to save excerpts from successful AI requests, including local Codex turns. These can contain private document text, prompts, and chat messages. Turning the option off does not erase earlier entries. Clear the log to remove them, including any excerpts saved by older versions. Review the file before sharing it.
 
 Vellum keeps one local file at `~/Library/Application Support/Vellum/Logs/ai-requests.jsonl`. When an entry would exceed the 2 MiB limit, Vellum starts the file over with that entry.
 

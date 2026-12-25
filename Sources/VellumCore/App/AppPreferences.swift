@@ -1,6 +1,9 @@
 import Foundation
 
 public enum AppPreferenceKeys {
+    static let editor = "VellumExternalEditor"
+    static let terminal = "VellumExternalTerminal"
+    static let theme = "VellumTheme"
     public static let appLanguage = "VellumAppLanguage"
     public static let automaticallyCheckForUpdates = "VellumAutomaticallyCheckForUpdates"
     public static let defaultPDFOpenMode = "VellumDefaultOpenMode"
@@ -150,8 +153,8 @@ public enum DoubleClickActionPreference: String, CaseIterable, Identifiable {
 
     public func title(language: AppUILanguage = AppUILanguage.saved()) -> String {
         switch self {
-        case .dictionary: return language.text(.dictionaryTitle)
-        case .ai: return language.text(.ai)
+        case .dictionary: return language.text(.mappingDictionary)
+        case .ai: return language.text(.aiExplanation)
         case .none: return language.text(.doubleClickNone)
         }
     }
@@ -206,9 +209,9 @@ public enum AppPreferences {
             paths = (try? JSONDecoder().decode([String].self, from: Data(pathsJSON.utf8))) ?? []
         }
         var seen = Set<URL>()
-        return paths.filter { !$0.isEmpty }.map {
-            URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath).standardizedFileURL
-        }.filter { seen.insert($0).inserted }
+        // These are MDX files. Inferring directory status may access a protected folder
+        // while the user is only browsing the list in Settings.
+        return paths.filter { !$0.isEmpty }.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: false).standardizedFileURL }.filter { seen.insert($0).inserted }
     }
 
     public static func dictionaryPathsJSON(_ locations: [URL]) -> String {

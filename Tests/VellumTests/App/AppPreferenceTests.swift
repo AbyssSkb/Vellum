@@ -159,7 +159,6 @@ struct AppPreferenceTests {
         #expect(DefaultPDFOpenModePreference.newTabs.title(language: .chinese) == "新标签页")
         #expect(OpenFileZoomPreference.fitWidth.title(language: .chinese) == "适合宽度")
         #expect(AIPronunciationAccentPreference.british.title(language: .chinese) == "英式")
-        #expect(DoubleClickActionPreference.dictionary.title(language: .chinese) == "词典")
         #expect(DoubleClickActionPreference.none.title(language: .english) == "Off")
         #expect(AppUILanguage.english.text(.dictionaryNotFound("test")).contains("test"))
         #expect(AppUILanguage.chinese.text(.dictionaryNoSelection) == "请先选中要查询的单词。")

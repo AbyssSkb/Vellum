@@ -50,7 +50,7 @@ Press `s`, type the beginning of a visible word, then type the letter label over
 
 ## Look up words offline
 
-Press `K` (`Shift-K`) to look up selected text, or choose a word with the same hints as `s` when nothing is selected. You can also set double-clicks to **Dictionary** in **Settings → Reading**. Vellum displays matching entries from local MDict dictionaries in your chosen order, with their original formatting, images, and pronunciation recordings. Vellum starts with no dictionary included or selected. Add and arrange `.mdx` files in **Settings → Local Dictionary**; see the [dictionary setup](docs/USER_GUIDE.md#local-dictionaries) for supported files and controls.
+Press `K` (`Shift-K`) to look up selected text, or choose a word with the same hints as `s` when nothing is selected. You can also enable double-click lookup in Settings. Vellum displays matching entries from local MDict dictionaries in your chosen order, with their original formatting, images, and pronunciation recordings. Vellum comes without dictionaries. Add and arrange `.mdx` files in **Settings → Dictionary**; see [dictionary setup](docs/USER_GUIDE.md#local-dictionaries) for supported files and controls.
 
 ## Experimental AI
 
@@ -83,14 +83,16 @@ AI assistance is optional and experimental. See the [user guide](docs/USER_GUIDE
 | `p` | Label and preview visible internal PDF links; press again to jump |
 | `m`, `c`, `y` | Highlight, change highlight color, copy |
 | `M`, `gn` / `gN` | Search highlights; next / previous highlight |
+| `Shift-Command-N`, `Option-Command-N` | Edit this PDF’s Markdown notebook; view saved notes |
+| `Shift-Command-M` | Edit a selected highlight’s note in your editor |
 
 Letter shortcuts apply to the focused reading surface. The [user guide](docs/USER_GUIDE.md) covers selection, outline folds, focus behavior, and the full shortcut set.
 
 ## Preferences and updates
 
-Settings cover the interface language, how PDFs open, highlights, local dictionaries, session restoration (off by default), and optional AI. Use `j` / `k` to choose a category, then `l` to enter. On a page, `j` / `k` moves between settings and `h` / `l` browses choices without applying them. See the [settings key reference](docs/USER_GUIDE.md#settings-and-updates). **About & Updates** includes the installed version’s release notes offline.
+Press `Command-,` to open Settings. Choose a page in the sidebar or press `Command-F` to search in English or Chinese. Adjust reading preferences, choose a palette in **Appearance**, or browse and remap reader keys in **Shortcuts**. Changes apply directly. If you prefer editing files, **Advanced** keeps [configuration files](docs/USER_GUIDE.md#settings-and-updates) in sync with Settings.
 
-Sparkle handles automatic updates, with checks enabled by default. A new version downloads and prepares in the background, then Vellum offers to restart and update now or install when you normally quit. Manual checks from the Vellum menu or **Settings → About & Updates** use the same update window, with Vim-style release-note scrolling and letter shortcuts shown on its buttons. See the [update controls](docs/USER_GUIDE.md#settings-and-updates).
+Sparkle checks for updates automatically by default. New versions download in the background; restart to update now or install when you quit. **Settings → About Vellum** includes the installed version’s offline release notes. Manual checks use the same [update window](docs/USER_GUIDE.md#settings-and-updates).
 
 ## Build from source
 

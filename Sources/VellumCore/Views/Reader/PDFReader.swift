@@ -8,6 +8,7 @@ struct PDFReader: NSViewRepresentable {
     let document: PDFDocument
     let snapshot: ReaderSnapshot?
     let isActive: Bool
+    var canvasColor = VellumColors.panel
 
     func makeNSView(context: Context) -> PDFReaderContainer {
         PDFReaderContainer()
@@ -15,7 +16,6 @@ struct PDFReader: NSViewRepresentable {
 
     private func makeReader(frame: NSRect) -> VellumPDFView {
         let view = VellumPDFView(frame: frame)
-        view.backgroundColor = VellumColors.panel
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
         view.displaysPageBreaks = true
@@ -43,6 +43,7 @@ struct PDFReader: NSViewRepresentable {
         }
 
         let view = container.reader ?? makeReader(frame: container.bounds)
+        if view.backgroundColor != canvasColor { view.backgroundColor = canvasColor }
         container.isSelected = true
         container.attach(view)
         if view.document !== document {

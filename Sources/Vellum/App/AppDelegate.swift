@@ -5,7 +5,7 @@ import VellumCore
 final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var appState: AppState?
     private lazy var updateChecker = SparkleUpdateController(prepareToTerminate: { [weak self] in
-        self?.appState?.prepareToTerminate() ?? true
+        self?.prepareToTerminate() ?? true
     })
     private var settingsWindowController: SettingsWindowController?
     private var checkForUpdatesObserver: NSObjectProtocol?
@@ -43,8 +43,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
+    private func prepareToTerminate() -> Bool {
+        appState?.prepareToTerminate() ?? true
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        appState?.prepareToTerminate() == false ? .terminateCancel : .terminateNow
+        prepareToTerminate() ? .terminateNow : .terminateCancel
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -71,7 +75,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func openSettings(page: SettingsPage? = nil) {
         if settingsWindowController == nil {
-            settingsWindowController = SettingsWindowController()
+            settingsWindowController = SettingsWindowController { [weak self] in
+                self?.settingsWindowController = nil
+            }
         }
         settingsWindowController?.show(page: page)
     }

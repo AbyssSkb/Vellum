@@ -3,13 +3,14 @@ import SwiftUI
 import VellumCore
 
 @MainActor
-final class SettingsWindowController: NSWindowController {
-    let navigation = SettingsNavigation()
+final class SettingsWindowController: NSWindowController, NSWindowDelegate {
+    private let navigation = SettingsNavigation()
+    private let onClose: () -> Void
 
-    private static let contentSize = NSSize(width: 820, height: 680)
-    private static let minimumContentSize = NSSize(width: 720, height: 560)
+    private static let contentSize = NSSize(width: 820, height: 610)
 
-    init() {
+    init(onClose: @escaping () -> Void) {
+        self.onClose = onClose
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: Self.contentSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -17,23 +18,18 @@ final class SettingsWindowController: NSWindowController {
             defer: false
         )
         window.title = AppUILanguage.saved().text(.settings)
-        window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
-        window.toolbar = nil
         window.isReleasedWhenClosed = false
-        window.isMovableByWindowBackground = true
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.contentMinSize = Self.minimumContentSize
         window.standardWindowButton(.zoomButton)?.isEnabled = true
 
-        let hostingView = NSHostingView(rootView: SettingsRootView(navigation: navigation))
-        hostingView.frame = NSRect(origin: .zero, size: Self.contentSize)
-        hostingView.autoresizingMask = [.width, .height]
-        window.contentView = hostingView
-        window.setContentSize(Self.contentSize)
+        SettingsRootView(navigation: navigation).install(in: window)
 
         super.init(window: window)
+        window.delegate = self
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        navigation.windowClosing()
+        onClose()
     }
 
     required init?(coder: NSCoder) {
@@ -41,12 +37,9 @@ final class SettingsWindowController: NSWindowController {
     }
 
     func show(page: SettingsPage? = nil) {
-        if let page { navigation.selectPage(page) }
-        navigation.focusSidebar()
         guard let window else { return }
-        if !window.isVisible {
-            window.center()
-        }
+        navigation.prepareToShow(page: page)
+        if !window.isVisible { window.center() }
         showWindow(nil)
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)

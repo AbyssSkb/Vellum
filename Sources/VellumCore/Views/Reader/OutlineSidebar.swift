@@ -22,6 +22,10 @@ struct OutlineSidebar: View {
                         appState: appState,
                         language: language
                     )
+                    .onChange(of: VellumColors.theme) {
+                        guard let outline = appState.activeOutlineView else { return }
+                        (outline.delegate as? PDFOutlineView.Coordinator)?.refreshRowAppearance(in: outline)
+                    }
                     if items.isEmpty {
                         OutlinePlaceholder(text: language.text(.noContents))
                             .allowsHitTesting(false)

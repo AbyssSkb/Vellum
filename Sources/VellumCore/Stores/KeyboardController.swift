@@ -20,13 +20,23 @@ extension KeyboardControllerDelegate {
 @MainActor
 final class KeyboardController {
     weak var delegate: KeyboardControllerDelegate?
+    var keyBindings = ReaderKeyBindings() {
+        didSet {
+            guard oldValue != keyBindings else { return }
+            let pressedCode = readerPress?.code
+            cancelInput()
+            // A held key must not start a different action on the next native repeat.
+            if let pressedCode { readerPress = (pressedCode, ReaderKeyBindings.disabled) }
+        }
+    }
 
     private let tabPageOverviewDelay: TimeInterval
     private let installsKeyMonitor: Bool
     private let notificationCenter: NotificationCenter
     nonisolated(unsafe) private var keyMonitor: Any?
     private var vimInput = VimInputController()
-    private var completedSequenceKey: String?
+    private var completedSequenceKeyCode: UInt16?
+    private var readerPress: (code: UInt16, mapping: String?)?
     nonisolated(unsafe) private var heldKeyTimer: Timer?
     nonisolated(unsafe) private var tabPageOverviewTimer: Timer?
     nonisolated(unsafe) private var lifecycleObservers: [NSObjectProtocol] = []
@@ -85,7 +95,7 @@ final class KeyboardController {
             return false
         }
 
-        guard let key = event.charactersIgnoringModifiers, !key.isEmpty else { return false }
+        guard var key = event.charactersIgnoringModifiers, !key.isEmpty else { return false }
         if key == "\t", event.modifierFlags.contains(.shift) {
             cancelInput()
             return false
@@ -96,15 +106,18 @@ final class KeyboardController {
             inputReader = delegate?.activeReaderController
         }
 
-        if let completedSequenceKey, key.lowercased() == completedSequenceKey.lowercased() {
+        defer {
+            if event.type == .keyUp, readerPress?.code == event.keyCode { readerPress = nil }
+        }
+        if completedSequenceKeyCode == event.keyCode {
             if event.type == .keyUp {
-                self.completedSequenceKey = nil
+                self.completedSequenceKeyCode = nil
                 return true
             }
             if event.isARepeat { return true }
         }
         if event.type == .keyDown, !event.isARepeat {
-            completedSequenceKey = nil
+            completedSequenceKeyCode = nil
         }
 
         if inputReader?.isWordJumpActive == true {
@@ -125,7 +138,7 @@ final class KeyboardController {
             stopHeldKeyTimer()
             vimInput.clearPendingInput()
             if event.type == .keyDown, !event.isARepeat, ["p", "x", "\u{1b}", "\r", "\n"].contains(key) {
-                completedSequenceKey = key
+                completedSequenceKeyCode = event.keyCode
             }
             return true
         }
@@ -138,12 +151,35 @@ final class KeyboardController {
             return true
         }
 
+        // Bind only reader input, after modal interactions have seen the original event.
+        // Keep the mapping from key-down even if Shift changes before the release.
+        if event.type == .keyDown, !event.isARepeat || readerPress?.code != event.keyCode {
+            readerPress = (event.keyCode, keyBindings.mappings[key])
+        }
+        if let press = readerPress, press.code == event.keyCode, let target = press.mapping {
+            if target == ReaderKeyBindings.disabled {
+                if event.type == .keyDown, !event.isARepeat {
+                    stopHeldKeyTimer()
+                    vimInput.clearPendingInput()
+                }
+                return true
+            }
+            if let command = ReaderKeyBindings.sequenceCommand(for: target) {
+                if event.type == .keyDown, !event.isARepeat {
+                    _ = applyVimInputAction(vimInput.handleGCommand(command))
+                    completedSequenceKeyCode = event.keyCode
+                }
+                return true
+            }
+            key = target
+        }
+
         if key == "K" {
             stopHeldKeyTimer()
             vimInput.clearPendingInput()
             if event.type == .keyDown, !event.isARepeat {
                 _ = applyVimInputAction(.command(.lookupDictionary))
-                completedSequenceKey = key
+                completedSequenceKeyCode = event.keyCode
             }
             return true
         }
@@ -160,7 +196,7 @@ final class KeyboardController {
                 stopHeldKeyTimer()
                 vimInput.clearPendingInput()
                 _ = reader.vimSwapTextSelectionEndpoint()
-                completedSequenceKey = key
+                completedSequenceKeyCode = event.keyCode
             }
             return true
         }
@@ -171,7 +207,7 @@ final class KeyboardController {
             let count = vimInput.consumeRepeatCount()
             if reader.handleTextSelectionKey(key, eventType: event.type, count: count) {
                 stopHeldKeyTimer()
-                completedSequenceKey = key
+                completedSequenceKeyCode = event.keyCode
                 return true
             }
         }
@@ -185,8 +221,9 @@ final class KeyboardController {
 
         switch event.type {
         case .keyDown:
-            return handleKeyDown(key, isRepeat: event.isARepeat)
+            return handleKeyDown(key, event: event)
         case .keyUp:
+            guard readerPress?.code == event.keyCode else { return false }
             return handleKeyUp(key)
         default:
             return false
@@ -338,7 +375,8 @@ final class KeyboardController {
         return true
     }
 
-    private func handleKeyDown(_ key: String, isRepeat: Bool) -> Bool {
+    private func handleKeyDown(_ key: String, event: NSEvent) -> Bool {
+        let isRepeat = event.isARepeat
         if !VimKeyMap.isContinuousKey(key) {
             stopHeldKeyTimer()
         }
@@ -366,8 +404,8 @@ final class KeyboardController {
         )
         let handled = applyVimInputAction(action)
         if case .command(let command) = action {
-            if case .counted(_, _) = command { completedSequenceKey = key }
-            if completesGSequence { completedSequenceKey = key }
+            if case .counted(_, _) = command { completedSequenceKeyCode = event.keyCode }
+            if completesGSequence { completedSequenceKeyCode = event.keyCode }
         }
         return handled
     }
@@ -541,7 +579,7 @@ final class KeyboardController {
 
     private var hasInputSequence: Bool {
         vimInput.state.pendingKey != nil || !vimInput.state.numericPrefix.isEmpty
-            || vimInput.heldKey != nil || completedSequenceKey != nil || tabPageOverviewArmed || tabPageOverviewActive
+            || vimInput.heldKey != nil || completedSequenceKeyCode != nil || tabPageOverviewArmed || tabPageOverviewActive
             || inputReader?.isWordJumpActive == true
     }
 
@@ -553,7 +591,8 @@ final class KeyboardController {
         }
         stopHeldKeyTimer()
         vimInput.clearPendingInput()
-        completedSequenceKey = nil
+        completedSequenceKeyCode = nil
+        readerPress = nil
         tabPageOverviewTimer?.invalidate()
         tabPageOverviewTimer = nil
         tabPageOverviewArmed = false

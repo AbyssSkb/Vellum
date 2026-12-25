@@ -149,9 +149,12 @@ struct AIProviderPreset: Identifiable, Equatable {
     let id: String
     let name: String
     let summary: String
-    let baseURL: String
+    private let serviceURL: String?
     let defaultModel: String
     let format: AIProviderFormat
+
+    // Listing providers must not check whether a local executable is installed.
+    var baseURL: String { serviceURL ?? Self.defaultCodexExecutablePath }
 
     static let customID = "custom"
 
@@ -160,7 +163,7 @@ struct AIProviderPreset: Identifiable, Equatable {
             id: "openai",
             name: "OpenAI",
             summary: "Official OpenAI API.",
-            baseURL: "https://api.openai.com/v1",
+            serviceURL: "https://api.openai.com/v1",
             defaultModel: "gpt-4.1-mini",
             format: .openAICompatible
         ),
@@ -168,7 +171,7 @@ struct AIProviderPreset: Identifiable, Equatable {
             id: "deepseek",
             name: "DeepSeek",
             summary: "DeepSeek API.",
-            baseURL: "https://api.deepseek.com",
+            serviceURL: "https://api.deepseek.com",
             defaultModel: "deepseek-v4-flash",
             format: .openAICompatible
         ),
@@ -176,7 +179,7 @@ struct AIProviderPreset: Identifiable, Equatable {
             id: "siliconflow",
             name: "SiliconFlow",
             summary: "SiliconFlow API.",
-            baseURL: "https://api.siliconflow.cn/v1",
+            serviceURL: "https://api.siliconflow.cn/v1",
             defaultModel: "deepseek-ai/DeepSeek-V3",
             format: .openAICompatible
         ),
@@ -184,7 +187,7 @@ struct AIProviderPreset: Identifiable, Equatable {
             id: "anthropic",
             name: "Anthropic",
             summary: "Official Claude API.",
-            baseURL: "https://api.anthropic.com/v1",
+            serviceURL: "https://api.anthropic.com/v1",
             defaultModel: "claude-3-5-haiku-latest",
             format: .anthropicMessages
         ),
@@ -192,7 +195,7 @@ struct AIProviderPreset: Identifiable, Equatable {
             id: "codex-cli",
             name: "Codex",
             summary: "Local Codex.",
-            baseURL: Self.defaultCodexExecutablePath,
+            serviceURL: nil,
             defaultModel: "",
             format: .codexCLI
         ),
@@ -200,7 +203,7 @@ struct AIProviderPreset: Identifiable, Equatable {
             id: customID,
             name: "Custom",
             summary: "Any OpenAI-compatible endpoint.",
-            baseURL: AIConfiguration.defaultBaseURL,
+            serviceURL: AIConfiguration.defaultBaseURL,
             defaultModel: AIConfiguration.defaultModel,
             format: .openAICompatible
         )
@@ -211,7 +214,7 @@ struct AIProviderPreset: Identifiable, Equatable {
             ?? presets.first { $0.id == customID }!
     }
 
-    private static var defaultCodexExecutablePath: String {
+    private static let defaultCodexExecutablePath: String = {
         let candidates = [
             "/opt/homebrew/bin/codex",
             "/usr/local/bin/codex",
@@ -219,7 +222,7 @@ struct AIProviderPreset: Identifiable, Equatable {
         ]
         return candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
             ?? "/opt/homebrew/bin/codex"
-    }
+    }()
 }
 
 struct AIConfiguration: Sendable {
@@ -232,14 +235,31 @@ struct AIConfiguration: Sendable {
     let providerFormat: AIProviderFormat
     let reasoningEffort: String?
 
+    static func legacyOwner(defaults: UserDefaults) -> String {
+        defaults.string(forKey: AISettingsKeys.legacyKeyOwner)
+            ?? AIProviderPreset.preset(for: defaults.string(forKey: AISettingsKeys.providerID) ?? "openai").id
+    }
+
+    // Match migration precedence without moving any settings or touching credentials.
+    static func storedAddress(for preset: AIProviderPreset, defaults: UserDefaults = .standard) -> String {
+        if let address = defaults.string(forKey: AISettingsKeys.baseURLKey(for: preset.id)) {
+            return address
+        }
+        if legacyOwner(defaults: defaults) == preset.id,
+           let address = defaults.string(forKey: AISettingsKeys.baseURL)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty {
+            return address
+        }
+        return defaults.string(forKey: AISettingsKeys.conversationBaseURLKey(for: preset.id))?
+            .trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? preset.baseURL
+    }
+
     static func migrateLegacyProviderSettings(
         for preset: AIProviderPreset, defaults: UserDefaults = .standard,
         credentials: any ProviderCredentialStore = KeychainProviderCredentials.shared
     ) throws {
         let globalKeys = [AISettingsKeys.baseURL, AISettingsKeys.model, AISettingsKeys.apiKey]
         let hasGlobal = globalKeys.contains { defaults.object(forKey: $0) != nil }
-        let owner = defaults.string(forKey: AISettingsKeys.legacyKeyOwner)
-            ?? AIProviderPreset.preset(for: defaults.string(forKey: AISettingsKeys.providerID) ?? "openai").id
+        let owner = legacyOwner(defaults: defaults)
         if hasGlobal && defaults.string(forKey: AISettingsKeys.legacyKeyOwner) == nil {
             defaults.set(owner, forKey: AISettingsKeys.legacyKeyOwner)
         }

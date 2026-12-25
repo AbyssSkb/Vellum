@@ -91,27 +91,7 @@ struct VimInputController {
         }
 
         if state.pendingKey == "g" {
-            let pageNumber = state.consumeNumericPrefix()
-            state.clearPendingInput()
-            switch key {
-            case "g":
-                if let pageNumber {
-                    return .command(.jumpToPage(pageNumber))
-                }
-                return .command(.firstPage)
-            case "t":
-                return .command(.nextTab)
-            case "T":
-                return .command(.previousTab)
-            case "v":
-                return .command(.restoreTextSelection)
-            case "n":
-                return .command(.nextHighlight)
-            case "N":
-                return .command(.previousHighlight)
-            default:
-                return .ignored
-            }
+            return handleGCommand(VimKeyMap.gCommand(for: key))
         }
 
         switch key {
@@ -138,6 +118,15 @@ struct VimInputController {
                 hasTextActionTarget: hasTextActionTarget
             )
         }
+    }
+
+    mutating func handleGCommand(_ command: VimCommand?) -> VimInputAction {
+        defer { state.clearPendingInput() }
+        guard let command else { return .ignored }
+        if command == .firstPage, let pageNumber = state.consumeNumericPrefix() {
+            return .command(.jumpToPage(pageNumber))
+        }
+        return .command(command)
     }
 
     private mutating func commandAction(_ command: VimCommand) -> VimInputAction {

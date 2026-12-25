@@ -59,6 +59,18 @@ enum VimKeyMap {
         }
     }
 
+    static func gCommand(for key: String) -> VimCommand? {
+        switch key {
+        case "g": .firstPage
+        case "t": .nextTab
+        case "T": .previousTab
+        case "v": .restoreTextSelection
+        case "n": .nextHighlight
+        case "N": .previousHighlight
+        default: nil
+        }
+    }
+
     static func command(for key: String) -> VimCommand? {
         switch key {
         case "t":

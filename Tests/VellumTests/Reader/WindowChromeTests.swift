@@ -267,14 +267,12 @@ struct WindowChromeTests {
         let host: NSHostingView<AnyView>
         let edgeInset: CGFloat
         var postedMouseEvents: [String] = []
-        private let previousHighlight: Any?
 
         init(width: CGFloat) throws {
             _ = NSApplication.shared
             NSApp.setActivationPolicy(.accessory)
             preferences = try TestPreferences()
             appState = makeTestAppState(defaults: preferences.defaults)
-            previousHighlight = UserDefaults.standard.object(forKey: AppPreferenceKeys.defaultHighlightColor)
             _ = appState.tabStore.openInNewTabs(["Alpha", "Beta"].map { title in
                 let document = PDFDocument()
                 let page = PDFPage()
@@ -347,7 +345,6 @@ struct WindowChromeTests {
             host.rootView = AnyView(EmptyView())
             window.contentView = nil
             window.close()
-            UserDefaults.standard.set(previousHighlight, forKey: AppPreferenceKeys.defaultHighlightColor)
             preferences.cleanup()
         }
     }
