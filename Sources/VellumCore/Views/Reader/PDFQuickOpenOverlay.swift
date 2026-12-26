@@ -86,13 +86,18 @@ struct PDFQuickOpenOverlay: View {
             ScrollView {
                 LazyVStack(spacing: 2) {
                     if let message {
-                        Text(message)
-                            .font(.system(size: 13))
-                            .foregroundStyle(search.failure != nil || search.hasFolderAccessFailure
-                                             ? VellumColors.redColor : VellumColors.mutedColor)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-                            .padding(.horizontal, 12)
+                        Group {
+                            if search.failure != nil || search.hasFolderAccessFailure {
+                                FeedbackLabel(message, kind: search.failure == nil ? .warning : .error)
+                            } else {
+                                Text(verbatim: message)
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(VellumColors.mutedColor)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                        .padding(.horizontal, 12)
                     }
                     ForEach(search.results, id: \.self) { url in
                         Button { open(url) } label: {

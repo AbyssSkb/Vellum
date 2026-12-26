@@ -105,8 +105,82 @@ struct SettingsNavigationTests {
         #expect(navigation.preferences.value(.zoom) == next.value)
         let other = try #require(zooms.first { $0.value != next.value })
         #expect(!navigation.set(.zoom, value: other.value))
-        #expect(navigation.message != nil)
+        #expect(navigation.configuration.diagnostic == navigation.language.text(.configLineError(2, navigation.language.text(.configUnknownKey))))
         #expect(try String(contentsOf: f.file.url, encoding: .utf8) == malformed)
+    }
+
+    @Test
+    func openingSettingsTakesOverTheReaderDiagnosticAndRepairClearsIt() throws {
+        let f = try ConfigurationFixture(contents: "zoom invalid\n")
+        defer { f.cleanup() }
+        let state = AppState(sessionDefaults: f.defaults, keyboardController: KeyboardController(
+            installsKeyMonitor: false, notificationCenter: NotificationCenter()), configuration: f.configuration)
+        let reader = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
+                              styleMask: .titled, backing: .buffered, defer: false)
+        let settings = NSWindow(contentRect: reader.frame, styleMask: .titled, backing: .buffered, defer: false)
+        reader.isReleasedWhenClosed = false
+        settings.isReleasedWhenClosed = false
+        let navigation = SettingsNavigation(configuration: f.configuration)
+        defer { navigation.windowClosing(); settings.close(); reader.close() }
+        func toast(_ window: NSWindow) -> ToastView? {
+            window.contentView?.superview?.subviews.compactMap { $0 as? ToastView }.first
+        }
+        state.readerWindow = reader
+        state.showPendingNotification()
+        #expect(try #require(toast(reader)).message == f.configuration.diagnostic)
+        SettingsRootView(navigation: navigation).install(in: settings)
+        #expect(toast(reader) == nil)
+        try f.file.write("restore broken\n", replacing: "zoom invalid\n")
+        navigation.reloadConfiguration()
+        #expect(f.configuration.diagnostic != nil)
+        #expect(!navigation.set(.zoom, value: "page"))
+        #expect(toast(reader) == nil)
+        #expect(toast(settings) == nil)
+        try f.file.write("zoom page\n", replacing: "restore broken\n")
+        navigation.reloadConfiguration()
+        #expect(f.configuration.diagnostic == nil)
+        #expect(toast(settings)?.kind == .success)
+        #expect(toast(reader) == nil)
+        navigation.windowClosing()
+        try f.file.write("zoom invalid\n", replacing: "zoom page\n")
+        f.configuration.reload()
+        #expect(toast(reader)?.kind == .error)
+        try f.file.write("zoom width\n", replacing: "zoom invalid\n")
+        f.configuration.reload()
+        #expect(toast(reader) == nil)
+    }
+
+    @Test
+    func modelResultsAreShownInSettingsAndInvalidatedWhenTheModelChanges() async throws {
+        let f = try Fixture(width: 820)
+        defer { f.close() }
+        try await f.ready()
+        f.navigation.show(.aiExplanation)
+        f.window.contentView?.layoutSubtreeIfNeeded()
+        f.navigation.focusSearch()
+        let responder = f.window.firstResponder
+        let target = AISettingsTarget(page: .aiExplanation, preferences: f.navigation.preferences)
+        let validation = f.navigation.session.validation(for: target.preset)
+        func current() -> ToastView? {
+            f.window.contentView?.layoutSubtreeIfNeeded()
+            return f.window.contentView?.superview?.subviews.compactMap { $0 as? ToastView }.first
+        }
+        validation.finish(validation.begin(), status: .failure("Model unavailable"))
+        try await waitForTestCondition("The failure appears in the settings window", dispatchAppKitEvents: true) {
+            current()?.message == "Model unavailable"
+        }
+        #expect(current()?.kind == .error)
+        #expect(f.window.firstResponder === responder)
+        validation.finish(validation.begin(), status: .success("Retry succeeded"))
+        try await waitForTestCondition("An immediate retry replaces its own error", timeout: .seconds(1)) {
+            current()?.message == "Retry succeeded"
+        }
+        #expect(f.navigation.set(.explanationModel, value: "different-model"))
+        try await waitForTestCondition("Changing model clears the old result") { current() == nil }
+        validation.finish(validation.begin(), status: .success("Model responded"))
+        try await waitForTestCondition("A fresh result is shown after correcting the model") {
+            current()?.message == "Model responded" && current()?.kind == .success
+        }
     }
 
     @Test
@@ -143,13 +217,34 @@ struct SettingsNavigationTests {
         let original = navigation.preferences.value(.explanationModel)
         navigation.edit(.explanationModel, text: "  ", for: target)
         #expect(!navigation.commitInput())
-        #expect(navigation.message != nil)
+        navigation.edit(.explanationModel, text: "  ", for: target)
+        #expect(navigation.session.input?.text == "  ")
+        #expect(navigation.session.input?.issue == navigation.language.text(.aiMissingModel))
+        #expect(!navigation.commitInput())
         #expect(navigation.preferences.value(.explanationModel) == original)
         navigation.edit(.explanationModel, text: "stale", for: target)
+        #expect(navigation.session.input?.issue == nil)
         try navigation.preferences.set(.explanationProvider, value: "anthropic")
         let newModel = navigation.preferences.value(.explanationModel)
         #expect(!navigation.commitInput())
         #expect(navigation.preferences.value(.explanationModel) == newModel)
+    }
+
+    @Test
+    func rejectedValuesNeverGetSavedOrPreventLeavingTheEditor() throws {
+        let f = try ConfigurationFixture()
+        defer { f.cleanup() }
+        let navigation = SettingsNavigation(configuration: f.configuration)
+        navigation.show(.aiExplanation)
+        let target = AISettingsTarget(page: .aiExplanation, preferences: navigation.preferences)
+        let original = navigation.preferences.value(.explanationLanguage)
+        navigation.edit(.explanationLanguage, text: "", for: target)
+        #expect(!navigation.commitInput())
+        #expect(navigation.session.input?.issue == navigation.language.text(.settingNeedsLanguage))
+        navigation.show(.aiConversation)
+        #expect(navigation.page == .aiConversation)
+        #expect(navigation.session.input == nil)
+        #expect(navigation.preferences.value(.explanationLanguage) == original)
     }
 
     @Test

@@ -79,8 +79,7 @@ struct PDFWordJumpTests {
         let (window, view) = try await makeReader(pages: [[], []])
         defer { view.cancelWordJump(); view.cancelLinkPreview(); window.close() }
         let page = try #require(view.document?.page(at: 0))
-        let probe = try #require(VellumToast.show(AppUILanguage.saved().text(.linkJumpTypeHint),
-                                                   in: window, autoDismiss: false))
+        let probe = try #require(VellumToast.hint(AppUILanguage.saved().text(.linkJumpTypeHint), in: window))
         let toastInView = view.convert(probe.bounds, from: probe)
         probe.dismiss(animated: false)
         let target = NSRect(x: toastInView.midX - 10, y: toastInView.midY - 8, width: 20, height: 16)
@@ -537,6 +536,7 @@ struct PDFWordJumpTests {
         case "viewport": view.setFrameSize(NSSize(width: 700, height: 400)); view.layout()
         case "replacement":
             view.showNotification("Another operation finished")
+            #expect(hint.superview != nil)
             view.cancelWordJump()
         default: view.cancelWordJump()
         }

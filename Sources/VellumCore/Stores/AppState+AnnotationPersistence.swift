@@ -48,17 +48,19 @@ extension AppState {
         guard !persistence.isPresentingRecovery else { return false }
         persistence.isPresentingRecovery = true
         defer { persistence.isPresentingRecovery = false }
+        var copyFailure: String?
         while persistence.hasUnprotectedChanges {
             let language = AppUILanguage.saved()
             let alert = NSAlert()
             alert.alertStyle = .warning
             alert.messageText = language.text(.annotationSaveFailed(document.documentURL?.lastPathComponent ?? "PDF"))
-            alert.informativeText = (persistence.failure ?? .unreadable).message
+            alert.informativeText = copyFailure ?? (persistence.failure ?? .unreadable).message
             alert.addButton(withTitle: language.text(.annotationSaveRetry))
             alert.addButton(withTitle: language.text(.annotationSaveCopy))
             alert.addButton(withTitle: language.text(.cancel))
             switch alert.runModal() {
             case .alertFirstButtonReturn:
+                copyFailure = nil
                 persistence.retry(document)
             case .alertSecondButtonReturn:
                 let panel = NSSavePanel()
@@ -68,12 +70,8 @@ extension AppState {
                 do {
                     try persistence.saveCopy(document, to: url)
                 } catch {
-                    let copyAlert = NSAlert()
-                    copyAlert.alertStyle = .warning
-                    copyAlert.messageText = language.text(.annotationSaveCopyFailed)
-                    copyAlert.informativeText = (error as? PDFAnnotationPersistence.SaveError)?.message ?? error.localizedDescription
-                    copyAlert.addButton(withTitle: language.text(.cancel))
-                    copyAlert.runModal()
+                    let reason = (error as? PDFAnnotationPersistence.SaveError)?.message ?? error.localizedDescription
+                    copyFailure = language.text(.annotationSaveCopyFailed) + "\n" + reason
                 }
             default:
                 return false

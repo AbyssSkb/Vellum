@@ -56,7 +56,6 @@ protocol ReaderController: AnyObject {
     func vimStartAIConversation()
     func vimLookupDictionary()
     func aiExplanationHistoryItems() -> [AIExplanationHistoryItem]
-    func showNotification(_ message: String)
     func restoreAIExplanation(_ item: AIExplanationHistoryItem)
     func restoreAIConversation(_ item: AIConversationHistoryItem)
     func vimZoom(by factor: CGFloat)
@@ -109,8 +108,6 @@ extension ReaderController {
     func aiExplanationHistoryItems() -> [AIExplanationHistoryItem] {
         []
     }
-
-    func showNotification(_ message: String) {}
 
     func restoreAIExplanation(_ item: AIExplanationHistoryItem) {}
 

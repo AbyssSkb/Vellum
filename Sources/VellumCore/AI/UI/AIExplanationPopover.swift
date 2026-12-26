@@ -78,7 +78,7 @@ struct AIExplanationPopoverView: View {
 
     private var autoPronunciationLanguageCode: String? {
         guard kind != .hover,
-              !model.isStreaming,
+              !model.isStreaming, model.requestStatus != .failed,
               AppPreferences.automaticallyPronouncesAIExplanation() else {
             return nil
         }

@@ -45,6 +45,18 @@ struct AIConversationTranscriptTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
+    func longProviderErrorIsReadableInlineWithoutHorizontalScrolling() async throws {
+        let fixture = TranscriptFixture()
+        defer { fixture.close() }
+        let error = "Unavailable: <\(String(repeating: "endpoint", count: 50))>"
+        fixture.webView.render(messages: [], errorMessage: error, thinkingText: "Thinking", followBottom: false)
+        try await fixture.load()
+
+        #expect(try await fixture.webView.evaluateJavaScript("document.querySelector('.error-bubble').textContent") as? String == error)
+        #expect(try await fixture.webView.evaluateJavaScript("document.documentElement.scrollWidth <= window.innerWidth") as? Bool == true)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func pendingUpdatesKeepLatestPayloadAndAnyExplicitFollowRequest() async throws {
         let fixture = TranscriptFixture()
         defer { fixture.close() }

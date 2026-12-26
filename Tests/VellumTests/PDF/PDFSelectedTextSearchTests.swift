@@ -135,6 +135,34 @@ struct PDFSelectedTextSearchTests {
     }
 
     @Test
+    func jumpingToARemovedSearchResultWarnsWithoutMovingFocus() async throws {
+        let document = try makeTextPDF(pages: [
+            [("intro", NSPoint(x: 72, y: 650))],
+            [("alpha", NSPoint(x: 72, y: 650))]
+        ])
+        let (window, view) = try await makeReader(document: document)
+        defer { close(window, view) }
+        let page = try #require(document.page(at: 1))
+        view.setCurrentSelection(try #require(phraseSelections("alpha", on: page).first), animate: false)
+        view.vimSearchSelectedText()
+        let controller = try #require(view.searchController)
+        try await waitForTestCondition("The result is initially available") {
+            !controller.isSearchPending && controller.activeSearchSelection?.string == "alpha"
+        }
+        controller.hideMatches()
+        view.go(to: try #require(document.page(at: 0)))
+        document.removePage(at: 1)
+        let previousDestinationCount = view.jumpBackStack.count
+
+        view.vimSearchNext()
+
+        #expect(currentToast(in: window)?.message == AppUILanguage.saved().text(.searchMatchUnavailable))
+        #expect(currentToast(in: window)?.kind == .warning)
+        #expect(view.jumpBackStack.count == previousDestinationCount)
+        #expect(window.firstResponder === view)
+    }
+
+    @Test
     func unmatchedCrossPageSelectionKeepsReaderFocus() async throws {
         let document = try makeTextPDF(pages: [
             [("alpha", NSPoint(x: 72, y: 650))],
@@ -156,6 +184,7 @@ struct PDFSelectedTextSearchTests {
         }
         #expect(!controller.hasTextTarget)
         #expect(!controller.hasVisibleHighlights)
+        #expect(currentToast(in: window) == nil)
         #expect(view.currentSelection == nil)
         #expect(window.firstResponder === view)
         #expect(view.jumpBackStack.isEmpty)

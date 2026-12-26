@@ -37,6 +37,9 @@ struct FileFeedbackTests {
         #expect(fixture.toasts.first?.message == language.text(.fileOpenFailed(
             name: failedURL.lastPathComponent, reason: reason
         )))
+        #expect(fixture.toasts.first?.subviews.contains { $0 is NSButton } == false)
+        #expect(!fixture.state.hasFileFailureDetails)
+        #expect(fixture.window.attachedSheet == nil)
     }
 
     @Test(arguments: [false, true])
@@ -57,7 +60,10 @@ struct FileFeedbackTests {
         let message = try #require(fixture.toasts.first?.message)
         let language = AppUILanguage.saved()
         #expect(message == language.text(.fileBatchOpenFailed(opened: opened, failed: 2)))
+        #expect(fixture.window.attachedSheet == nil)
+        try fixture.clickViewDetails()
         let details = try fixture.failureDetails()
+        #expect(details.contains(message))
         #expect(details.contains(language.text(.fileOpenFailed(
             name: invalid.lastPathComponent, reason: language.text(.fileUnparseable)
         ))))
@@ -135,12 +141,18 @@ struct FileFeedbackTests {
         let toast = try #require(fixture.toasts.first)
         let language = AppUILanguage.saved()
         #expect(toast.message == language.text(.fileSessionRestoreFailed(restored: allFailed ? 0 : 1, failed: 2)))
-        let details = try fixture.failureDetails()
-        #expect(details.contains(language.text(.fileMissing)))
-        #expect(details.contains(language.text(.fileUnparseable)))
         fixture.state.restorePreviousTabsIfNeeded()
         #expect(fixture.toasts.count == 1)
         #expect(fixture.toasts.first === toast)
+        #expect(fixture.window.attachedSheet == nil)
+        try fixture.clickViewDetails()
+        let details = try fixture.failureDetails()
+        #expect(details.contains(language.text(.fileRestoreFailed(
+            name: "missing.pdf", reason: language.text(.fileMissing)
+        ))))
+        #expect(details.contains(language.text(.fileRestoreFailed(
+            name: "invalid.pdf", reason: language.text(.fileUnparseable)
+        ))))
         fixture.state.saveCurrentSession()
         #expect(AppSessionPersistence.load(defaults: fixture.defaults)?.tabs == session.tabs)
     }
@@ -159,12 +171,15 @@ struct FileFeedbackTests {
         fixture.state.restorePreviousTabsIfNeeded()
         fixture.state.showNotification("Another notification", kind: .info)
 
-        #expect(fixture.state.pendingFileFailureDetails.count == 1)
+        #expect(fixture.state.hasFileFailureDetails)
         fixture.state.readerWindow = fixture.window
-        try await waitForTestCondition("The pending failure sheet appears") {
-            fixture.window.attachedSheet != nil
+        try await waitForTestCondition("The session failure summary reaches the reader") {
+            fixture.toasts.first?.message == AppUILanguage.saved().text(.fileSessionRestoreFailed(restored: 0, failed: 2))
         }
+        #expect(fixture.window.attachedSheet == nil)
+        try fixture.clickViewDetails()
         let details = try fixture.failureDetails()
+        #expect(details.contains("another.pdf"))
         #expect(details.contains("missing.pdf"))
         #expect(details.contains(AppUILanguage.saved().text(.fileMissing)))
     }
@@ -186,7 +201,8 @@ struct FileFeedbackTests {
             name: "missing.pdf", reason: language.text(.fileMissing)
         )))
         #expect(fixture.window.attachedSheet == nil)
-        #expect(fixture.state.pendingFileFailureDetails.isEmpty)
+        #expect(fixture.toasts.first?.subviews.contains { $0 is NSButton } == false)
+        #expect(!fixture.state.hasFileFailureDetails)
         #expect(fixture.state.unresolvedSession?.tabs == [missing])
     }
 
@@ -196,6 +212,7 @@ struct FileFeedbackTests {
         defer { fixture.cleanUp() }
         let urls = (0..<40).map { fixture.url("missing-\($0).pdf") }
         fixture.state.openInNewTabs(urls: urls)
+        try fixture.clickViewDetails()
 
         let text = try fixture.failureDetailsView()
         let layout = try #require(text.layoutManager)
@@ -215,7 +232,7 @@ struct FileFeedbackTests {
     }
 
     @Test
-    func queuedFailureSheetsRemainAvailableAndRestoreFocus() async throws {
+    func fileMenuReviewsPendingBatchesAfterExpiryAndEscapeRestoresFocus() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }
         let field = NSTextField(string: "reader focus")
@@ -225,113 +242,149 @@ struct FileFeedbackTests {
         fixture.state.readerWindow = nil
         fixture.state.openInNewTabs(urls: [fixture.url("first-a.pdf"), fixture.url("first-b.pdf")])
         fixture.state.openInNewTabs(urls: [fixture.url("second-a.pdf"), fixture.url("second-b.pdf")])
-        #expect(fixture.state.pendingFileFailureDetails.count == 2)
 
         fixture.state.readerWindow = fixture.window
-        fixture.state.showPendingFileFailureDetails()
-        let first = try #require(fixture.window.attachedSheet)
-        #expect(try fixture.failureDetails().contains("first-a.pdf"))
-        let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-                                                  timestamp: 0, windowNumber: first.windowNumber, context: nil,
-                                                  characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
-                                                  isARepeat: false, keyCode: 53))
-        first.sendEvent(event)
-        try await waitForTestCondition("The next failure sheet appears") {
-            fixture.window.attachedSheet != nil && fixture.window.attachedSheet !== first
-        }
-        let second = try #require(fixture.window.attachedSheet)
-        #expect(try fixture.failureDetails().contains("second-a.pdf"))
-        let escapeEvent = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-                                                        timestamp: 0, windowNumber: second.windowNumber, context: nil,
-                                                        characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
-                                                        isARepeat: false, keyCode: 53))
-        second.sendEvent(escapeEvent)
-        try await waitForTestCondition("The failure sheets close") { fixture.window.attachedSheet == nil }
+        try await waitForTestCondition("The queued failure summary appears") { !fixture.toasts.isEmpty }
         #expect(fixture.window.firstResponder === originalFocus)
+        #expect(fixture.window.attachedSheet == nil)
+        let toast = try #require(fixture.toasts.first)
+        toast.scheduleDismiss(after: 0.01)
+        try await waitForTestCondition("The summary expires") { fixture.toasts.isEmpty }
+
+        #expect(fixture.state.hasFileFailureDetails)
+        fixture.state.showFileFailureDetails()
+        let details = try fixture.failureDetails()
+        #expect(details.contains("first-a.pdf"))
+        #expect(details.contains("first-b.pdf"))
+        #expect(details.contains("second-a.pdf"))
+        #expect(details.contains("second-b.pdf"))
+        try await fixture.escapeDetails()
+        #expect(fixture.window.firstResponder === originalFocus)
+        #expect(!fixture.state.hasFileFailureDetails)
     }
 
     @Test
-    func failureDetailsWaitForAnExistingSheet() async throws {
+    func newBatchesDuringReviewNeedAnotherExplicitRequest() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        fixture.state.openInNewTabs(urls: [fixture.url("first-a.pdf"), fixture.url("first-b.pdf")])
+        try fixture.clickViewDetails()
+        fixture.state.openInNewTabs(urls: [fixture.url("second-a.pdf"), fixture.url("second-b.pdf")])
+        let details = try fixture.failureDetails()
+        #expect(details.contains("first-a.pdf"))
+        #expect(!details.contains("second-a.pdf"))
+        try await fixture.escapeDetails()
+
+        #expect(fixture.state.hasFileFailureDetails)
+        fixture.state.showFileFailureDetails()
+        let remaining = try fixture.failureDetails()
+        #expect(!remaining.contains("first-a.pdf"))
+        #expect(remaining.contains("second-a.pdf"))
+    }
+
+    @Test
+    func staleToastCannotOpenNewerUnrelatedFailures() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        fixture.state.openInNewTabs(urls: [fixture.url("old-a.pdf"), fixture.url("old-b.pdf")])
+        let oldToast = try #require(fixture.toasts.first)
+        let oldButton = try fixture.detailsButton()
+        fixture.state.showFileFailureDetails()
+        #expect(fixture.toasts.isEmpty)
+        try await fixture.escapeDetails()
+        fixture.state.openInNewTabs(urls: [fixture.url("one.pdf"), fixture.url("two.pdf"), fixture.url("three.pdf")])
+        withExtendedLifetime(oldToast) { oldButton.performClick(nil) }
+        #expect(fixture.window.attachedSheet == nil)
+        try fixture.clickViewDetails()
+        #expect(try fixture.failureDetails().contains("three.pdf"))
+    }
+
+    @Test
+    func repeatedFailuresRetainTheMostRecentCompleteBatches() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        fixture.state.readerWindow = nil
+        let limit = AppState.FileFailureReport.retentionLimit
+        for i in 0...limit {
+            fixture.state.openInNewTabs(urls: [fixture.url("a-\(i).pdf"), fixture.url("b-\(i).pdf")])
+        }
+        fixture.state.readerWindow = fixture.window
+        try await waitForTestCondition("The latest summary appears") { !fixture.toasts.isEmpty }
+        try fixture.clickViewDetails()
+        let details = try fixture.failureDetails()
+        #expect(!details.contains("a-0.pdf"))
+        for i in 1...limit {
+            #expect(details.contains("a-\(i).pdf"))
+            #expect(details.contains("b-\(i).pdf"))
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func onlyRequestedFailureDetailsWaitForAnExistingSheet(requested: Bool) async throws {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }
         let otherSheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
                                   styleMask: .titled, backing: .buffered, defer: false)
         fixture.window.beginSheet(otherSheet, completionHandler: nil)
         fixture.state.openInNewTabs(urls: [fixture.url("first.pdf"), fixture.url("second.pdf")])
+        if requested { fixture.state.showFileFailureDetails() }
         #expect(fixture.window.attachedSheet === otherSheet)
         fixture.window.endSheet(otherSheet)
-        try await waitForTestCondition("The queued failure details appear") {
-            fixture.window.attachedSheet != nil && fixture.window.attachedSheet !== otherSheet
+        if requested {
+            try await waitForTestCondition("The requested report appears once the reader is free") {
+                fixture.window.attachedSheet != nil && fixture.window.attachedSheet !== otherSheet
+            }
+        } else {
+            try await waitForTestCondition("The existing sheet closes") { fixture.window.attachedSheet == nil }
+            await Task.yield()
+            #expect(fixture.window.attachedSheet == nil)
+            try fixture.clickViewDetails()
         }
         #expect(try fixture.failureDetails().contains("first.pdf"))
     }
 
     @Test
-    func pendingFailureDetailsFollowAReplacementWindow() async throws {
+    func replacingReaderCancelsQueuedPresentationButKeepsReport() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }
         let oldSheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
                                 styleMask: .titled, backing: .buffered, defer: false)
         fixture.window.beginSheet(oldSheet, completionHandler: nil)
         fixture.state.openInNewTabs(urls: [fixture.url("first.pdf"), fixture.url("second.pdf")])
-        let replacement = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
-                                   styleMask: .titled, backing: .buffered, defer: false)
-        replacement.isReleasedWhenClosed = false
-        defer {
-            if let sheet = replacement.attachedSheet { replacement.endSheet(sheet) }
-            replacement.close()
-        }
+        fixture.state.showFileFailureDetails()
+        let replacement = Fixture.makeWindow()
+        defer { Fixture.closeWindow(replacement) }
         fixture.state.readerWindow = replacement
         fixture.window.endSheet(oldSheet)
         fixture.window.close()
-        try await waitForTestCondition("Pending failure details follow the replacement window") {
-            replacement.attachedSheet != nil
-        }
+        await Task.yield()
+        #expect(replacement.attachedSheet == nil)
+        #expect(fixture.state.hasFileFailureDetails)
+        fixture.state.showFileFailureDetails()
+        #expect(try fixture.failureDetails(in: replacement).contains("second.pdf"))
     }
 
-    @Test
-    func visibleFailureDetailsFollowAReplacementWindow() async throws {
+    @Test(arguments: [false, true])
+    func interruptedReviewRemainsAvailableWithoutOpeningOnReplacement(closeReader: Bool) async throws {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }
         fixture.state.openInNewTabs(urls: [fixture.url("first.pdf"), fixture.url("second.pdf")])
+        try fixture.clickViewDetails()
         #expect(try fixture.failureDetails().contains("first.pdf"))
-        let replacement = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
-                                   styleMask: .titled, backing: .buffered, defer: false)
-        replacement.isReleasedWhenClosed = false
-        defer {
-            if let sheet = replacement.attachedSheet { replacement.endSheet(sheet) }
-            replacement.close()
+        if closeReader {
+            fixture.window.close()
+            try await waitForTestCondition("The closed reader releases its window") {
+                fixture.state.readerWindow == nil
+            }
         }
+        let replacement = Fixture.makeWindow()
+        defer { Fixture.closeWindow(replacement) }
         fixture.state.readerWindow = replacement
-        try await waitForTestCondition("The open failure details follow the replacement window") {
-            replacement.attachedSheet != nil
-        }
-        #expect(fixture.window.attachedSheet == nil)
-        #expect(fixture.state.pendingFileFailureDetails.first?.details.contains("first.pdf") == true)
-    }
-
-    @Test
-    func closingReaderKeepsVisibleFailureDetailsForTheNextWindow() async throws {
-        let fixture = try Fixture()
-        defer { fixture.cleanUp() }
-        fixture.state.openInNewTabs(urls: [fixture.url("first.pdf"), fixture.url("second.pdf")])
-        _ = try #require(fixture.window.attachedSheet)
-        fixture.window.close()
-        try await waitForTestCondition("The closed reader releases its window") {
-            fixture.state.readerWindow == nil
-        }
-        #expect(fixture.state.pendingFileFailureDetails.first?.details.contains("first.pdf") == true)
-        let replacement = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
-                                   styleMask: .titled, backing: .buffered, defer: false)
-        replacement.isReleasedWhenClosed = false
-        defer {
-            if let sheet = replacement.attachedSheet { replacement.endSheet(sheet) }
-            replacement.close()
-        }
-        fixture.state.readerWindow = replacement
-        try await waitForTestCondition("The next reader receives the failure details") {
-            replacement.attachedSheet != nil
-        }
+        try await waitForTestCondition("The old reader releases the report") { fixture.window.attachedSheet == nil }
+        #expect(replacement.attachedSheet == nil)
+        #expect(fixture.state.hasFileFailureDetails)
+        fixture.state.showFileFailureDetails()
+        #expect(try fixture.failureDetails(in: replacement).contains("first.pdf"))
     }
 
     @MainActor
@@ -346,9 +399,7 @@ struct FileFeedbackTests {
             _ = NSApplication.shared
             directory = FileManager.default.temporaryDirectory.appendingPathComponent("vellum-feedback-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
-                              styleMask: .titled, backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
+            window = Self.makeWindow()
             suiteName = "Vellum.FileFeedbackTests.\(UUID().uuidString)"
             defaults = try #require(UserDefaults(suiteName: suiteName))
             state = makeTestAppState(defaults: defaults)
@@ -359,8 +410,40 @@ struct FileFeedbackTests {
             window.contentView?.superview?.subviews.compactMap { $0 as? ToastView } ?? []
         }
 
-        func failureDetailsView() throws -> NSTextView {
+        static func makeWindow() -> NSWindow {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
+                                  styleMask: .titled, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            return window
+        }
+
+        func detailsButton() throws -> NSButton {
+            let toast = try #require(toasts.first)
+            #expect(toast.kind == .error)
+            let button = try #require(toast.subviews.compactMap { $0 as? NSButton }.first)
+            #expect(button.title == AppUILanguage.saved().text(.viewDetails))
+            return button
+        }
+
+        func clickViewDetails() throws {
+            try detailsButton().performClick(nil)
+            #expect(toasts.isEmpty)
+        }
+
+        func escapeDetails() async throws {
             let sheet = try #require(window.attachedSheet)
+            let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                                      timestamp: 0, windowNumber: sheet.windowNumber, context: nil,
+                                                      characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                                                      isARepeat: false, keyCode: 53))
+            sheet.sendEvent(event)
+            try await waitForTestCondition("Escape closes the report") {
+                window.attachedSheet == nil && state.fileFailureDetailsSheet == nil
+            }
+        }
+
+        func failureDetailsView(in reader: NSWindow? = nil) throws -> NSTextView {
+            let sheet = try #require((reader ?? window).attachedSheet)
             sheet.contentView?.layoutSubtreeIfNeeded()
             func descendants(_ view: NSView) -> [NSView] {
                 [view] + view.subviews.flatMap(descendants)
@@ -369,10 +452,11 @@ struct FileFeedbackTests {
             let text = try #require(views.compactMap { $0 as? NSTextView }.first)
             #expect(text.enclosingScrollView?.hasVerticalScroller == true)
             #expect(!text.isEditable)
+            #expect(text.isSelectable)
             return text
         }
 
-        func failureDetails() throws -> String { try failureDetailsView().string }
+        func failureDetails(in reader: NSWindow? = nil) throws -> String { try failureDetailsView(in: reader).string }
 
         func url(_ name: String) -> URL { directory.appendingPathComponent(name) }
 
@@ -384,9 +468,13 @@ struct FileFeedbackTests {
             try #require(document.dataRepresentation()).write(to: url, options: .atomic)
         }
 
-        func cleanUp() {
+        static func closeWindow(_ window: NSWindow) {
             if let sheet = window.attachedSheet { window.endSheet(sheet) }
             window.close()
+        }
+
+        func cleanUp() {
+            Self.closeWindow(window)
             defaults.removePersistentDomain(forName: suiteName)
             try? FileManager.default.removeItem(at: directory)
         }

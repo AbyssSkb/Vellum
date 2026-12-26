@@ -342,15 +342,11 @@ final class VellumPDFView: PDFView {
             return
         }
 
-        NSPasteboard.general.clearContents()
-        guard NSPasteboard.general.setString(selectedText, forType: .string) else {
-            showNotification(AppUILanguage.saved().text(.textCopyFailed), kind: .error)
-            return
-        }
-        if selectionText != nil {
+        let result = NSPasteboard.general.copyText(selectedText, confirmation: .textCopied, language: .saved())
+        if result.kind == .success, selectionText != nil {
             clearTextSelectionForVimNavigation()
         }
-        showNotification(AppUILanguage.saved().text(.textCopied), kind: .success)
+        VellumToast.show(result, in: window)
     }
 
     override func keyDown(with event: NSEvent) {

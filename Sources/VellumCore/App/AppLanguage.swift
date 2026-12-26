@@ -158,6 +158,8 @@ public enum AppText {
     case aiEditorRetry
     case aiConnectionGroup
     case aiChecksGroup
+    case aiCheckPassed
+    case aiCheckFailed
     case aiEdit
     case aiKeyHint
     case aiUseDefault
@@ -302,6 +304,7 @@ public enum AppText {
     case configReload
     case configReloaded
     case configReveal
+    case configRevealFailed
     case configExternal
     case configHighlightNotSaved
     case defaultOpenMode
@@ -457,6 +460,8 @@ public enum AppText {
     case textCopyFailed
     case noSearchQuery
     case noSearchMatch
+    case searchMatchUnavailable
+    case pronunciationUnavailable
     case noEarlierReadingPosition
     case noLaterReadingPosition
     case pageNumberOutOfRange(Int)
@@ -470,6 +475,10 @@ public enum AppText {
     case fileRestoreFailed(name: String, reason: String)
     case fileBatchOpenFailed(opened: Int, failed: Int)
     case fileSessionRestoreFailed(restored: Int, failed: Int)
+    case viewDetails
+    case errorDetails
+    case fileFailureReport
+    case fileFailureDetails
     case closeFileFailureDetails
     case aiLogOpenRejected
     case highlightWithoutText
@@ -637,6 +646,8 @@ public extension AppText {
         case .aiEditorRetry: return "Try Again"
         case .aiConnectionGroup: return "Connection"
         case .aiChecksGroup: return "Connection checks"
+        case .aiCheckPassed: return "Last check passed"
+        case .aiCheckFailed: return "Last check failed"
         case .aiEdit: return "Edit…"
         case .aiKeyHint: return "Keys are stored in Keychain for each server."
         case .aiUseDefault: return "Use Default"
@@ -751,6 +762,7 @@ public extension AppText {
         case .configMissingTheme(let name): return "Couldn’t find themes/\(name).conf. Use Edit Theme File to create it."
         case .configLastValid: return "The last valid settings are still in use."
         case .configOpenTextEdit: return "Open in TextEdit"
+        case .configRevealFailed: return "Could not open the configuration folder in Finder."
         case .themeUnknownColor(let names): return "Unknown theme color. Choose from: \(names)."
         case .themeExpectedColor(let name): return "Use \(name) followed by a color in #RRGGBB format."
         case .externalEditorUnreadable: return "Choose a readable local text file."
@@ -955,6 +967,8 @@ public extension AppText {
         case .textCopyFailed: return "Could not copy text to clipboard"
         case .noSearchQuery: return "No active search"
         case .noSearchMatch: return "No search match to select"
+        case .searchMatchUnavailable: return "This search result is no longer available"
+        case .pronunciationUnavailable: return "No text to pronounce"
         case .noEarlierReadingPosition: return "No earlier reading position"
         case .noLaterReadingPosition: return "No later reading position"
         case .pageNumberOutOfRange(let count): return "Page out of range · \(count) pages"
@@ -966,8 +980,16 @@ public extension AppText {
         case .fileOpenFailed(let name, let reason): return "Could not open “\(name)”: \(reason)"
         case .fileReloadFailed(let name, let reason): return "Could not reload “\(name)”: \(reason). The previously opened version is still displayed."
         case .fileRestoreFailed(let name, let reason): return "Could not restore “\(name)”: \(reason)"
-        case .fileBatchOpenFailed(let opened, let failed): return "Opened \(opened) files; \(failed) files could not be opened"
-        case .fileSessionRestoreFailed(let restored, let failed): return "Restored \(restored) tabs; \(failed) tabs could not be restored"
+        case .fileBatchOpenFailed(let opened, let failed):
+            let failure = "Could not open \(failed) " + (failed == 1 ? "file" : "files")
+            return opened == 0 ? failure : "Opened \(opened) " + (opened == 1 ? "file" : "files") + ". " + failure
+        case .fileSessionRestoreFailed(let restored, let failed):
+            let failure = "Could not restore \(failed) " + (failed == 1 ? "tab" : "tabs")
+            return restored == 0 ? failure : "Restored \(restored) " + (restored == 1 ? "tab" : "tabs") + ". " + failure
+        case .viewDetails: return "View Details"
+        case .errorDetails: return "Error Details"
+        case .fileFailureReport: return "File Opening Errors"
+        case .fileFailureDetails: return AppUILanguage.english.text(.fileFailureReport) + "…"
         case .closeFileFailureDetails: return "Close"
         case .aiLogOpenRejected: return "The system could not open the log file"
         case .highlightWithoutText: return "Highlight without extractable text"
@@ -1134,6 +1156,8 @@ public extension AppText {
         case .aiEditorRetry: return "重试"
         case .aiConnectionGroup: return "连接"
         case .aiChecksGroup: return "连接检查"
+        case .aiCheckPassed: return "上次检查通过"
+        case .aiCheckFailed: return "上次检查失败"
         case .aiEdit: return "编辑…"
         case .aiKeyHint: return "不同服务器的密钥分别保存在钥匙串中。"
         case .aiUseDefault: return "使用默认值"
@@ -1248,6 +1272,7 @@ public extension AppText {
         case .configMissingTheme(let name): return "找不到 themes/\(name).conf。可以用「编辑主题文件」创建。"
         case .configLastValid: return "仍在使用上次有效的配置。"
         case .configOpenTextEdit: return "用文本编辑打开"
+        case .configRevealFailed: return "无法在访达中打开配置文件夹。"
         case .themeUnknownColor(let names): return "未知主题颜色。可选颜色：\(names)。"
         case .themeExpectedColor(let name): return "请在 \(name) 后填写 #RRGGBB 格式的颜色值。"
         case .externalEditorUnreadable: return "请选择可读取的本地文本文件。"
@@ -1449,9 +1474,11 @@ public extension AppText {
         case .noTextToSearch: return "请先选择要搜索的文字"
         case .noPreviousTextSelection: return "没有可恢复的选区"
         case .textCopied: return "已复制所选文字"
-        case .textCopyFailed: return "剪贴板无法写入所选文字"
+        case .textCopyFailed: return "无法将文字复制到剪贴板"
         case .noSearchQuery: return "尚未开始搜索"
         case .noSearchMatch: return "没有可选中的搜索结果"
+        case .searchMatchUnavailable: return "无法定位这条搜索结果"
+        case .pronunciationUnavailable: return "没有可朗读的文字"
         case .noEarlierReadingPosition: return "没有更早的阅读位置"
         case .noLaterReadingPosition: return "没有更新的阅读位置"
         case .pageNumberOutOfRange(let count): return "页码超出范围 · 共 \(count) 页"
@@ -1463,8 +1490,14 @@ public extension AppText {
         case .fileOpenFailed(let name, let reason): return "无法打开「\(name)」：\(reason)"
         case .fileReloadFailed(let name, let reason): return "无法重新载入「\(name)」：\(reason)，当前仍显示先前打开的版本"
         case .fileRestoreFailed(let name, let reason): return "无法恢复「\(name)」：\(reason)"
-        case .fileBatchOpenFailed(let opened, let failed): return "已打开 \(opened) 个文件，另有 \(failed) 个无法打开"
-        case .fileSessionRestoreFailed(let restored, let failed): return "已恢复 \(restored) 个标签页，另有 \(failed) 个无法恢复"
+        case .fileBatchOpenFailed(let opened, let failed):
+            return opened == 0 ? "无法打开 \(failed) 个文件" : "已打开 \(opened) 个文件，另有 \(failed) 个无法打开"
+        case .fileSessionRestoreFailed(let restored, let failed):
+            return restored == 0 ? "无法恢复 \(failed) 个标签页" : "已恢复 \(restored) 个标签页，另有 \(failed) 个无法恢复"
+        case .viewDetails: return "查看详情"
+        case .errorDetails: return "错误详情"
+        case .fileFailureReport: return "文件打开失败详情"
+        case .fileFailureDetails: return AppUILanguage.chinese.text(.fileFailureReport) + "…"
         case .closeFileFailureDetails: return "关闭"
         case .aiLogOpenRejected: return "系统无法打开日志文件"
         case .highlightWithoutText: return "无可提取文字的高亮"

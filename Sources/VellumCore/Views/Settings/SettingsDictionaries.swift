@@ -80,12 +80,15 @@ extension SettingsNavigation {
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         let code = passcode.stringValue
         let id = userID.stringValue
-        Task {
+        let language = language
+        Task { [weak window] in
             do {
                 try await DictionaryStore.shared.setPasscode(registrationCode: code, userID: id, at: url)
                 DictionaryPopoverView.reusable = nil
-                if let window { VellumToast.show(language.text(.dictionaryPasscodeSet), kind: .success, in: window) }
-            } catch { message = language.text(.dictionaryPasscodeInvalid) }
+                VellumToast.show(language.text(.dictionaryPasscodeSet), kind: .success, in: window)
+            } catch {
+                VellumToast.show(language.text(.dictionaryPasscodeInvalid), kind: .error, in: window)
+            }
         }
     }
 }

@@ -10,7 +10,7 @@ final class DictionaryPopoverView: NSView, DictionaryLookupPage, WKNavigationDel
 
     var onDismiss: (() -> Void)?
     var onLookupMiss: ((String) -> Void)?
-    var onLookupError: ((String, Bool) -> Void)?
+    var onLookupError: ((ToastMessage, Bool) -> Void)?
     var onPreferredHeightChange: ((CGFloat) -> Void)?
     var onLoadingChange: ((Bool) -> Void)?
     var onLinkedWord: ((String, String?, URL?) -> Void)?
@@ -20,7 +20,7 @@ final class DictionaryPopoverView: NSView, DictionaryLookupPage, WKNavigationDel
     var allowsEntryActions = true
     var hasPresentedEntry: Bool { presentedEntry != nil }
     var webViewCount: Int { 1 }
-    var failureMessage: String? { model.message }
+    var failureMessage: ToastMessage? { model.message }
     var onPlay: (() -> Void)?
     var onEditingBegan: (() -> Void)?
     var automaticallyPlays = true
@@ -132,13 +132,13 @@ final class DictionaryPopoverView: NSView, DictionaryLookupPage, WKNavigationDel
         didAutoPronounce = false
         pendingAnchor = anchor
         guard !word.isEmpty else {
-            showMessage(language.text(.dictionaryNoSelection))
+            showMessage(ToastMessage(language.text(.dictionaryNoSelection), kind: .warning))
             return
         }
         model.message = nil
         let id = lookupID
         guard let location = configuredLocation ?? source ?? AppPreferences.dictionaryLocation() else {
-            showMessage(language.text(.dictionaryUnavailable))
+            showMessage(ToastMessage(language.text(.dictionaryUnavailable), kind: .warning))
             return
         }
         self.location = location
@@ -150,7 +150,7 @@ final class DictionaryPopoverView: NSView, DictionaryLookupPage, WKNavigationDel
                     if let onLookupMiss = self.onLookupMiss {
                         onLookupMiss(word)
                     } else {
-                        self.showMessage(self.language.text(.dictionaryNotFound(word)))
+                        self.showMessage(ToastMessage(self.language.text(.dictionaryNotFound(word)), kind: .warning))
                     }
                     return
                 }
@@ -333,14 +333,17 @@ final class DictionaryPopoverView: NSView, DictionaryLookupPage, WKNavigationDel
         }
         let id = lookupID
         let audio = audioGeneration
-        webView.evaluateJavaScript(DictionaryPage.pronunciationScript) { [weak self] result, _ in
+        preferredPronunciation { [weak self] link in
             guard let self, self.lookupID == id, self.audioGeneration == audio else { return }
             if automatically {
                 guard AppPreferences.automaticallyPronouncesDictionary(), !self.didAutoPronounce else { return }
             }
-            let links = result as? [String: String] ?? [:]
             self.didAutoPronounce = true
-            self.pronounce(links: links)
+            if let link {
+                self.playPronunciation(link, automatically: automatically)
+            } else if !automatically {
+                self.reportPronunciationUnavailable()
+            }
         }
     }
 
@@ -353,14 +356,16 @@ final class DictionaryPopoverView: NSView, DictionaryLookupPage, WKNavigationDel
         }
     }
 
-    func playPronunciation(_ raw: String) {
-        guard let link = DictionaryPage.link(raw), link.kind == "sound" else { return }
-        setAudioStatus(nil)
-        play(link.value)
+    func playPronunciation(_ raw: String, automatically: Bool) {
+        guard let link = DictionaryPage.link(raw), link.kind == "sound" else {
+            if !automatically { reportPronunciationUnavailable() }
+            return
+        }
+        play(link.value, automatically: automatically)
     }
 
     func reportPronunciationUnavailable() {
-        setAudioStatus(language.text(.dictionaryAudioUnavailable))
+        setAudioStatus(ToastMessage(language.text(.dictionaryAudioUnavailable), kind: .warning))
     }
 
     func stopAudio() {
@@ -424,21 +429,11 @@ final class DictionaryPopoverView: NSView, DictionaryLookupPage, WKNavigationDel
         if link.kind == "entry" {
             onLinkedWord?(link.value, link.anchor, location)
         } else {
-            play(link.value)
+            play(link.value, automatically: false)
         }
     }
 
-    private func pronounce(links: [String: String]) {
-        let accent = AppPreferences.dictionaryPronunciationAccent()
-        if let raw = links[accent.rawValue], let link = DictionaryPage.link(raw) {
-            setAudioStatus(nil)
-            play(link.value)
-        } else {
-            setAudioStatus(language.text(.dictionaryAudioUnavailable))
-        }
-    }
-
-    private func play(_ path: String) {
+    private func play(_ path: String, automatically: Bool) {
         onPlay?()
         audioTask?.cancel()
         player?.stop()
@@ -454,13 +449,15 @@ final class DictionaryPopoverView: NSView, DictionaryLookupPage, WKNavigationDel
                 let player = try AVAudioPlayer(data: data)
                 self.player = player
                 guard player.play() else { throw URLError(.cannotDecodeContentData) }
+                if self.model.audioStatus != nil { self.setAudioStatus(nil) }
             } catch {
                 guard !Task.isCancelled, let self, self.lookupID == id else { return }
                 switch error as? DictionaryError {
                 case .dictionaryPasscodeRequired, .invalidDictionaryPasscode:
                     self.setAudioStatus(self.message(for: error))
                 default:
-                    self.setAudioStatus(self.language.text(.dictionaryAudioUnavailable))
+                    guard !automatically else { return }
+                    self.setAudioStatus(ToastMessage(self.language.text(.dictionaryAudioUnavailable), kind: .error))
                 }
             }
         }
@@ -468,10 +465,10 @@ final class DictionaryPopoverView: NSView, DictionaryLookupPage, WKNavigationDel
 
     private func navigationFailed(_ error: Error) {
         guard (error as NSError).code != NSURLErrorCancelled else { return }
-        showMessage(language.text(.dictionaryDamaged))
+        showMessage(ToastMessage(language.text(.dictionaryDamaged), kind: .error))
     }
 
-    private func showMessage(_ message: String) {
+    private func showMessage(_ message: ToastMessage) {
         model.isLoading = false
         model.message = message
         contentHeight = nil
@@ -479,26 +476,32 @@ final class DictionaryPopoverView: NSView, DictionaryLookupPage, WKNavigationDel
         onLoadingChange?(false)
     }
 
-    private func setAudioStatus(_ status: String?) {
+    private func setAudioStatus(_ status: ToastMessage?) {
         model.audioStatus = status
         updatePreferredHeight()
     }
 
     private func updatePreferredHeight() {
-        let height = contentHeight.map { max(100, ceil($0) + (configuredLocation == nil ? 43 : 33)) + (model.resourceStatus == nil && model.audioStatus == nil ? 0 : 24) } ?? 160
+        let height = contentHeight.map {
+            max(100, ceil($0) + (configuredLocation == nil ? 43 : 33))
+                + (model.status == nil ? 0 : DictionaryPopoverModel.statusHeight)
+        } ?? 160
         guard abs(height - preferredHeight) > 0.5 else { return }
         preferredHeight = height
         onPreferredHeightChange?(height)
     }
 
-    private func message(for error: Error) -> String {
+    private func message(for error: Error) -> ToastMessage {
+        let key: AppText
         switch error as? DictionaryError {
-        case .dictionaryNotFound, .unreadableFile: language.text(.dictionaryFileUnavailable)
-        case .dictionaryPasscodeRequired: language.text(.dictionaryPasscodeRequired)
-        case .invalidDictionaryPasscode: language.text(.dictionaryPasscodeInvalid)
-        case .unsupportedVersion, .encryptedArchive, .unsupportedEncoding, .unsupportedCompression: language.text(.dictionaryUnsupportedFormat)
-        default: language.text(.dictionaryDamaged)
+        case .dictionaryNotFound, .unreadableFile: key = .dictionaryFileUnavailable
+        case .dictionaryPasscodeRequired:
+            return ToastMessage(language.text(.dictionaryPasscodeRequired), kind: .warning)
+        case .invalidDictionaryPasscode: key = .dictionaryPasscodeInvalid
+        case .unsupportedVersion, .encryptedArchive, .unsupportedEncoding, .unsupportedCompression: key = .dictionaryUnsupportedFormat
+        default: key = .dictionaryDamaged
         }
+        return ToastMessage(language.text(key), kind: .error)
     }
 }
 
@@ -506,9 +509,11 @@ final class DictionaryPopoverView: NSView, DictionaryLookupPage, WKNavigationDel
 private final class DictionaryPopoverModel: ObservableObject {
     @Published var word = ""
     @Published var dictionaryName: String?
-    @Published var message: String?
-    @Published var audioStatus: String?
-    @Published var resourceStatus: String?
+    @Published var message: ToastMessage?
+    @Published var audioStatus: ToastMessage?
+    @Published var resourceStatus: ToastMessage?
+    static let statusHeight: CGFloat = 24
+    var status: ToastMessage? { message == nil ? resourceStatus ?? audioStatus : nil }
     @Published var isLoading = false
     var onDismiss: (() -> Void)?
     @Published var onBack: (() -> Void)?
@@ -547,15 +552,16 @@ private struct DictionaryPopoverSurface: View {
             }
             .padding(.horizontal, 10).frame(height: model.dictionaryName == nil ? 42 : 32)
             VellumDivider(axis: .horizontal).frame(height: 1)
-            if let status = model.resourceStatus ?? model.audioStatus {
-                Text(status).font(.system(size: 11)).foregroundStyle(VellumColors.mutedColor)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 5)
+            if let status = model.status {
+                FeedbackLabel(status.text, kind: status.kind)
+                    .lineLimit(1).help(status.text)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12)
+                    .frame(height: DictionaryPopoverModel.statusHeight)
             }
             ZStack {
                 DictionaryWebContent(webView: webView)
                 if let message = model.message {
-                    Text(message).font(.system(size: 13)).foregroundStyle(VellumColors.mutedColor)
-                        .multilineTextAlignment(.center).textSelection(.enabled)
+                    FeedbackLabel(message.text, kind: message.kind)
                         .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(VellumColors.panelColor)
                 }

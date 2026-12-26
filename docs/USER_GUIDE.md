@@ -335,9 +335,11 @@ With the built-in theme selected, **Advanced** opens `themes/custom.conf` for ed
 
 ### Notifications and updates
 
-Operation feedback appears as a Toast at the top of the window and disappears after a few seconds. It keeps the current keyboard focus, so you can continue reading or typing. Update check results use the same notifications; an error offers a details action. Ongoing update progress and annotation save recovery keep their interaction windows so you can finish or resolve them.
+Results for actions such as copying, dictionary lookups, connection tests, and update checks appear at the top of the originating window without moving keyboard focus. A Toast lasts 3.2 seconds, or 5 seconds for an error. Repeats do not extend that time. Ordinary messages wait for an error to clear. Word and link jump hints stay with the active interaction.
 
-Unavailable keyboard actions explain the reason, such as missing selected text, highlights, a search query, or jump history. Copying text briefly confirms success. Repeating the same notification does not extend its display time. Failed file opens, restores, and reloads report the filename and a confirmed reason; batch failures appear together. Hover over a long message or use accessibility to read its full contents.
+Vellum explains failures when opening, restoring, or reloading files. A batch shows one summary. Choose **View Details** to read and copy the full report. If you miss the notification, press `Command-Shift-O` or choose **File → File Opening Errors…** to review up to ten unread batches. Press `Esc` to return to the reader.
+
+Input and configuration problems stay with the relevant settings. Expand **Diagnostics** to read the full result of an AI connection check. Update progress and annotation save recovery keep their interactive windows.
 
 Sparkle handles updates, with automatic checks enabled initially. New versions download and prepare in the background. Once ready, choose **Restart and Update** to install immediately, or **Later** to keep reading; a prepared update can also install when you normally quit Vellum. Manual checks in **About Vellum** or the Vellum menu use the same update window. Choose **Update and Restart** to download, install, and restart in one step. Vellum saves annotations and the reading session before restarting.
 

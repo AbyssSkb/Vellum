@@ -158,7 +158,7 @@ private struct AISettingsConnectionEditor: View {
                 }
             }
             if let errorMessage {
-                AIConnectionStatusRow(status: .failure(errorMessage), isBusy: false)
+                FeedbackLabel(errorMessage, kind: .error)
             }
             HStack {
                 if field == .address {

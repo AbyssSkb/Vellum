@@ -89,7 +89,7 @@ extension VellumPDFView {
                 self.dismissDictionaryPopover(restoreFocus: false)
                 self.clearTextSelectionForVimNavigation()
             }
-            self.showNotification(message, kind: .warning)
+            self.showNotification(message.text, kind: message.kind)
         }
         trail.onPreferredHeightChange = { [weak self, weak trail] height in
             guard let self, self.dictionaryTrail === trail else { return }

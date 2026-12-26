@@ -177,6 +177,7 @@ enum ShortcutCatalog {
                 item(["gt", "gT"], "Switch tabs from reader", "从阅读区切换标签页"),
                 item(["T"], "Search open tabs", "搜索已打开的标签页"),
                 item(["Cmd O"], "Open PDF", "打开 PDF"),
+                setting(["Cmd Shift O"], .fileFailureReport),
                 item(["Cmd W"], "Close tab", "关闭标签页"),
                 item(["Cmd Shift N"], "Edit this PDF’s reading notes", "编辑当前 PDF 的阅读笔记"),
                 item(["Cmd Option N"], "Show this PDF’s reading notes", "查看当前 PDF 的阅读笔记"),

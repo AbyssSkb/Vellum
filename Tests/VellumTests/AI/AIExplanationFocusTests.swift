@@ -1,6 +1,7 @@
 @preconcurrency import AppKit
 import SwiftUI
 import Testing
+@preconcurrency import WebKit
 @testable import VellumCore
 
 @MainActor
@@ -82,6 +83,33 @@ struct AIExplanationFocusTests {
         #expect(window.makeFirstResponder(outline))
         reader.restoreAIFloatingOverlayPresentation()
         expectFocus(outline)
+    }
+
+    @Test
+    func requestingMissingPronunciationWarnsInTheExplanationWindowWithoutTakingFocus() async throws {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let reader = VellumPDFView(frame: window.contentView!.bounds)
+        window.contentView = reader
+        let webView = AIExplanationWebView()
+        webView.shouldFocusWhenReady = false
+        reader.addSubview(webView)
+        defer { webView.stopLoading(); window.contentView = nil; window.close() }
+        #expect(window.makeFirstResponder(reader))
+        webView.autoPronunciationLanguageCode = "en-US"
+        webView.render("### Pronunciation\n/səˈliːənt/")
+        try await waitForTestCondition("Explanation is ready", dispatchAppKitEvents: true) { !webView.isLoading }
+        func toast() -> ToastView? {
+            window.contentView?.superview?.subviews.compactMap { $0 as? ToastView }.first
+        }
+        #expect(toast() == nil)
+        _ = try await webView.evaluateJavaScript("window.webkit.messageHandlers.vellum.postMessage('speakPronunciationUS'); null;")
+        try await waitForTestCondition("Missing speech text is reported", dispatchAppKitEvents: true) { toast() != nil }
+        #expect(toast()?.message == AppUILanguage.saved().text(.pronunciationUnavailable))
+        #expect(toast()?.kind == .warning)
+        #expect(window.firstResponder === reader)
     }
 
     @Test

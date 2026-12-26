@@ -31,8 +31,7 @@ struct SettingsAppearancePanel: View {
                         Spacer()
                         Button(language.text(.themeReset)) {
                             guard navigation.confirm(.themeResetConfirmation, action: .themeReset) else { return }
-                            do { try navigation.configuration.resetThemeColors() }
-                            catch { navigation.message = error.localizedDescription }
+                            navigation.perform(navigation.configuration.resetThemeColors)
                         }
                         .buttonStyle(SettingsButtonStyle())
                         .disabled(navigation.configuration.theme == .standard)
@@ -58,8 +57,7 @@ struct SettingsAppearancePanel: View {
                     .frame(width: 44, height: 24).accessibilityHidden(true)
             } else {
                 ColorPicker(label, selection: Binding(get: { Color(nsColor: color) }, set: { newColor in
-                    do { try navigation.configuration.setThemeColor(key, color: NSColor(newColor)) }
-                    catch { navigation.message = error.localizedDescription }
+                    navigation.perform { try navigation.configuration.setThemeColor(key, color: NSColor(newColor)) }
                 }), supportsOpacity: false)
                 .labelsHidden()
             }

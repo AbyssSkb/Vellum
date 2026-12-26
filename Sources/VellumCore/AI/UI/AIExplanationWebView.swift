@@ -208,9 +208,9 @@ final class AIExplanationWebView: WKWebView, WKNavigationDelegate, WKScriptMessa
     private func handleCommand(_ command: String) -> Bool {
         switch command {
         case "speakPronunciationUS":
-            speakPronunciation(languageCode: "en-US")
+            requestPronunciation(languageCode: "en-US")
         case "speakPronunciationUK":
-            speakPronunciation(languageCode: "en-GB")
+            requestPronunciation(languageCode: "en-GB")
         case "startScrollDown":
             startContinuousScroll(direction: 1)
         case "startScrollUp":
@@ -228,15 +228,18 @@ final class AIExplanationWebView: WKWebView, WKNavigationDelegate, WKScriptMessa
         return true
     }
 
-    private func speakPronunciation(languageCode: String) {
+    private func requestPronunciation(languageCode: String) {
         guard let text = AIExplanationPronunciationSpeech.speechText(
             selectedText: pronunciationSpeechText,
             markdown: pendingMarkdown
         ) else {
-            NSSound.beep()
+            VellumToast.show(AppUILanguage.saved().text(.pronunciationUnavailable), kind: .warning, in: window)
             return
         }
+        speakPronunciation(text, languageCode: languageCode)
+    }
 
+    private func speakPronunciation(_ text: String, languageCode: String) {
         if speechSynthesizer.isSpeaking {
             stopPronunciation()
         }
@@ -262,7 +265,7 @@ final class AIExplanationWebView: WKWebView, WKNavigationDelegate, WKScriptMessa
             guard let self,
                   self.autoPronunciationLanguageCode == languageCode,
                   self.lastAutoPronouncedKey == key else { return }
-            self.speakPronunciation(languageCode: languageCode)
+            self.speakPronunciation(speechText, languageCode: languageCode)
         }
     }
 

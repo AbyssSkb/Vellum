@@ -41,6 +41,17 @@ struct DictionaryPronunciationTests {
         fixture.view.lookup("british-only")
         try await fixture.waitForDocumentAndPendingWork()
         #expect(fixture.view.player == nil)
+
+        let entryHeight = fixture.view.preferredHeight
+        #expect(try fixture.sendPronunciationKey())
+        try await waitForTestCondition("Only an explicit request shows the missing recording status", dispatchAppKitEvents: true) {
+            fixture.view.preferredHeight > entryHeight
+        }
+        #expect(fixture.view.player == nil)
+        UserDefaults.standard.set(AIPronunciationAccentPreference.british.rawValue, forKey: AppPreferenceKeys.dictionaryPronunciationAccent)
+        #expect(try fixture.sendPronunciationKey())
+        try await fixture.waitForPlayback(fixture.british)
+        #expect(fixture.view.preferredHeight == entryHeight)
     }
 
     @Test(.timeLimit(.minutes(1)))

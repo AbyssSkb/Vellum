@@ -5,7 +5,7 @@ import SwiftUI
 final class DictionaryResultsView: NSView, DictionaryLookupPage {
     var onDismiss: (() -> Void)?
     var onLookupMiss: ((String) -> Void)?
-    var onLookupError: ((String, Bool) -> Void)?
+    var onLookupError: ((ToastMessage, Bool) -> Void)?
     var onPreferredHeightChange: ((CGFloat) -> Void)?
     var onLoadingChange: ((Bool) -> Void)?
     var onLinkedWord: ((String, String?, URL?) -> Void)?
@@ -18,7 +18,7 @@ final class DictionaryResultsView: NSView, DictionaryLookupPage {
     var isEditingContent: Bool { results.contains(where: \.isEditingContent) }
     var hasPresentedEntry: Bool { results.contains(where: \.hasPresentedEntry) }
     var webViewCount: Int { results.count }
-    var failureMessage: String? { results.lazy.compactMap(\.failureMessage).first }
+    var failureMessage: ToastMessage? { results.lazy.compactMap(\.failureMessage).first }
     private(set) var preferredHeight: CGFloat = 160
     private(set) var isLoading = false
     private(set) var results: [DictionaryPopoverView] = []
@@ -158,13 +158,13 @@ final class DictionaryResultsView: NSView, DictionaryLookupPage {
     private func playFirst(at index: Int, generation id: UUID, audio: UUID, reportMissing: Bool = false) {
         guard generation == id, audioGeneration == audio else { return }
         guard results.indices.contains(index) else {
-            if reportMissing { results.first?.reportPronunciationUnavailable() }
+            if reportMissing { results.first(where: \.hasPresentedEntry)?.reportPronunciationUnavailable() }
             return
         }
         let view = results[index]
         view.preferredPronunciation { [weak self, weak view] link in
             guard let self, self.generation == id, self.audioGeneration == audio else { return }
-            if let link, let view { view.playPronunciation(link) }
+            if let link, let view { view.playPronunciation(link, automatically: !reportMissing) }
             else { self.playFirst(at: index + 1, generation: id, audio: audio, reportMissing: reportMissing) }
         }
     }

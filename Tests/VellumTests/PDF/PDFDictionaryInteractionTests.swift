@@ -167,6 +167,7 @@ struct PDFDictionaryInteractionTests {
             try await waitForTestCondition("An absent entry reports its result without an empty popover", dispatchAppKitEvents: true) {
                 currentToast(in: window)?.message == AppUILanguage.saved().text(.dictionaryNotFound("hello"))
             }
+            #expect(currentToast(in: window)?.kind == .warning)
 
             #expect(!view.isWordJumpActive)
             #expect(!view.isDictionaryInteractionActive)
@@ -194,6 +195,7 @@ struct PDFDictionaryInteractionTests {
             try await waitForTestCondition("The unreadable dictionary reports its error", dispatchAppKitEvents: true) {
                 currentToast(in: window)?.message == message
             }
+            #expect(currentToast(in: window)?.kind == .error)
             #expect(!view.isDictionaryInteractionActive)
             #expect(view.dictionaryPopover == nil)
             #expect(view.currentSelection == nil)
@@ -233,6 +235,7 @@ struct PDFDictionaryInteractionTests {
                 try await waitForTestCondition("The lookup reports the file error", dispatchAppKitEvents: true) {
                     currentToast(in: window)?.message == AppUILanguage.saved().text(.dictionaryFileUnavailable)
                 }
+                #expect(currentToast(in: window)?.kind == .error)
                 #expect(view.dictionaryPopover === popover)
                 #expect(view.isDictionaryInteractionActive)
                 #expect(!popover.isLoading)
@@ -449,6 +452,7 @@ struct PDFDictionaryInteractionTests {
             try await waitForTestCondition("A missing linked entry shows a toast", dispatchAppKitEvents: true) {
                 currentToast(in: window)?.message == AppUILanguage.saved().text(.dictionaryNotFound("missing"))
             }
+            #expect(currentToast(in: window)?.kind == .warning)
             #expect(view.dictionaryPopover === popover)
             #expect(view.isDictionaryInteractionActive)
             #expect(overlay.alphaValue == 1)

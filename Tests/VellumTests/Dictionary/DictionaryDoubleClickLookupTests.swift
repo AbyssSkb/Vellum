@@ -73,11 +73,12 @@ struct DictionaryDoubleClickLookupTests {
             _ = try await doubleClick("lookup", in: root)
             try await waitForTestCondition("The linked entry is visible", dispatchAppKitEvents: true) { trail.current !== root }
             let target = try #require(trail.current as? DictionaryPopoverView)
-            var message: String?
+            var message: ToastMessage?
             trail.onFailure = { failure, _ in message = failure }
             #expect(try await doubleClick("absent", in: target) == "absent")
             try await waitForTestCondition("The double-click miss is reported", dispatchAppKitEvents: true) { message != nil }
-            #expect(message == AppUILanguage.saved().text(.dictionaryNotFound("absent")))
+            #expect(message?.text == AppUILanguage.saved().text(.dictionaryNotFound("absent")))
+            #expect(message?.kind == .warning)
             #expect(trail.current === target)
             #expect(try await headword(in: target) == "target")
             trail.goBack()
@@ -180,7 +181,7 @@ struct DictionaryDoubleClickLookupTests {
         window.makeKeyAndOrderFront(nil)
         window.contentView?.layoutSubtreeIfNeeded()
         defer { trail.stop(); window.contentView = nil; window.close() }
-        var initialFailure: String?
+        var initialFailure: ToastMessage?
         trail.onFailure = { message, _ in initialFailure = message }
         trail.lookup("source")
         try await waitForTestCondition("The initial dictionary page is fully presented", dispatchAppKitEvents: true) {

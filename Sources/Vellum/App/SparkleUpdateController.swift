@@ -93,6 +93,7 @@ final class VellumUpdateUserDriver: NSObject, SPUUserDriver {
     private var expectedBytes: UInt64 = 0
     private var installWhenReady = false
     private(set) weak var notificationWindow: NSWindow?
+    private var resultID: UUID?
     private var releaseURL = URL(string: "https://github.com/AbyssSkb/Vellum/releases/latest")!
     private var language: AppUILanguage { .saved() }
 
@@ -112,6 +113,7 @@ final class VellumUpdateUserDriver: NSObject, SPUUserDriver {
     }
 
     func showUserInitiatedUpdateCheck(cancellation: @escaping () -> Void) {
+        clearResult()
         captureNotificationWindow()
         installWhenReady = false
         content = UpdateWindowContent(phase: .checking, currentVersion: content.currentVersion)
@@ -162,6 +164,7 @@ final class VellumUpdateUserDriver: NSObject, SPUUserDriver {
 
     func beginAutomaticCheck() {
         installWhenReady = false
+        clearResult()
         notificationWindow = nil
         invalidateActions()
         content = UpdateWindowContent(phase: .checking, currentVersion: content.currentVersion)
@@ -194,11 +197,11 @@ final class VellumUpdateUserDriver: NSObject, SPUUserDriver {
     }
 
     func showUpdateNotFoundWithError(_ error: Error, acknowledgement: @escaping () -> Void) {
-        if notificationWindow == nil { captureNotificationWindow() }
+        captureNotificationWindow()
         dismiss()
         content = UpdateWindowContent(phase: .upToDate, currentVersion: content.currentVersion)
         acknowledgement()
-        VellumToast.show(language.text(.upToDate), kind: .success, in: notificationWindow)
+        resultID = VellumToast.show(language.text(.upToDate), kind: .success, in: notificationWindow)
     }
 
     func showUpdaterError(_ error: Error, acknowledgement: @escaping () -> Void) {
@@ -206,7 +209,7 @@ final class VellumUpdateUserDriver: NSObject, SPUUserDriver {
     }
 
     func presentError(_ error: Error, acknowledgement: @escaping () -> Void = {}) {
-        if notificationWindow == nil { captureNotificationWindow() }
+        captureNotificationWindow()
         dismiss()
         content.phase = .error
         content.message = errorDetails(error)
@@ -218,8 +221,8 @@ final class VellumUpdateUserDriver: NSObject, SPUUserDriver {
         }], close: close)
         let token = generation
         acknowledgement()
-        VellumToast.show(language.text(.updateError) + ": " + error.localizedDescription,
-                         kind: .error, in: notificationWindow, actionTitle: language.text(.updateDetails)) { [weak self] in
+        resultID = VellumToast.show(language.text(.updateError) + ": " + error.localizedDescription,
+                                   kind: .error, in: notificationWindow, actionTitle: language.text(.viewDetails)) { [weak self] in
             guard let self, self.generation == token else { return }
             self.showUpdateInFocus()
         }
@@ -326,9 +329,9 @@ final class VellumUpdateUserDriver: NSObject, SPUUserDriver {
     }
 
     func showUpdateInFocus() {
-        if notificationWindow == nil { captureNotificationWindow() }
+        captureNotificationWindow()
         if content.phase == .upToDate {
-            VellumToast.show(language.text(.upToDate), kind: .success, in: notificationWindow)
+            resultID = VellumToast.show(language.text(.upToDate), kind: .success, in: notificationWindow)
             return
         }
         if content.actions.isEmpty && [.checking, .downloading, .extracting].contains(content.phase) {
@@ -364,10 +367,24 @@ final class VellumUpdateUserDriver: NSObject, SPUUserDriver {
     }
 
     func captureNotificationWindow(_ window: NSWindow? = nil) {
-        if let owner = [window, NSApp.keyWindow, NSApp.mainWindow].compactMap({ $0 })
-            .first(where: { $0 !== windowController.window }) {
+        // Follow the initiating window even if focus changes. If it has gone away,
+        // the result belongs to a visible app window, never to Sparkle's progress UI.
+        func eligible(_ candidate: NSWindow) -> Bool {
+            candidate !== windowController.window && candidate.isVisible && !candidate.isMiniaturized
+                && candidate.canBecomeMain && candidate.sheetParent == nil && !(candidate is NSPanel)
+        }
+        let owner = [window, notificationWindow, NSApp.keyWindow, NSApp.mainWindow].compactMap { $0 }
+            .first { eligible($0) } ?? NSApp.orderedWindows.first { eligible($0) }
+        if owner !== notificationWindow {
+            clearResult()
             notificationWindow = owner
         }
+    }
+
+    private func clearResult() {
+        guard let resultID else { return }
+        VellumToast.invalidate(resultID, in: notificationWindow)
+        self.resultID = nil
     }
 
     private func configureActions(_ actions: [UpdateWindowAction], close: @escaping () -> Void) {

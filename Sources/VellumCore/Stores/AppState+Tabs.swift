@@ -213,64 +213,79 @@ extension AppState {
         AppUILanguage.saved().text(PDFDocumentLoader.failureReason(for: url))
     }
 
+    struct FileFailureReport {
+        static let retentionLimit = 10
+        let id = UUID()
+        let title: String
+        let failures: [String]
+    }
+
+    public var hasFileFailureDetails: Bool { !pendingFileFailureDetails.isEmpty }
+
     private func showFileFailures(_ failures: [String], summary: AppText? = nil) {
         guard !failures.isEmpty else { return }
         guard let summary else {
             showNotification(failures.joined(separator: "\n"), kind: .error)
             return
         }
-        let title = AppUILanguage.saved().text(summary)
-        showNotification(title, kind: .error)
-        pendingFileFailureDetails.append((title, failures.joined(separator: "\n\n")))
-        showPendingFileFailureDetails()
+        let language = AppUILanguage.saved()
+        let report = FileFailureReport(title: language.text(summary), failures: failures)
+        if pendingFileFailureDetails.count == FileFailureReport.retentionLimit {
+            pendingFileFailureDetails.removeFirst()
+        }
+        pendingFileFailureDetails.append(report)
+        showNotification(ToastMessage(report.title, kind: .error, id: report.id, actionTitle: language.text(.viewDetails)) {
+            [weak self, weak window = readerWindow, id = report.id] in
+            guard let self, window == nil || self.readerWindow === window else { return }
+            self.showFileFailureDetails(through: id)
+        })
     }
 
-    func showPendingFileFailureDetails() {
-        guard let window = readerWindow, window.attachedSheet == nil,
-              fileFailureDetailsSheet == nil, let failure = pendingFileFailureDetails.first else { return }
-        let alert = NSAlert()
-        alert.messageText = failure.title
-        let close = alert.addButton(withTitle: AppUILanguage.saved().text(.closeFileFailureDetails))
-        alert.window.defaultButtonCell = close.cell as? NSButtonCell
-        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 460, height: 200))
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        let text = NSTextView(frame: scroll.bounds)
-        text.isEditable = false
-        text.drawsBackground = false
-        text.font = .systemFont(ofSize: 13)
-        text.isVerticallyResizable = true
-        text.isHorizontallyResizable = false
-        text.minSize = NSSize(width: 0, height: scroll.contentSize.height)
-        text.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        text.autoresizingMask = [.width]
-        text.textContainer?.containerSize = NSSize(width: scroll.contentSize.width, height: CGFloat.greatestFiniteMagnitude)
-        text.textContainer?.widthTracksTextView = true
-        text.string = failure.details
-        scroll.documentView = text
-        if let container = text.textContainer {
-            text.layoutManager?.ensureLayout(for: container)
+    public func showFileFailureDetails() {
+        guard let latest = pendingFileFailureDetails.last else { return }
+        showFileFailureDetails(through: latest.id)
+    }
+
+    private func showFileFailureDetails(through id: UUID) {
+        guard let window = readerWindow, fileFailureDetailsSheet == nil,
+              let last = pendingFileFailureDetails.firstIndex(where: { $0.id == id }) else { return }
+        guard window.attachedSheet == nil else {
+            fileFailureRequestedThrough = id
+            return
         }
-        text.sizeToFit()
-        alert.accessoryView = scroll
-        let sheet = alert.window
+        fileFailureRequestedThrough = nil
+        if pendingNotification?.id == id { pendingNotification = nil }
+        VellumToast.invalidate(id, in: window)
+        let reports = pendingFileFailureDetails[...last]
+        let sheet = FeedbackDetailsWindow(title: AppUILanguage.saved().text(.fileFailureReport)) { storage in
+            for report in reports.reversed() {
+                let separator = report.id == id ? "" : "\n\n"
+                storage.append(NSAttributedString(string: separator + report.title + "\n\n", attributes: [
+                    .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: VellumColors.foreground
+                ]))
+                storage.append(NSAttributedString(string: report.failures.joined(separator: "\n\n"), attributes: [
+                    .font: NSFont.systemFont(ofSize: 13), .foregroundColor: VellumColors.foreground
+                ]))
+            }
+        }
         fileFailureDetailsSheet = sheet
-        alert.beginSheetModal(for: window) { [weak self, weak sheet] response in
-            guard let self, self.fileFailureDetailsSheet === sheet else { return }
+        window.beginSheet(sheet) { [weak self, weak sheet] response in
+            guard let self, let sheet, self.fileFailureDetailsSheet === sheet else { return }
             self.fileFailureDetailsSheet = nil
-            if response != .abort { self.pendingFileFailureDetails.removeFirst() }
-            self.showPendingFileFailureDetails()
+            // A batch arriving while this report was open wasn't part of the review.
+            guard response == .OK,
+                  let last = self.pendingFileFailureDetails.firstIndex(where: { $0.id == id }) else { return }
+            self.pendingFileFailureDetails.removeSubrange(...last)
         }
-        close.keyEquivalent = "\u{1b}"
-        close.keyEquivalentModifierMask = []
     }
 
     func observeFileFailureWindowChange(from oldWindow: NSWindow?) {
+        fileFailureRequestedThrough = nil
         fileFailureWindowObservers.forEach { NotificationCenter.default.removeObserver($0) }
         fileFailureWindowObservers.removeAll()
-        if let sheet = fileFailureDetailsSheet, let oldWindow {
+        if let sheet = fileFailureDetailsSheet {
             fileFailureDetailsSheet = nil
-            oldWindow.endSheet(sheet, returnCode: .abort)
+            oldWindow?.endSheet(sheet, returnCode: .abort)
         }
         guard let window = readerWindow else { return }
         for name in [NSWindow.didEndSheetNotification, NSWindow.willCloseNotification] {
@@ -281,8 +296,9 @@ extension AppState {
                     guard let self, let window, self.readerWindow === window else { return }
                     if isClosing {
                         self.readerWindow = nil
-                    } else {
-                        self.showPendingFileFailureDetails()
+                    } else if let id = self.fileFailureRequestedThrough {
+                        self.fileFailureRequestedThrough = nil
+                        self.showFileFailureDetails(through: id)
                     }
                 }
             }

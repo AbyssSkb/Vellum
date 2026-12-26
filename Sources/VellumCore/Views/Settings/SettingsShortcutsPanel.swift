@@ -53,10 +53,14 @@ private struct ReaderMappings: View {
         let canSave = validKey && !target.isEmpty && mappings[source] != target
         SettingsSection(language.text(.configMappings)) {
             VStack(alignment: .leading, spacing: 10) {
-                Text(language.text(.mappingHint))
-                    .font(.system(size: 12))
-                    .foregroundStyle(source.isEmpty || validKey ? VellumColors.mutedColor : VellumColors.redColor)
-                    .fixedSize(horizontal: false, vertical: true)
+                if source.isEmpty || validKey {
+                    Text(language.text(.mappingHint))
+                        .font(.system(size: 12))
+                        .foregroundStyle(VellumColors.mutedColor)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    FeedbackLabel(language.text(.mappingHint), kind: .error)
+                }
                 HStack(spacing: 10) {
                     TextField(language.text(.mappingKey), text: $source)
                         .multilineTextAlignment(.center)
@@ -115,14 +119,6 @@ private struct ReaderMappings: View {
 
     @discardableResult
     private func save(_ key: String, target: String?) -> Bool {
-        do {
-            try navigation.configuration.setMapping(key, target: target)
-            navigation.message = nil
-            navigation.refresh()
-            return true
-        } catch {
-            navigation.message = error.localizedDescription
-            return false
-        }
+        navigation.perform { try navigation.configuration.setMapping(key, target: target) }
     }
 }

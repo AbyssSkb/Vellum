@@ -47,6 +47,7 @@ private struct AISettingsForm: View {
                 }
             }
         }
+        .toast(validation.notification)
         .onDisappear { validation.leaveEditor() }
     }
 
@@ -68,8 +69,8 @@ private struct AISettingsForm: View {
         let supported = efforts.supported.map { levels in efforts.choices.filter { levels.contains($0) } } ?? efforts.choices
         let choices = supported.map { SettingChoice(value: $0, title: language.text(.reasoningEffortValue($0))) }
         let title = option.title(language)
-        let warning = supported.contains(current) ? "" : language.text(.reasoningEffortUnsupported(current))
-        return SettingsFormRow(title, subtitle: warning) {
+        let issue = supported.contains(current) ? nil : language.text(.reasoningEffortUnsupported(current))
+        return SettingsFormRow(title, issue: issue) {
             SettingsChoiceMenu(title: title, choices: choices, value: current) { value in
                 navigation.set(option, value: value, supportedReasoningEfforts: supported)
             }
@@ -112,7 +113,13 @@ private struct AISettingsForm: View {
             .frame(minHeight: 56)
             .settingsAnchor(.ai(.test))
             DisclosureGroup(language.text(.diagnostics)) {
-                AISettingsDiagnostics(target: target).padding(.vertical, 12)
+                VStack(alignment: .leading, spacing: 12) {
+                    if let result = validation.notification {
+                        FeedbackLabel(result.text, kind: result.kind)
+                    }
+                    AISettingsDiagnostics(target: target)
+                }
+                .padding(.vertical, 12)
             }
             .font(.system(size: 13, weight: .medium))
             .tint(VellumColors.mutedColor)
@@ -126,7 +133,7 @@ private struct AISettingsForm: View {
         return SettingsSection(language.text(.prompt)) {
             AISettingsValueRow(navigation: navigation, target: target,
                                option: profile == .explanation ? .explanationLanguage : .conversationLanguage)
-            SettingsFormRow(language.text(.aiPromptTitle), subtitle: prompts.issue(for: profile) ?? language.text(.promptFileHint)) {
+            SettingsFormRow(language.text(.aiPromptTitle), subtitle: language.text(.promptFileHint), issue: prompts.issue(for: profile)) {
                 Button(language.text(.aiEdit)) { editingPrompt = navigation.commitInput() }
                     .buttonStyle(SettingsButtonStyle())
                     .accessibilityLabel(language.text(.aiPromptTitle))
@@ -154,9 +161,9 @@ private struct AISettingsValueRow: View {
         self.option = option
     }
 
-    private var draft: String? {
+    private var draft: AISettingsSession.Input? {
         guard let input = session.input, input.option == option, input.target.preset.id == target.preset.id else { return nil }
-        return input.text
+        return input
     }
 
     var body: some View {
@@ -167,27 +174,27 @@ private struct AISettingsValueRow: View {
         let label = isModel ? language.text(.aiEditModelID) : option.title(language)
         let codexModel = isModel && target.isCodex
         SettingsFormRow(codexModel ? language.text(.modelOverride) : option.title(language),
-                        subtitle: codexModel ? language.text(.modelOverrideHint) : "") {
+                        subtitle: codexModel ? language.text(.modelOverrideHint) : "", issue: draft?.issue) {
             HStack(spacing: 6) {
-                if let draft, draft != current {
+                if let draft, draft.text != current, draft.issue == nil {
                     Button(action: commit) {
                         Image(systemName: "checkmark").frame(width: 30, height: 30)
                     }
                     .buttonStyle(SettingsPlainButtonStyle())
                     .accessibilityLabel(language.text(.settingsApply))
                     .help(language.text(.settingsApply))
-                } else if current != fallback {
+                } else if current != fallback || draft?.issue != nil {
                     Button {
-                        if draft != nil { session.input = nil }
-                        navigation.set(option, value: fallback)
+                        if draft?.issue != nil { session.input = nil }
+                        else { navigation.set(option, value: fallback) }
                     } label: {
                         Image(systemName: "arrow.counterclockwise").frame(width: 30, height: 30)
                     }
                     .buttonStyle(SettingsPlainButtonStyle())
-                    .accessibilityLabel(language.text(.aiUseDefault))
-                    .help(language.text(.aiUseDefault))
+                    .accessibilityLabel(language.text(draft?.issue == nil ? .aiUseDefault : .cancel))
+                    .help(language.text(draft?.issue == nil ? .aiUseDefault : .cancel))
                 }
-                TextField(placeholder, text: Binding(get: { draft ?? current }, set: { navigation.edit(option, text: $0, for: target) }))
+                TextField(placeholder, text: Binding(get: { draft?.text ?? current }, set: { navigation.edit(option, text: $0, for: target) }))
                     .accessibilityLabel(label)
                     .focused($focused)
                     .settingsInputChrome(isFocused: focused)

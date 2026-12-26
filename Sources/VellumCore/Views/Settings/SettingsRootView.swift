@@ -1,5 +1,11 @@
 import SwiftUI
 
+private let settingsSidebarWidth: CGFloat = 194
+
+extension NSHostingView: ToastLayout where Content == SettingsRootView {
+    var toastOffset: NSPoint { NSPoint(x: settingsSidebarWidth / 2, y: 10) }
+}
+
 public struct SettingsRootView: View {
     @ObservedObject private var navigation: SettingsNavigation
 
@@ -8,6 +14,7 @@ public struct SettingsRootView: View {
     }
 
     public func install(in window: NSWindow) {
+        navigation.configuration.settingsWindow = window
         let host = NSHostingView(rootView: self)
         // AppKit owns the frame. A SwiftUI minimum would add the transparent title bar a second time.
         host.safeAreaRegions = []
@@ -20,7 +27,7 @@ public struct SettingsRootView: View {
     public var body: some View {
         HStack(spacing: 0) {
             SettingsSidebar(navigation: navigation)
-                .frame(width: 194)
+                .frame(width: settingsSidebarWidth)
                 .background(VellumColors.backgroundDeepColor)
             VellumDivider(axis: .vertical)
             SettingsDetail(navigation: navigation)
@@ -188,9 +195,7 @@ private struct SettingsDetail: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            if let message = navigation.message ?? navigation.configuration.diagnostic {
-                warning(message)
-            }
+            diagnostics
             if page.category == .aiProviders {
                 assistantTabs
                     .frame(width: 336)
@@ -240,18 +245,27 @@ private struct SettingsDetail: View {
         .contentShape(Rectangle()).gesture(WindowDragGesture())
     }
 
-    private func warning(_ message: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "exclamationmark.triangle").foregroundStyle(VellumColors.redColor)
-            Text(verbatim: navigation.configuration.diagnostic == message ? message + " " + language.text(.configLastValid) : message)
-                .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+    @ViewBuilder
+    private var diagnostics: some View {
+        let configuration = navigation.configuration
+        if let issue = configuration.issue {
+            diagnostic(issue.message + " " + language.text(.configLastValid), destination: .advanced, anchor: .files)
+        } else if let message = configuration.prompts.issue(for: .explanation), page != .aiExplanation {
+            diagnostic(message, destination: .aiExplanation, anchor: .ai(.prompt))
+        } else if let message = configuration.prompts.issue(for: .conversation), page != .aiConversation {
+            diagnostic(message, destination: .aiConversation, anchor: .ai(.prompt))
+        }
+    }
+
+    private func diagnostic(_ message: String, destination: SettingsPage, anchor: SettingsAnchor) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            FeedbackLabel(message, kind: .error)
             Spacer(minLength: 0)
-            if navigation.configuration.diagnostic != nil, page != .advanced {
-                Button(language.text(.settingsAdvanced)) { navigation.show(.advanced, anchor: .files) }
-                    .buttonStyle(SettingsButtonStyle())
-            } else if navigation.message != nil {
-                Button { navigation.message = nil } label: { Image(systemName: "xmark").frame(width: 28, height: 28) }
-                    .buttonStyle(SettingsPlainButtonStyle()).accessibilityLabel(language.text(.closeFileFailureDetails))
+            if destination != page {
+                Button(destination == .advanced ? language.text(.settingsAdvanced) : language.text(.viewDetails)) {
+                    navigation.show(destination, anchor: anchor)
+                }
+                .buttonStyle(SettingsButtonStyle()).fixedSize()
             }
         }
         .padding(.horizontal, 30).padding(.bottom, 10).settingsColumn(maxWidth: 790)

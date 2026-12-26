@@ -14,6 +14,7 @@ final class AISettingsValidation: ObservableObject {
     func begin(fetchingModels: Bool = false) -> UUID {
         requestTask?.cancel()
         requestTask = nil
+        status = .idle
         notification = nil
         let id = UUID()
         requestID = id
@@ -49,14 +50,7 @@ final class AISettingsValidation: ObservableObject {
         requestID = nil
         requestTask = nil
         self.status = status
-        switch status {
-        case .success(let message):
-            notification = ToastMessage(message, kind: .success)
-        case .failure(let message):
-            notification = ToastMessage(message, kind: .error)
-        case .idle, .working:
-            notification = nil
-        }
+        notification = status.result
         if let models { availableModels = models }
         if let codexSettings { self.codexSettings = codexSettings }
         isTesting = false
@@ -102,6 +96,7 @@ final class AISettingsSession: ObservableObject {
         let target: AISettingsTarget
         let option: SettingOption
         let text: String
+        var issue: String?
     }
     @Published var input: Input?
 
@@ -117,6 +112,7 @@ final class AISettingsSession: ObservableObject {
     }
 
     func invalidate() {
+        input = nil
         for validation in catalogs.values { validation.invalidate() }
         catalogs.removeAll()
     }

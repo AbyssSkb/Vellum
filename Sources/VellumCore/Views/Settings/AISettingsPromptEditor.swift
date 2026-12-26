@@ -62,7 +62,8 @@ struct AISettingsPromptEditor: View {
             editor
             if conflict {
                 HStack(spacing: 10) {
-                    AIConnectionStatusRow(status: .failure(language.text(.promptFileConflict)), isBusy: false)
+                    FeedbackLabel(language.text(.promptFileConflict), kind: .warning)
+                    Spacer(minLength: 0)
                     Button(language.text(.aiPromptReload)) { confirmReload = true }
                         .buttonStyle(SettingsButtonStyle())
                         .fixedSize()
@@ -73,7 +74,7 @@ struct AISettingsPromptEditor: View {
                         }
                 }
             } else if let message = errorMessage ?? prompts.issue(for: profile) {
-                AIConnectionStatusRow(status: .failure(message), isBusy: false)
+                FeedbackLabel(message, kind: .error)
             }
             HStack {
                 Button(language.text(.promptReset)) { confirmReset = true }
@@ -111,7 +112,7 @@ struct AISettingsPromptEditor: View {
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     } else {
-                        AIConnectionStatusRow(status: .failure(language.text(.promptFileInvalid)), isBusy: false)
+                        FeedbackLabel(language.text(.promptFileInvalid), kind: .error)
                     }
                 }
             }

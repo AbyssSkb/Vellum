@@ -469,7 +469,9 @@ final class PDFSearchController {
     @discardableResult
     func materializeActiveMatch() -> Bool {
         guard let pdfView, let selection = activeSearchSelection else {
-            if overlay == nil {
+            if hasTextTarget {
+                pdfView?.showNotification(AppUILanguage.saved().text(.searchMatchUnavailable), kind: .warning)
+            } else if overlay == nil {
                 pdfView?.showNotification(AppUILanguage.saved().text(.noSearchMatch), kind: .warning)
             }
             return false
@@ -635,7 +637,7 @@ final class PDFSearchController {
               results.indices.contains(activeIndex) else { return }
 
         guard let selection = materializedSelection(at: activeIndex) else {
-            NSSound.beep()
+            pdfView.showNotification(AppUILanguage.saved().text(.searchMatchUnavailable), kind: .warning)
             return
         }
         let previous = pdfView.readingDestination()
@@ -888,6 +890,7 @@ final class PDFSearchController {
         guard let document = pdfView?.document, document === searchDocument,
               results.indices.contains(index) else { return nil }
         let match = results[index]
+        guard match.pageIndex < document.pageCount else { return nil }
         if let selection = materializedSelections[match] { return selection }
         guard let page = document.page(at: match.pageIndex),
               let selection = page.selection(for: match.range),
@@ -1089,7 +1092,7 @@ final class SearchCommandOverlayView: NSView, NSTextFieldDelegate {
         }
 
         var color: NSColor {
-            if case .noMatch = self { return .systemOrange }
+            if case .noMatch = self { return ToastKind.warning.color }
             return VellumColors.muted
         }
     }

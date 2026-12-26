@@ -143,6 +143,27 @@ struct SparkleUpdateTests {
     }
 
     @Test
+    func anErrorReturnsToAVisibleWindowWhenTheOriginalSettingsWindowClosed() throws {
+        let driver = makeDriver()
+        let reader = makeOwnerWindow()
+        let settings = makeOwnerWindow()
+        defer { reader.close(); driver.windowController.dismiss() }
+        driver.captureNotificationWindow(settings)
+        driver.showUserInitiatedUpdateCheck(cancellation: {})
+        settings.close()
+        reader.makeKeyAndOrderFront(nil)
+        let responder = reader.firstResponder
+
+        driver.presentError(URLError(.cannotConnectToHost))
+
+        #expect(driver.notificationWindow === reader)
+        #expect(detailsButton(in: reader) != nil)
+        #expect(detailsButton(in: settings) == nil)
+        #expect(reader.firstResponder === responder)
+        #expect(driver.windowController.window?.isVisible == false)
+    }
+
+    @Test
     func aNewCheckInvalidatesThePreviousErrorsRetryAction() throws {
         let driver = makeDriver()
         let owner = makeOwnerWindow()
@@ -154,6 +175,7 @@ struct SparkleUpdateTests {
         let oldRetry = try #require(driver.content.actions.last?.handler)
         let oldDetails = try #require(detailsButton(in: owner))
         driver.showUserInitiatedUpdateCheck(cancellation: {})
+        #expect(detailsButton(in: owner) == nil)
         driver.windowController.dismiss()
         oldDetails.performClick(nil)
         oldRetry()
@@ -367,7 +389,7 @@ struct SparkleUpdateTests {
 
     private func detailsButton(in window: NSWindow) -> NSButton? {
         (window.contentView?.superview ?? window.contentView)?.subviews.flatMap(\.subviews).compactMap { $0 as? NSButton }
-            .first { $0.title == AppUILanguage.saved().text(.updateDetails) }
+            .first { $0.title == AppUILanguage.saved().text(.viewDetails) }
     }
 
     private final class FocusRecordingWindow: NSWindow {

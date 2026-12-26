@@ -85,7 +85,7 @@ struct AISettingsPicker: View {
     @State private var matches: [AISettingsCandidate] = []
     @State private var selection: String?
     @State private var query = ""
-    @State private var copied: String?
+    @State private var copyResult: ToastMessage?
     @State private var errorMessage: String?
     @FocusState private var focused: Bool
 
@@ -127,18 +127,16 @@ struct AISettingsPicker: View {
                 if matches.isEmpty { Text(language.text(.searchNoMatch)).foregroundStyle(VellumColors.mutedColor) }
             }
             if let errorMessage {
-                AIConnectionStatusRow(status: .failure(errorMessage), isBusy: false)
+                FeedbackLabel(errorMessage, kind: .error)
             }
             HStack {
-                if let copied {
-                    Text(language.text(.aiModelCopied(copied)))
-                        .lineLimit(1).truncationMode(.middle).foregroundStyle(VellumColors.mutedColor)
-                }
                 Spacer()
                 AISettingsSheetActions(label: target.modelOption == nil ? .aiCopyModelID : .settingsApply,
                                        enabled: selection != nil, action: commit)
             }
         }
+        .toast(copyResult)
+        .onChange(of: selection) { _, _ in errorMessage = nil }
         .onAppear {
             candidates = AISettingsCandidate.catalog(models, current: current, preset: target.preset, language: language)
             filter("")
@@ -155,14 +153,12 @@ struct AISettingsPicker: View {
     private func commit() {
         guard let selection else { return }
         if let option = target.modelOption {
-            if navigation.set(option, value: selection) {
+            do {
+                try navigation.apply(option, value: selection)
                 dismiss()
-            } else {
-                errorMessage = navigation.message
-            }
+            } catch { errorMessage = error.localizedDescription }
         } else {
-            NSPasteboard.general.clearContents()
-            if NSPasteboard.general.setString(selection, forType: .string) { copied = selection }
+            copyResult = NSPasteboard.general.copyText(selection, confirmation: .aiModelCopied(selection), language: language)
         }
     }
 }

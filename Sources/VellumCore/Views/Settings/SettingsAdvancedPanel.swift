@@ -17,14 +17,15 @@ struct SettingsAdvancedPanel: View {
             SettingsSection(language.text(.configFiles)) {
                 SettingsFormRow(configuration.file.url.lastPathComponent, subtitle: language.text(.configFileHint)) {
                     HStack(spacing: 6) {
-                        fileAction("folder", title: .configReveal, action: configuration.reveal)
+                        fileAction("folder", title: .configReveal) { navigation.perform(configuration.reveal) }
                             .help((configuration.file.url.path as NSString).abbreviatingWithTildeInPath)
                         fileAction("arrow.clockwise", title: .configReload, action: navigation.reloadConfiguration)
-                        Button(language.text(.configEdit)) { configuration.edit() }.buttonStyle(SettingsButtonStyle())
+                        Button(language.text(.configEdit)) { navigation.editFile(configuration.prepareForEditing) }
+                            .buttonStyle(SettingsButtonStyle())
                     }.fixedSize()
                 }
                 SettingsFormRow(language.text(.configTheme)) {
-                    Button(language.text(.configEditTheme)) { configuration.edit(theme: true) }
+                    Button(language.text(.configEditTheme)) { navigation.editFile(configuration.prepareThemeForEditing) }
                         .buttonStyle(SettingsButtonStyle()).fixedSize()
                 }
                 SettingsFormRow(language.text(.promptFiles)) {
@@ -60,13 +61,7 @@ struct SettingsAdvancedPanel: View {
 
     private func promptButton(_ profile: AIPromptProfile, label: AppText) -> some View {
         Button {
-            Task {
-                do {
-                    let url = try configuration.prompts.prepareForEditing(profile)
-                    try await configuration.open(url)
-                    navigation.message = nil
-                } catch { navigation.message = error.localizedDescription }
-            }
+            navigation.editFile { try configuration.prompts.prepareForEditing(profile) }
         } label: {
             Label(language.text(label), systemImage: "arrow.up.forward.square")
         }
@@ -78,15 +73,19 @@ struct SettingsAdvancedPanel: View {
         do {
             log = try AIRequestLogger.shared.contents()
             showingLog = true
-        } catch { navigation.message = language.text(.aiLogsFailed(error.localizedDescription)) }
+        } catch {
+            VellumToast.show(language.text(.aiLogsFailed(error.localizedDescription)), kind: .error, in: navigation.window)
+        }
     }
 
     private func clearLog() {
         guard navigation.confirm(.settingsClearConfirm, action: .clearLog) else { return }
         do {
             try AIRequestLogger.shared.clearLog()
-            if let window = navigation.window { VellumToast.show(language.text(.aiLogsCleared), kind: .success, in: window) }
-        } catch { navigation.message = language.text(.aiLogsFailed(error.localizedDescription)) }
+            VellumToast.show(language.text(.aiLogsCleared), kind: .success, in: navigation.window)
+        } catch {
+            VellumToast.show(language.text(.aiLogsFailed(error.localizedDescription)), kind: .error, in: navigation.window)
+        }
     }
 }
 
@@ -94,18 +93,17 @@ private struct SettingsLogSheet: View {
     let contents: String
     @Environment(\.appUILanguage) private var language
     @Environment(\.dismiss) private var dismiss
-    @State private var error: String?
+    @State private var notification: ToastMessage?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(language.text(.aiRequestLogs)).font(.system(size: 17, weight: .medium))
             LogText(contents: contents.isEmpty ? language.text(.settingsEmptyLog) : contents)
                 .background(VellumColors.panelColor, in: RoundedRectangle(cornerRadius: 6))
-            if let error { Text(error).font(.system(size: 12)).foregroundStyle(VellumColors.redColor) }
             HStack {
                 Button(language.text(.settingsOpenExternal)) {
                     do { try AIRequestLogger.shared.openLog() }
-                    catch { self.error = language.text(.aiLogsFailed(error.localizedDescription)) }
+                    catch { notification = ToastMessage(language.text(.aiLogsFailed(error.localizedDescription)), kind: .error) }
                 }
                 .buttonStyle(SettingsButtonStyle())
                 Spacer()
@@ -115,6 +113,7 @@ private struct SettingsLogSheet: View {
         }
         .padding(22).frame(width: 620, height: 440)
         .background(VellumColors.backgroundColor).foregroundStyle(VellumColors.foregroundColor)
+        .toast(notification)
     }
 
     private struct LogText: NSViewRepresentable {

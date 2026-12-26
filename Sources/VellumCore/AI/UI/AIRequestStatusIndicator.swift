@@ -18,9 +18,9 @@ struct AIRequestStatusIndicator: View {
             case .streaming:
                 spinningRing
             case .completed:
-                symbol("checkmark", color: VellumColors.cyanColor)
+                symbol(.success)
             case .failed:
-                symbol("exclamationmark", color: VellumColors.redColor)
+                symbol(.error)
             }
         }
         .allowsHitTesting(false)
@@ -59,12 +59,12 @@ struct AIRequestStatusIndicator: View {
         return phase / cycle * 360
     }
 
-    private func symbol(_ name: String, color: Color) -> some View {
+    private func symbol(_ kind: ToastKind) -> some View {
         ZStack {
             base
-            Image(systemName: name)
-                .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(color)
+            Image(systemName: kind.symbol)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Color(nsColor: kind.color))
         }
     }
 }

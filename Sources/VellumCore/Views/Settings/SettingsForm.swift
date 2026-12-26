@@ -56,11 +56,13 @@ struct SettingsSection<Content: View>: View {
 struct SettingsFormRow<Control: View>: View {
     let title: String
     let subtitle: String
+    let issue: String?
     let control: Control
 
-    init(_ title: String, subtitle: String = "", @ViewBuilder control: () -> Control) {
+    init(_ title: String, subtitle: String = "", issue: String? = nil, @ViewBuilder control: () -> Control) {
         self.title = title
         self.subtitle = subtitle
+        self.issue = issue
         self.control = control()
     }
 
@@ -69,7 +71,9 @@ struct SettingsFormRow<Control: View>: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text(verbatim: title).font(.system(size: 13, weight: .medium))
                     .fixedSize(horizontal: false, vertical: true)
-                if !subtitle.isEmpty {
+                if let issue {
+                    FeedbackLabel(issue, kind: .error)
+                } else if !subtitle.isEmpty {
                     Text(verbatim: subtitle).font(.system(size: 12)).foregroundStyle(VellumColors.mutedColor)
                         .fixedSize(horizontal: false, vertical: true)
                 }

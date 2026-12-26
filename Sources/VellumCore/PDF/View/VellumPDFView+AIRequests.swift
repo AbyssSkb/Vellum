@@ -24,7 +24,7 @@ extension VellumPDFView {
         do {
             configuration = try AIConfiguration.current()
         } catch {
-            showNotification(error.localizedDescription, kind: .warning)
+            showNotification(error.localizedDescription, kind: .error)
             return
         }
 
@@ -98,7 +98,6 @@ extension VellumPDFView {
                 popoverModel.requestStatus = .failed
                 popoverModel.title = AppUILanguage.saved().text(.aiExplanationFailed)
                 popoverModel.text = error.localizedDescription
-                NSSound.beep()
             }
         }
     }
@@ -141,7 +140,6 @@ extension VellumPDFView {
         } catch {
             model.errorMessage = error.localizedDescription
             model.requestStatus = .failed
-            NSSound.beep()
             return false
         }
 
@@ -188,7 +186,6 @@ extension VellumPDFView {
                       self.aiInteraction.ownsRequest(requestID),
                       self.aiInteraction.activeConversationModel === model else { return }
                 model.finishReply(.failure(error))
-                NSSound.beep()
             }
         }
     }

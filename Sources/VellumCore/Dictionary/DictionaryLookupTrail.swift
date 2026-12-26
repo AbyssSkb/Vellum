@@ -8,12 +8,12 @@ protocol DictionaryLookupPage: NSView {
     var isLoading: Bool { get }
     var hasPresentedEntry: Bool { get }
     var webViewCount: Int { get }
-    var failureMessage: String? { get }
+    var failureMessage: ToastMessage? { get }
     var allowsEntryActions: Bool { get set }
     var onBack: (() -> Void)? { get set }
     var onDismiss: (() -> Void)? { get set }
     var onLookupMiss: ((String) -> Void)? { get set }
-    var onLookupError: ((String, Bool) -> Void)? { get set }
+    var onLookupError: ((ToastMessage, Bool) -> Void)? { get set }
     var onPreferredHeightChange: ((CGFloat) -> Void)? { get set }
     var onLoadingChange: ((Bool) -> Void)? { get set }
     var onLinkedWord: ((String, String?, URL?) -> Void)? { get set }
@@ -34,7 +34,7 @@ final class DictionaryLookupTrail: NSView {
     private let makePage: () -> any DictionaryLookupPage
     private var ownsBackKey = false
     var onDismiss: (() -> Void)?
-    var onFailure: ((String, Bool) -> Void)?
+    var onFailure: ((ToastMessage, Bool) -> Void)?
     var onPreferredHeightChange: ((CGFloat) -> Void)?
     var onLoadingChange: ((Bool) -> Void)?
 
@@ -94,7 +94,8 @@ final class DictionaryLookupTrail: NSView {
         }
         page.onLookupMiss = { [weak self, weak page] word in
             guard let page else { return }
-            self?.failed(page, message: AppUILanguage.saved().text(.dictionaryNotFound(word)), retained: false)
+            let message = ToastMessage(AppUILanguage.saved().text(.dictionaryNotFound(word)), kind: .warning)
+            self?.failed(page, message: message, retained: false)
         }
         page.onLookupError = { [weak self, weak page] message, retained in
             guard let page else { return }
@@ -102,7 +103,7 @@ final class DictionaryLookupTrail: NSView {
         }
     }
 
-    private func failed(_ page: any DictionaryLookupPage, message: String, retained: Bool) {
+    private func failed(_ page: any DictionaryLookupPage, message: ToastMessage, retained: Bool) {
         if pending === page {
             cancelPending()
             onFailure?(message, true)

@@ -125,11 +125,12 @@ enum AIConversationTranscriptHTML {
           box-sizing: border-box;
           max-width: 100%;
           padding: 8px 11px;
-          border: 1px solid \#(VellumColors.cssHex(VellumColors.red))61;
+          border: 1px solid \#(VellumColors.cssHex(ToastKind.error.color))61;
           border-radius: 7px;
-          background: \#(VellumColors.cssHex(VellumColors.red))1C;
-          color: \#(VellumColors.cssHex(VellumColors.red));
+          background: \#(VellumColors.cssHex(ToastKind.error.color))1C;
+          color: \#(VellumColors.cssHex(ToastKind.error.color));
           white-space: pre-wrap;
+          overflow-wrap: anywhere;
         }
       </style>
     </head>

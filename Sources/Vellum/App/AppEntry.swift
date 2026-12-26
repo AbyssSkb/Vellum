@@ -47,6 +47,12 @@ struct VellumApp: App {
                 Button(language.text(.quickOpenPDF)) {
                     appState.showPDFQuickOpen()
                 }
+                if appState.hasFileFailureDetails {
+                    Button(language.text(.fileFailureDetails)) {
+                        appState.showFileFailureDetails()
+                    }
+                    .keyboardShortcut("o", modifiers: [.command, .shift])
+                }
                 Divider()
                 Button(language.text(.editReadingNotes)) { appState.editReadingNotes() }
                     .keyboardShortcut("n", modifiers: [.command, .shift])

@@ -54,7 +54,7 @@ public final class AppState: ObservableObject {
     let configuration: SettingsConfiguration?
     lazy var externalDocuments = ExternalDocuments()
     private var configurationChanges: AnyCancellable?
-    private var lastConfigurationError: String?
+    private var lastConfigurationError: ToastMessage?
     private var highlightColorPreferenceObserver: NSObjectProtocol?
     private var appWillResignActiveObserver: NSObjectProtocol?
     private let memoryPressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
@@ -68,15 +68,19 @@ public final class AppState: ObservableObject {
     weak var readerWindow: NSWindow? {
         didSet {
             if oldValue !== readerWindow { observeFileFailureWindowChange(from: oldValue) }
-            guard readerWindow != nil, pendingNotification != nil || !pendingFileFailureDetails.isEmpty else { return }
+            guard readerWindow != nil, pendingNotification != nil else { return }
             DispatchQueue.main.async { [weak self] in
                 self?.showPendingNotification()
-                self?.showPendingFileFailureDetails()
             }
         }
     }
     var pendingNotification: ToastMessage?
-    var pendingFileFailureDetails: [(title: String, details: String)] = []
+    var pendingFileFailureDetails: [FileFailureReport] = [] {
+        willSet {
+            if newValue.isEmpty != pendingFileFailureDetails.isEmpty { objectWillChange.send() }
+        }
+    }
+    var fileFailureRequestedThrough: UUID?
     var fileFailureDetailsSheet: NSWindow?
     var fileFailureWindowObservers: [NSObjectProtocol] = []
     weak var responderBeforeSwitcher: NSResponder?
@@ -231,8 +235,14 @@ public final class AppState: ObservableObject {
         guard let configuration else { return }
         keyboardController.keyBindings = configuration.keyBindings
         let error = configuration.diagnostic
-        if let error, lastConfigurationError != error { showNotification(error, kind: .error) }
-        lastConfigurationError = error
+        let shownInSettings = configuration.settingsWindow?.isMiniaturized == false
+        if let previous = lastConfigurationError, previous.text != error || shownInSettings {
+            if pendingNotification == previous { pendingNotification = nil }
+            VellumToast.invalidate(previous.id, in: readerWindow)
+        }
+        guard error != lastConfigurationError?.text else { return }
+        lastConfigurationError = error.map { ToastMessage($0, kind: .error) }
+        if let lastConfigurationError, !shownInSettings { showNotification(lastConfigurationError) }
     }
 
     func selectHighlightColor(_ color: HighlightColor, preserveFocus: Bool = false) {

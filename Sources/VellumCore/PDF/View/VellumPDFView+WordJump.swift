@@ -191,8 +191,7 @@ final class PDFWordJumpController {
         self.overlay = overlay
         refreshOverlay()
         let hint: AppText = mode.selectsWords ? .wordJumpTypeHint : .linkJumpTypeHint
-        entryHint = VellumToast.show(AppUILanguage.saved().text(hint),
-                                    in: pdfView.window, autoDismiss: false)
+        entryHint = VellumToast.hint(AppUILanguage.saved().text(hint), in: pdfView.window)
         overlay.entryHint = entryHint
         overlay.needsDisplay = true
     }

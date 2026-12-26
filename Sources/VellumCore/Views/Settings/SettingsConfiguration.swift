@@ -10,6 +10,13 @@ final class SettingsConfiguration {
     let preferences: SettingsPreferences
     let prompts: SettingsPrompts
     let changes = PassthroughSubject<Void, Never>()
+    // The open settings form owns persistent diagnostics. A reader may already have
+    // a startup notice for the same problem when the form takes over.
+    weak var settingsWindow: NSWindow? {
+        didSet {
+            if settingsWindow != nil, diagnostic != nil { changes.send() }
+        }
+    }
     private(set) var source: SettingsSource?
     private(set) var issue: SettingsIssue?
     var theme: SettingsTheme { themeDocument?.theme ?? .standard }
@@ -245,36 +252,13 @@ final class SettingsConfiguration {
         try await ExternalEditorService.open(url, editor: editor, terminal: terminal, language: language)
     }
 
-    func edit(theme: Bool = false) {
-        Task {
-            do {
-                let url = try theme ? prepareThemeForEditing() : prepareForEditing()
-                do { try await open(url) } catch {
-                    guard editor != .textedit else { throw error }
-                    let alert = NSAlert()
-                    alert.messageText = error.localizedDescription
-                    alert.addButton(withTitle: language.text(.configOpenTextEdit))
-                    alert.addButton(withTitle: language.text(.cancel))
-                    guard alert.runModal() == .alertFirstButtonReturn else { return }
-                    try await ExternalEditorService.open(url, editor: .textedit, terminal: terminal, language: language)
-                }
-            } catch {
-                let alert = NSAlert()
-                alert.messageText = error.localizedDescription
-                alert.runModal()
-            }
-        }
-    }
-
-    func reveal() {
+    func reveal() throws {
         if FileManager.default.fileExists(atPath: file.url.path) {
             NSWorkspace.shared.activateFileViewerSelecting([file.url])
         } else {
             let directory = file.url.deletingLastPathComponent()
-            do {
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                NSWorkspace.shared.open(directory)
-            } catch { NSAlert(error: error).runModal() }
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            guard NSWorkspace.shared.open(directory) else { throw SettingsIssue(message: language.text(.configRevealFailed)) }
         }
     }
 

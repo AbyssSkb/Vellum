@@ -24,54 +24,126 @@ public enum ToastKind: Equatable, Sendable {
 }
 
 struct ToastMessage: Identifiable, Equatable {
-    let id = UUID()
+    let id: UUID
     let text: String
     let kind: ToastKind
+    let actionTitle: String?
+    let action: (@MainActor () -> Void)?
 
-    init(_ text: String, kind: ToastKind = .info) {
+    init(_ text: String, kind: ToastKind = .info, id: UUID = UUID(), actionTitle: String? = nil, action: (@MainActor () -> Void)? = nil) {
+        self.id = id
         self.text = text
         self.kind = kind
+        self.actionTitle = actionTitle
+        self.action = action
     }
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
+
+    func canReplace(_ current: ToastMessage?) -> Bool {
+        current?.kind != .error || kind == .error
+    }
+}
+
+extension NSPasteboard {
+    @MainActor
+    func copyText(_ text: String, confirmation: AppText, language: AppUILanguage) -> ToastMessage {
+        clearContents()
+        guard setString(text, forType: .string) else {
+            return ToastMessage(language.text(.textCopyFailed), kind: .error)
+        }
+        return ToastMessage(language.text(confirmation), kind: .success)
+    }
+}
+
+/// Persistent problems and progress belong with their controls, not in the result queue.
+struct FeedbackLabel: View {
+    let message: String
+    let kind: ToastKind
+
+    init(_ message: String, kind: ToastKind) {
+        self.message = message
+        self.kind = kind
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: kind.symbol)
+                .foregroundStyle(Color(nsColor: kind.color))
+                .accessibilityHidden(true)
+            Text(verbatim: message)
+                .foregroundStyle(VellumColors.foregroundColor)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.system(size: 12.5, weight: .medium))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A split surface can place results relative to its working area rather than its sidebar.
+@MainActor
+protocol ToastLayout {
+    var toastOffset: NSPoint { get }
 }
 
 @MainActor
 public enum VellumToast {
+    @discardableResult
     public static func show(
         _ message: String,
         kind: ToastKind = .info,
         in window: NSWindow?,
         actionTitle: String? = nil,
-        action: (() -> Void)? = nil
-    ) {
-        show(message, kind: kind, in: window, autoDismiss: true, actionTitle: actionTitle, action: action)
+        action: (@MainActor () -> Void)? = nil
+    ) -> UUID {
+        let event = ToastMessage(message, kind: kind, actionTitle: actionTitle, action: action)
+        show(event, in: window)
+        return event.id
+    }
+
+    static func hint(_ message: String, in window: NSWindow?) -> ToastView? {
+        show(ToastMessage(message), in: window, autoDismiss: false)
     }
 
     @discardableResult
-    static func show(
-        _ message: String,
-        kind: ToastKind = .info,
-        in window: NSWindow?,
-        autoDismiss: Bool,
-        actionTitle: String? = nil,
-        action: (() -> Void)? = nil
-    ) -> ToastView? {
+    static func show(_ event: ToastMessage, in window: NSWindow?, autoDismiss: Bool = true,
+                     replacing previousID: UUID? = nil) -> ToastView? {
         guard let window, let content = window.contentView, let host = content.superview else { return nil }
-        let currentToasts = host.subviews.compactMap { $0 as? ToastView }
-        if action == nil, let current = currentToasts.first(where: {
-            !$0.hasAction && $0.message == message && $0.kind == kind
-                && $0.autoDismiss == autoDismiss && $0.alphaValue > 0
-        }) { return current }
-        currentToasts.forEach { $0.dismiss(animated: false) }
-        let toast = ToastView(message: message, kind: kind, autoDismiss: autoDismiss,
-                              actionTitle: actionTitle, action: action)
+        // A keyboard mode owns its hint until the interaction ends. Only operation results
+        // compete for the timed slot; keep at most the latest result behind an error.
+        var other: ToastView?
+        for case let current as ToastView in host.subviews {
+            guard current.autoDismiss == autoDismiss else { other = current; continue }
+            if !current.isDismissing {
+                if current.renewAction(for: event) { return current }
+                // SwiftUI can coalesce a retry's start and completion. Only the same
+                // result source can supersede its own error with a successful retry.
+                if current.event.id != previousID, !event.canReplace(current.event) {
+                    current.deferred = event
+                    return nil
+                }
+            }
+            current.dismiss(animated: false)
+        }
+        let availableWidth = min(500, content.bounds.width - 32)
+        let toast = ToastView(event: event, autoDismiss: autoDismiss, availableWidth: availableWidth)
         toast.translatesAutoresizingMaskIntoConstraints = false
         toast.alphaValue = 0
         // SwiftUI owns its hosting view's child layout; keep the banner beside that content.
         host.addSubview(toast, positioned: .above, relativeTo: content)
+        let offset = (content as? ToastLayout)?.toastOffset
+            ?? NSPoint(x: 0, y: window.styleMask.contains(.fullSizeContentView) ? 58 : 16)
+        let top = toast.topAnchor.constraint(equalTo: content.topAnchor, constant: offset.y)
+        if autoDismiss { top.priority = .defaultHigh }
+        if let other {
+            let result = autoDismiss ? toast : other
+            let hint = autoDismiss ? other : toast
+            result.topAnchor.constraint(greaterThanOrEqualTo: hint.bottomAnchor, constant: 8).isActive = true
+        }
         NSLayoutConstraint.activate([
-            toast.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-            toast.topAnchor.constraint(equalTo: content.topAnchor,
-                                       constant: window.styleMask.contains(.fullSizeContentView) ? 58 : 16),
+            toast.centerXAnchor.constraint(equalTo: content.centerXAnchor, constant: offset.x),
+            top,
             toast.widthAnchor.constraint(lessThanOrEqualToConstant: 500),
             toast.leadingAnchor.constraint(greaterThanOrEqualTo: content.leadingAnchor, constant: 16),
             toast.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor, constant: -16)
@@ -81,64 +153,63 @@ public enum VellumToast {
             context.duration = 0.16
             toast.animator().alphaValue = 1
         }
-        if autoDismiss { toast.scheduleDismiss(after: kind == .error ? 5 : 3.2) }
+        if autoDismiss { toast.scheduleDismiss(after: event.kind == .error ? 5 : 3.2) }
         NSAccessibility.post(element: toast, notification: .announcementRequested, userInfo: [
-            .announcement: message,
+            .announcement: event.text,
             .priority: NSAccessibilityPriorityLevel.medium.rawValue
         ])
         return toast
     }
+
+    public static func invalidate(_ id: UUID, in window: NSWindow?) {
+        guard let host = window?.contentView?.superview else { return }
+        for case let toast as ToastView in host.subviews {
+            if toast.event.id == id { toast.finish() }
+            else if toast.deferred?.id == id { toast.deferred = nil }
+        }
+    }
 }
 
 extension VellumPDFView {
-    func showNotification(_ message: String) {
-        showNotification(message, kind: .info)
-    }
-
-    func showNotification(_ message: String, kind: ToastKind) {
+    func showNotification(_ message: String, kind: ToastKind = .info) {
         VellumToast.show(message, kind: kind, in: window)
     }
 }
 
 extension AppState {
-    func showNotification(_ message: String) {
-        if let activeReaderController {
-            activeReaderController.showNotification(message)
-        } else {
-            showNotification(message, kind: .info)
-        }
+    func showNotification(_ message: String, kind: ToastKind, actionTitle: String? = nil, action: (@MainActor () -> Void)? = nil) {
+        showNotification(ToastMessage(message, kind: kind, actionTitle: actionTitle, action: action))
     }
 
-    func showNotification(_ message: String, kind: ToastKind) {
+    func showNotification(_ event: ToastMessage) {
         guard let readerWindow else {
-            pendingNotification = ToastMessage(message, kind: kind)
+            if event.canReplace(pendingNotification) { pendingNotification = event }
             return
         }
-        VellumToast.show(message, kind: kind, in: readerWindow)
+        VellumToast.show(event, in: readerWindow)
     }
 
     func showPendingNotification() {
         guard let notification = pendingNotification, let readerWindow else { return }
         pendingNotification = nil
-        VellumToast.show(notification.text, kind: notification.kind, in: readerWindow)
+        VellumToast.show(notification, in: readerWindow)
     }
 }
 
 @MainActor
 final class ToastView: NSView {
-    let message: String
-    let kind: ToastKind
+    private(set) var event: ToastMessage
+    var message: String { event.text }
+    var kind: ToastKind { event.kind }
     let autoDismiss: Bool
-    var hasAction: Bool { action != nil }
+    fileprivate var deferred: ToastMessage?
+    fileprivate private(set) var isDismissing = false
     private var dismissalTask: Task<Void, Never>?
-    private var action: (() -> Void)?
     private var actionButton: NSButton?
 
-    init(message: String, kind: ToastKind, autoDismiss: Bool, actionTitle: String?, action: (() -> Void)?) {
-        self.message = message
-        self.kind = kind
+    init(event: ToastMessage, autoDismiss: Bool, availableWidth: CGFloat) {
+        self.event = event
         self.autoDismiss = autoDismiss
-        self.action = action
         super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = (VellumColors.background.blended(withFraction: 0.08, of: kind.color)
@@ -180,20 +251,26 @@ final class ToastView: NSView {
             label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -11),
             heightAnchor.constraint(greaterThanOrEqualToConstant: 40)
         ])
-        if let actionTitle, action != nil {
-            let button = NSButton(title: actionTitle, target: self, action: #selector(performAction))
-            button.bezelStyle = .inline
-            button.font = .systemFont(ofSize: 12, weight: .medium)
-            button.contentTintColor = VellumColors.blue
+        var actionTitle = event.actionTitle
+        if kind == .error, event.action == nil,
+           message.contains(where: \.isNewline) || label.attributedStringValue.size().width > 2 * (availableWidth - 67) {
+            actionTitle = AppUILanguage.saved().text(.viewDetails)
+        }
+        if let actionTitle {
+            let button = ToastActionButton(title: actionTitle, target: self, action: #selector(performAction))
+            button.isBordered = false
+            button.attributedTitle = NSAttributedString(string: actionTitle, attributes: [
+                .font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: VellumColors.foreground
+            ])
             button.translatesAutoresizingMaskIntoConstraints = false
+            button.addTrackingArea(NSTrackingArea(rect: .zero, options: [.inVisibleRect, .mouseEnteredAndExited, .activeInKeyWindow], owner: button))
             button.setContentCompressionResistancePriority(.required, for: .horizontal)
             addSubview(button)
             actionButton = button
             NSLayoutConstraint.activate([
                 button.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 12),
-                button.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -20),
-                button.centerYAnchor.constraint(equalTo: centerYAnchor),
-                button.heightAnchor.constraint(greaterThanOrEqualToConstant: 28)
+                button.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -7),
+                button.centerYAnchor.constraint(equalTo: centerYAnchor)
             ])
         } else {
             label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -22).isActive = true
@@ -213,6 +290,13 @@ final class ToastView: NSView {
         return hit
     }
 
+    // Repeating a result may change what Details opens, but not when it expires.
+    fileprivate func renewAction(for next: ToastMessage) -> Bool {
+        guard message == next.text, kind == next.kind, event.actionTitle == next.actionTitle else { return false }
+        event = next
+        return true
+    }
+
     func scheduleDismiss(after delay: TimeInterval) {
         dismissalTask?.cancel()
         dismissalTask = Task { @MainActor [weak self] in
@@ -225,23 +309,56 @@ final class ToastView: NSView {
     func dismiss(animated: Bool = true) {
         dismissalTask?.cancel()
         dismissalTask = nil
+        isDismissing = true
         guard animated else { removeFromSuperview(); return }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.14
             animator().alphaValue = 0
         } completionHandler: { [weak self] in
-            Task { @MainActor in self?.removeFromSuperview() }
+            Task { @MainActor in self?.finish() }
         }
     }
 
-    @objc private func performAction() {
-        let handler = action
-        action = nil
+    fileprivate func finish() {
+        guard let owner = window else { return }
         dismiss(animated: false)
-        handler?()
+        if let deferred { VellumToast.show(deferred, in: owner) }
+    }
+
+    @objc private func performAction() {
+        guard let owner = window, !isDismissing else { return }
+        finish()
+        if let action = event.action {
+            action()
+        } else {
+            let details = FeedbackDetailsWindow(title: AppUILanguage.saved().text(.errorDetails)) { storage in
+                storage.append(NSAttributedString(string: message, attributes: [
+                    .font: NSFont.systemFont(ofSize: 13), .foregroundColor: VellumColors.foreground
+                ]))
+            }
+            owner.beginSheet(details)
+        }
     }
 
     deinit { dismissalTask?.cancel() }
+}
+
+private final class ToastActionButton: NSButton {
+    private var hovered = false
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: ceil(attributedTitle.size().width) + 22, height: 28)
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovered = true; needsDisplay = true }
+    override func mouseExited(with event: NSEvent) { hovered = false; needsDisplay = true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let active = hovered || isHighlighted || window?.firstResponder === self
+        VellumColors.foreground.withAlphaComponent(active ? 0.19 : 0.09).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 14, yRadius: 14).fill()
+        let size = attributedTitle.size()
+        attributedTitle.draw(at: NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2))
+    }
 }
 
 extension View {
@@ -269,10 +386,22 @@ private struct ToastWindowBridge: NSViewRepresentable {
             presentIfNeeded()
         }
 
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if newWindow !== window, let presentedID {
+                VellumToast.invalidate(presentedID, in: window)
+                self.presentedID = nil
+            }
+            super.viewWillMove(toWindow: newWindow)
+        }
+
         func presentIfNeeded() {
-            guard let window, let message, message.id != presentedID else { return }
-            presentedID = message.id
-            VellumToast.show(message.text, kind: message.kind, in: window)
+            guard let window, message?.id != presentedID else { return }
+            if let message {
+                VellumToast.show(message, in: window, replacing: presentedID)
+            } else if let presentedID {
+                VellumToast.invalidate(presentedID, in: window)
+            }
+            presentedID = message?.id
         }
     }
 }

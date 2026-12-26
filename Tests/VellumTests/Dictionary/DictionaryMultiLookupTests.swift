@@ -133,11 +133,12 @@ struct DictionaryMultiLookupTests {
             #expect(scroll.contentView.bounds.minY > source.frame.minY + 100)
             #expect(scroll.contentView.bounds.minY < linked.results[1].frame.minY)
             let anchorPosition = scroll.contentView.bounds.origin
-            var failure: String?
+            var failure: ToastMessage?
             trail.onFailure = { message, _ in failure = message }
             _ = try await source.webView.evaluateJavaScript("document.getElementById('missing').click()")
             try await waitForTestCondition("The absent linked word reports a miss", dispatchAppKitEvents: true) { failure != nil }
-            #expect(failure == AppUILanguage.saved().text(.dictionaryNotFound("absent")))
+            #expect(failure?.text == AppUILanguage.saved().text(.dictionaryNotFound("absent")))
+            #expect(failure?.kind == .warning)
             #expect(trail.current === linked)
             #expect(scroll.contentView.bounds.origin == anchorPosition)
 
@@ -232,6 +233,8 @@ struct DictionaryMultiLookupTests {
             try await waitForTestCondition("All dictionary lookups complete", timeout: .seconds(20), dispatchAppKitEvents: true) {
                 !view.isLoading && view.results.filter { $0.location == first || $0.location == second }.count == 2
             }
+            #expect(view.results.first?.location == broken)
+            #expect(view.results.first?.failureMessage?.kind == .error)
             let matching = view.results.filter { $0.location == first || $0.location == second }
             #expect(matching.map(\.location) == [second, first])
             #expect(view.results[1].frame.minY == view.results[0].frame.maxY)

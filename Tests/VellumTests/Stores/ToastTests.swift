@@ -146,6 +146,34 @@ struct ToastTests {
     }
 
     @Test
+    func aLongErrorOffersTheCompleteSelectableReportOnlyOnRequest() throws {
+        let window = makeWindow()
+        defer {
+            if let sheet = window.attachedSheet { window.endSheet(sheet) }
+            window.close()
+        }
+        let message = "File could not be read\n" + String(repeating: "Full diagnostic. ", count: 65)
+        VellumToast.show(message, kind: .error, in: window)
+        #expect(window.attachedSheet == nil)
+        let toast = try #require(currentToast(in: window))
+        let button = try #require(toast.subviews.compactMap { $0 as? NSButton }.first)
+        button.performClick(nil)
+        #expect(currentToast(in: window) == nil)
+        let content = try #require(window.attachedSheet?.contentView)
+        content.layoutSubtreeIfNeeded()
+        func textView(_ view: NSView) -> NSTextView? {
+            if let editor = view as? NSTextView { return editor }
+            for child in view.subviews {
+                if let editor = textView(child) { return editor }
+            }
+            return nil
+        }
+        let text = try #require(textView(content))
+        #expect(text.isSelectable && !text.isEditable)
+        #expect(text.string == message)
+    }
+
+    @Test
     func identicalPassiveFeedbackKeepsItsOriginalExpiry() async throws {
         let window = makeWindow()
         defer { window.close() }
@@ -167,47 +195,78 @@ struct ToastTests {
     func persistentFeedbackWaitsForExplicitDismissal() async throws {
         let window = makeWindow()
         defer { window.close() }
-        #expect(VellumToast.show("Choose a letter", in: nil, autoDismiss: false) == nil)
-        let toast = try #require(VellumToast.show("Choose a letter", in: window, autoDismiss: false))
+        #expect(VellumToast.hint("Choose a letter", in: nil) == nil)
+        let toast = try #require(VellumToast.hint("Choose a letter", in: window))
 
         try await Task.sleep(for: .milliseconds(3500))
 
         #expect(currentToast(in: window) === toast)
         #expect(toast.alphaValue > 0.9)
-        #expect(VellumToast.show("Choose a letter", in: window, autoDismiss: false) === toast)
+        #expect(VellumToast.hint("Choose a letter", in: window) === toast)
         toast.dismiss(animated: false)
         #expect(currentToast(in: window) == nil)
     }
 
-    @Test
-    func changingExpiryPolicyReplacesIdenticalFeedback() throws {
+    @Test(arguments: [false, true])
+    func aModeHintAndAResultRemainLegibleAndDismissIndependently(hintFirst: Bool) throws {
         let window = makeWindow()
         defer { window.close() }
-        VellumToast.show("Choose a letter", in: window)
-        let automatic = try #require(currentToast(in: window))
-        let persistent = try #require(VellumToast.show("Choose a letter", in: window, autoDismiss: false))
-        #expect(persistent !== automatic)
-        #expect(automatic.superview == nil)
-
-        VellumToast.show("Choose a letter", in: window)
-
-        let replacement = try #require(currentToast(in: window))
-        #expect(replacement !== persistent)
-        #expect(persistent.superview == nil)
+        if !hintFirst { VellumToast.show("Could not save", kind: .error, in: window) }
+        let hint = try #require(VellumToast.hint("Choose a letter", in: window))
+        if hintFirst { VellumToast.show("Could not save", kind: .error, in: window) }
+        let host = try #require(window.contentView?.superview)
+        let timed = host.subviews.compactMap { $0 as? ToastView }.first { $0.autoDismiss }
+        let result = try #require(timed)
+        #expect(hint.superview === host && result.superview === host)
+        #expect(!hint.frame.intersects(result.frame))
+        #expect(result.message == "Could not save")
+        let initialTop = hint.frame.maxY
+        hint.dismiss(animated: false)
+        host.layoutSubtreeIfNeeded()
+        #expect(currentToast(in: window) === result)
+        #expect(abs(result.frame.maxY - initialTop) < 1)
     }
 
     @Test
-    func dismissingRetiredPersistentFeedbackKeepsItsReplacement() throws {
+    func ordinaryResultsCannotDisplaceAnErrorAndOnlyTheLatestWaits() async throws {
         let window = makeWindow()
         defer { window.close() }
-        let retired = try #require(VellumToast.show("Choose a letter", in: window, autoDismiss: false))
-        VellumToast.show("No matching word", in: window)
-        let replacement = try #require(currentToast(in: window))
+        VellumToast.show("Save failed", kind: .error, in: window)
+        let failure = try #require(currentToast(in: window))
+        failure.scheduleDismiss(after: 0.1)
+        VellumToast.show("No links", kind: .warning, in: window)
+        VellumToast.show("Copied", kind: .success, in: window)
+        #expect(currentToast(in: window) === failure)
+        try await waitForTestCondition("The most recent result appears after the error", timeout: .seconds(1)) {
+            currentToast(in: window)?.message == "Copied"
+        }
+    }
 
-        retired.dismiss(animated: false)
+    @Test
+    func actingOnAnErrorReleasesTheUnrelatedResultWaitingBehindIt() throws {
+        let window = makeWindow()
+        defer { window.close() }
+        var opened = false
+        VellumToast.show("Save failed", kind: .error, in: window, actionTitle: "Details") { opened = true }
+        let action = try #require(currentToast(in: window)?.subviews.compactMap { $0 as? NSButton }.first)
+        VellumToast.show("Copied", kind: .success, in: window)
+        action.performClick(nil)
+        #expect(opened)
+        #expect(currentToast(in: window)?.message == "Copied")
+    }
 
-        #expect(currentToast(in: window) === replacement)
-        #expect(replacement.message == "No matching word")
+    @Test
+    func anInvalidatedResultDoesNotReappearOrRemoveAnUnrelatedNotice() throws {
+        let window = makeWindow()
+        defer { window.close() }
+        let first = ToastMessage("Could not load", kind: .error)
+        let second = ToastMessage("Updated", kind: .success)
+        VellumToast.show(first, in: window)
+        VellumToast.show(second, in: window)
+        VellumToast.invalidate(second.id, in: window)
+        #expect(currentToast(in: window)?.message == first.text)
+        VellumToast.invalidate(first.id, in: window)
+        #expect(currentToast(in: window) == nil)
     }
 
     @Test
@@ -219,10 +278,29 @@ struct ToastTests {
         let first = try #require(currentToast(in: window))
         VellumToast.show("Error", in: window, actionTitle: "Details") { value = 2 }
         let second = try #require(currentToast(in: window))
-        #expect(first !== second)
+        #expect(first === second)
         let button = try #require(second.subviews.compactMap { $0 as? NSButton }.first)
         button.performClick(nil)
         #expect(value == 2)
+    }
+
+    @Test
+    func startupErrorRetainsItsActionWhenLowerPriorityFeedbackArrives() throws {
+        let preferences = try TestPreferences()
+        defer { preferences.cleanup() }
+        let state = makeTestAppState(defaults: preferences.defaults)
+        var opened = false
+        state.showNotification("Restore failed", kind: .error, actionTitle: "Details") { opened = true }
+        state.showNotification("Loading", kind: .info)
+        let window = makeWindow()
+        defer { window.close() }
+        state.readerWindow = window
+        state.showPendingNotification()
+        let error = try #require(currentToast(in: window))
+        #expect(error.message == "Restore failed")
+        let details = try #require(error.subviews.compactMap { $0 as? NSButton }.first)
+        details.performClick(nil)
+        #expect(opened)
     }
 
     @Test
