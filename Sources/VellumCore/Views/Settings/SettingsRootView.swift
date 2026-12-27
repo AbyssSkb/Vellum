@@ -94,7 +94,7 @@ private struct SettingsSidebar: View {
             }
             .accessibilityLabel(label).buttonStyle(.plain).focusable(false)
             .keyboardShortcut("f", modifiers: .command)
-            ListSearchField(text: Binding(get: { navigation.query }, set: navigation.updateSearch),
+            ListSearchField(text: Binding(get: { navigation.query }, set: { navigation.updateSearch($0) }),
                             placeholder: label, font: .systemFont(ofSize: 13), canFocus: nil,
                             onMoveUp: { navigation.moveResult(by: -1) }, onMoveDown: { navigation.moveResult(by: 1) },
                             onCommit: navigation.openResult, onCancel: navigation.cancelSearch,

@@ -95,7 +95,7 @@ struct AISettingsPicker: View {
                         subtitle: target.preferences.display(target.providerOption, language: language), width: 520) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").accessibilityHidden(true)
-                TextField(language.text(.search), text: Binding(get: { query }, set: filter))
+                TextField(language.text(.search), text: Binding(get: { query }, set: { filter($0) }))
                     .foregroundStyle(VellumColors.foregroundColor)
                     .focused($focused)
                 Text(matches.count.formatted()).monospacedDigit()
