@@ -43,7 +43,7 @@ enum ShortcutCatalog {
             if !count.isEmpty, count != token {
                 return keys(String(token.dropFirst(count.count))).map { count + $0 }
             }
-            guard token.count == 2, token.first == "g" else {
+            guard ReaderKeyBindings.sequenceCommand(for: token) != nil else {
                 var result = strokes(token)
                 if token.utf8.count == 1 {
                     let shifted = token.uppercased()
@@ -51,12 +51,19 @@ enum ShortcutCatalog {
                 }
                 return result
             }
-            // Show each remapped stroke without multiplying the two alias sets.
-            let prefixes = strokes("g"), suffixes = strokes(String(token.dropFirst()))
+            // Show aliases for each stroke without forming their Cartesian product.
+            let parts = token.map { strokes(String($0)) }
             var result: [String] = []
-            if let first = prefixes.first, let second = suffixes.first {
-                result += prefixes.map { $0 + second }
-                result += suffixes.dropFirst().map { first + $0 }
+            let primary = parts.compactMap(\.first)
+            if primary.count == parts.count {
+                result.append(primary.joined())
+                for (index, alternatives) in parts.enumerated() {
+                    for alias in alternatives.dropFirst() {
+                        var keys = primary
+                        keys[index] = alias
+                        result.append(keys.joined())
+                    }
+                }
             }
             if let mapped = aliases[token] { result += mapped }
             return result
@@ -198,6 +205,13 @@ enum ShortcutCatalog {
                 item(["p"], "Type a visible internal link’s label to preview its target", "输入可见内部链接的标签以预览目标"),
                 item(["Ctrl O", "Ctrl I"], "Jump backward or forward", "向后或向前跳转")
             ]),
+            ShortcutGroup(id: .picker, title: language.text(.pickerCommands), systemImage: "list.bullet", items: [
+                setting(["↑", "↓", "Ctrl K", "Ctrl J", "Ctrl P", "Ctrl N"], .pickerMove),
+                setting(["Return"], .pickerConfirm),
+                setting(["Esc"], .pickerCancel),
+                setting(["Cmd 0", "Cmd 1", "Cmd 2", "Cmd 3", "Cmd 4", "Cmd 5"], .pickerColor),
+                setting(["Cmd Shift E"], .exportHighlights)
+            ]),
             group(.dictionary, "Local Dictionary", "本地词典", "character.book.closed", [
                 item(["K"], "Look up the selected word or use word hints if nothing is selected", "查询选中的单词；未选中时进入选词模式"),
                 item(["p"], "Play the headword recording in the selected accent", "按当前口音播放词头录音"),
@@ -247,7 +261,9 @@ enum ShortcutCatalog {
                 item(["y"], "Copy selected text", "复制选中文本", context: selection),
                 item(["c"], "Cycle highlight color", "切换高亮颜色"),
                 item(["d"], "Delete highlight under selection", "删除选中位置下的高亮", context: selection),
-                item(["M"], "Search highlighted text or page number", "搜索高亮原文或页码"),
+                setting(["Cmd Z"], .undoAnnotation),
+                setting(["Cmd Shift Z"], .redoAnnotation),
+                setting(["M"], .searchHighlights),
                 item(["gn", "gN"], "Select next or previous highlight", "选中下一条或上一条高亮"),
                 item(["a"], "Explain selected text or highlight", "解释选中文本或高亮"),
                 item(["A"], "Search AI explanations", "搜索 AI 解释历史"),
@@ -270,6 +286,10 @@ enum ShortcutCatalog {
                 item(["s"], "Type a visible word prefix, then its label to select", "输入可见单词的开头，再按标签选中"),
                 item(["o"], "Switch the selection endpoint being adjusted", "切换正在调整的选区端点", context: selection),
                 item(["gv"], "Restore the last text selection", "恢复上次文本选区"),
+                setting(["viw"], .selectInnerWord),
+                setting(["vip"], .selectInnerParagraph),
+                ShortcutItem(keys: ["{"], action: language.text(.previousParagraph), context: nil, countedMotions: ["{"]),
+                ShortcutItem(keys: ["}"], action: language.text(.nextParagraph), context: nil, countedMotions: ["}"]),
                 item(["h", "j", "k", "l"], "Move selection endpoint", "移动选择端点"),
                 item(["w", "b", "e"], "Move by word", "按单词移动"),
                 item(["^", "$"], "Move to first text / end of visual line", "移到视觉行首个文字／行尾"),

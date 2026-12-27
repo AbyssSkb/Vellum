@@ -67,6 +67,33 @@ struct PDFQuickOpenSearchTests {
     }
 
     @Test
+    func closingQuickOpenPausesFurtherAccessUntilExplicitlyReopened() async throws {
+        let accesses = Mutex<[String]>([])
+        let resolve = DispatchSemaphore(value: 0)
+        defer { resolve.signal() }
+        let search = PDFQuickOpenSearch(executableURL: URL(fileURLWithPath: "/bin/cat"), initialPaths: [],
+                                       folderAccess: { directory in
+            accesses.withLock { $0.append(directory.lastPathComponent) }
+            if directory.lastPathComponent == "Documents" {
+                resolve.wait()
+                throw CocoaError(.fileReadNoPermission)
+            }
+        })
+        search.beginSearching()
+        try await waitForTestCondition("First access is in progress") { accesses.withLock { $0 == ["Documents"] } }
+        search.endSearching()
+        resolve.signal()
+        try await waitForTestCondition("The in-flight decision arrives") { search.hasFolderAccessFailure }
+        #expect(accesses.withLock { $0 } == ["Documents"])
+        search.beginSearching()
+        try await waitForTestCondition("Reopening continues with the remaining folders") {
+            accesses.withLock { $0.count == 3 }
+        }
+        #expect(accesses.withLock { $0 } == ["Documents", "Downloads", "Desktop"])
+        search.endSearching()
+    }
+
+    @Test
     func deniedFolderAccessPreservesResultsAndContinuesWithoutRepeating() async throws {
         let fixture = try ExecutableFixture(script: "/bin/cat")
         defer { fixture.cleanup() }

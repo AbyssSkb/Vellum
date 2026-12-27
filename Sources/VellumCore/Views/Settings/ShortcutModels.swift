@@ -1,7 +1,7 @@
 struct ShortcutGroup: Identifiable, Sendable {
     enum Context: String, Sendable {
         case settings, files, reading, dictionary, preview, search, view, gallery
-        case highlights, explanation, conversation, selection, contents
+        case picker, highlights, explanation, conversation, selection, contents
     }
 
     let id: Context

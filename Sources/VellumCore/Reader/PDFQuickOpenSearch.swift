@@ -26,13 +26,12 @@ final class PDFQuickOpenSearch: ObservableObject {
     private var snapshot = PDFQuickOpenSnapshot(paths: [])
     private var index: PDFQuickOpenFileIndex?
     private(set) var hasStartedIndexing = false
-    private var hasFinishedFolderAccess = false
+    private static let folders = ["Documents", "Downloads", "Desktop"]
+    private var foldersChecked = 0
     private var isActive = false
     private var generation = 0
     private var matchingTask: Task<Void, Never>?
     private var matchingProcess: PDFQuickOpenMatchProcess?
-    // shortcut: external permission changes require relaunch; retry on activation if live recovery is needed.
-    private var hasRequestedFolderAccess = false
     private var folderAccessTask: Task<Void, Never>?
 
     init(
@@ -68,7 +67,7 @@ final class PDFQuickOpenSearch: ObservableObject {
 
     func startIndexing() {
         // Queries started before consent can keep a restricted result set.
-        guard hasFinishedFolderAccess, !hasStartedIndexing else { return }
+        guard foldersChecked == Self.folders.count, !hasStartedIndexing else { return }
         hasStartedIndexing = true
         isLoading = true
         let index = PDFQuickOpenFileIndex { [weak self] snapshot, isGathering in
@@ -102,11 +101,15 @@ final class PDFQuickOpenSearch: ObservableObject {
     }
 
     private func requestFolderAccessIfNeeded() {
-        guard !hasRequestedFolderAccess, executableURL != nil, let folderAccess else { return }
-        hasRequestedFolderAccess = true
+        guard folderAccessTask == nil, foldersChecked < Self.folders.count,
+              executableURL != nil, let folderAccess else { return }
+        let remaining = Self.folders.dropFirst(foldersChecked)
         folderAccessTask = Task { [weak self] in
-            for folderName in ["Documents", "Downloads", "Desktop"] {
-                guard !Task.isCancelled else { return }
+            defer { self?.folderAccessTask = nil }
+            for folderName in remaining {
+                // An outstanding system dialog can't be recalled. Pause before the
+                // next directory and resume only when Quick Open is visible.
+                guard !Task.isCancelled, self?.isActive == true else { return }
                 let directory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(folderName, isDirectory: true)
                 let granted = await withCheckedContinuation { continuation in
                     DispatchQueue.global(qos: .utility).async {
@@ -119,14 +122,12 @@ final class PDFQuickOpenSearch: ObservableObject {
                     }
                 }
                 guard let self, !Task.isCancelled else { return }
+                self.foldersChecked += 1
                 if !granted {
                     self.hasFolderAccessFailure = true
                 }
             }
-            guard let self, !Task.isCancelled else { return }
-            self.hasFinishedFolderAccess = true
-            self.startIndexing()
-            self.folderAccessTask = nil
+            if let self, self.isActive { self.startIndexing() }
         }
     }
 

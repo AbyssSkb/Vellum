@@ -24,7 +24,7 @@ struct SettingsShortcutsTests {
         let choices = ShortcutCatalog.mappingTargets(language: language)
         let candidates = (33...126).flatMap { value in
             let key = String(UnicodeScalar(value)!)
-            return [key, "g" + key]
+            return [key, "g" + key, "vi" + key]
         } + [ReaderKeyBindings.disabled]
         let accepted = candidates.filter { target in
             var bindings = ReaderKeyBindings()
@@ -79,6 +79,23 @@ struct SettingsShortcutsTests {
         #expect(reading.items.contains { $0.matchesKey("12a") })
         #expect(groups.first { $0.id == .highlights }?.items.contains { $0.matchesKey("qa") } == true)
         #expect(groups.first { $0.id == .contents }?.items.contains { $0.matchesKey("42gg") } == true)
+    }
+
+    @Test(arguments: AppUILanguage.allCases)
+    func textObjectAliasesAndPickerKeysRemainSearchable(_ language: AppUILanguage) throws {
+        var mappings = ReaderKeyBindings()
+        for (i, value) in ["q v", "v none", "r vip", "i none", "a i", "s }", "} none"].enumerated() {
+            try mappings.add(value, line: i, language: language)
+        }
+        let groups = ShortcutCatalog.groups(language: language, bindings: mappings)
+        let selection = try #require(groups.first { $0.id == .selection })
+        #expect(selection.items.first { $0.matchesKey("qaw") }?.action == language.text(.selectInnerWord))
+        #expect(selection.items.first { $0.matchesKey("r") }?.action == language.text(.selectInnerParagraph))
+        #expect(!selection.items.contains { $0.matchesKey("vip") })
+        #expect(selection.items.first { $0.matchesKey("3s") }?.action == language.text(.nextParagraph))
+        let picker = try #require(groups.first { $0.id == .picker })
+        #expect(picker.items.first { $0.matchesKey("Ctrl J") }?.action == language.text(.pickerMove))
+        #expect(picker.items.first { $0.matchesKey("Cmd Shift E") }?.action == language.text(.exportHighlights))
     }
 
     @Test
