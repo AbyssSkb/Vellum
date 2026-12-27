@@ -281,6 +281,40 @@ struct PDFAnnotationPersistenceTests {
         #expect(reopened.page(at: 0)?.annotations.isEmpty == true)
     }
 
+    @Test
+    func recoveryCopyKeepsPopupLinksWhenQuartzRebuildsThePage() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let original = try #require(PDFDocument(data: linkedHighlightPDF()))
+        let page = try #require(original.page(at: 0))
+        let highlight = try #require(page.annotations.first { $0.type == "Highlight" })
+        let popup = try #require(highlight.popup)
+        let text = #"Notes (with \escaped parentheses), /Popup 37 0 R and /Parent 88 0 R."#
+        // Inserting into a new document exercises the full Quartz writer even
+        // on systems that can update a file-backed page without rebuilding it.
+        let rebuilt = PDFDocument()
+        rebuilt.insert(page, at: 0)
+        highlight.contents = text
+        let persistence = PDFAnnotationPersistence(url: directory.appendingPathComponent("missing.pdf"))
+        persistence.save(rebuilt, changedPages: [0]) {}
+        persistence.flush()
+        try #require(persistence.hasUnprotectedChanges)
+        let copy = directory.appendingPathComponent("recovered.pdf")
+        try persistence.saveCopy(rebuilt, to: copy)
+
+        let saved = try #require(PDFDocument(url: copy))
+        let savedPage = try #require(saved.page(at: 0))
+        try checkPopupReferences(in: savedPage)
+        let annotations = savedPage.annotations
+        #expect(annotations.count == 2)
+        let parent = try #require(annotations.first { $0.type == "Highlight" })
+        #expect(parent.contents == text)
+        #expect(parent.popup?.bounds == popup.bounds)
+        #expect(parent.popup === annotations.first { $0.type == "Popup" })
+        #expect(!persistence.hasUnprotectedChanges)
+    }
+
     // Check the file itself: a reader can synthesize a popup even if the writer
     // left a different, orphaned popup in the page's annotation array.
     private func checkPopupReferences(in page: PDFPage) throws {

@@ -124,13 +124,21 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
     // PDFKit cannot recreate a linked /Popup and /Parent pair on a reopened page.
     // Vellum never creates or moves these; retain the native pair on the writer.
     private struct PopupOwner: Hashable {
-        let name: String?
+        private var name: String?
         let bounds: CGRect
         let popupBounds: CGRect
 
+        // The Quartz full-page writer omits /NM. Only accept an unnamed match
+        // when the native pair has unique geometry on the same verified page.
+        var unnamed: Self {
+            var owner = self
+            owner.name = nil
+            return owner
+        }
+
         init?(_ annotation: PDFAnnotation) {
             guard let popup = annotation.popup else { return nil }
-            name = annotation.value(forAnnotationKey: PDFAnnotationKey(rawValue: "NM")) as? String
+            name = annotation.value(forAnnotationKey: .name) as? String
             bounds = annotation.bounds
             popupBounds = popup.bounds
         }
@@ -140,11 +148,13 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
         let bounds: CGRect
         let properties: [AnyHashable: Any]
         let popupOwner: PopupOwner?
+        let popupAuthor: String?
 
         @MainActor
         init(_ annotation: PDFAnnotation) {
             bounds = annotation.bounds
             popupOwner = PopupOwner(annotation)
+            popupAuthor = popupOwner == nil ? nil : annotation.userName
             // Reopened annotations populate private keys lazily. Read them before
             // asking for the dictionary, including when a different mark was edited.
             _ = AIExplanationAnnotation.answer(in: annotation)
@@ -173,20 +183,17 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
                     page.addAnnotation(value)
                     continue
                 }
-                guard let original = linked.removeValue(forKey: owner), let popup = original.popup else {
+                guard let original = linked.removeValue(forKey: owner) ?? linked.removeValue(forKey: owner.unnamed) else {
                     throw SaveError.unreadable
                 }
                 AIExplanationAnnotation.setLiteralNote(AIExplanationAnnotation.hasLiteralNote(value), in: original)
                 if (original.contents as NSString?) != (value.contents as NSString?) { original.contents = value.contents }
-                if original.userName != value.userName { original.userName = value.userName }
+                if original.userName != snapshot.popupAuthor { original.userName = snapshot.popupAuthor }
                 if original.color != value.color { original.color = value.color }
                 if let answer = AIExplanationAnnotation.answer(in: value),
                    AIExplanationAnnotation.answer(in: original) != answer {
                     AIExplanationAnnotation.save(answer, in: original)
                 }
-                // Older PDFKit writers can omit /Popup when serializing a modified
-                // highlight. Reassert the native link without adding a second popup.
-                original.popup = popup
             }
             for annotation in linked.values {
                 // Removing the parent first can leave an orphan in the serialized /Annots.
@@ -413,10 +420,10 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
         flush()
         let destination = destination.standardizedFileURL.resolvingSymlinksInPath()
         guard destination != url else { throw SaveError.fileChanged }
-        let currentRevision = lock.withLock { revision }
+        let (currentRevision, pages) = lock.withLock { (revision, pendingPages) }
         let targetSignature = try? FileSignature(url: destination)
         _ = try Self.writeAtomically(to: destination, replacing: targetSignature) { temporary in
-            guard document.write(to: temporary) else { throw SaveError.writeFailed("") }
+            try Self.stage(document, pages: pages, at: temporary)
         }
         lock.withLock { copiedRevision = currentRevision }
     }
@@ -437,7 +444,7 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
                     guard let page = document.page(at: index) else { throw SaveError.unreadable }
                     try Highlight.apply(highlights, to: page)
                 }
-                guard document.write(to: temporary) else { throw SaveError.writeFailed("") }
+                try Self.stage(document, pages: pages, at: temporary)
             }
             lock.withLock {
                 savedRevision = request.revision
@@ -461,6 +468,27 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
                 onFailure()
             }
         }
+    }
+
+    private static func stage(_ document: PDFDocument, pages: PageChanges, at url: URL) throws {
+        guard document.write(to: url) else { throw SaveError.writeFailed("") }
+        guard !document.isEncrypted, pages.values.contains(where: { $0.contains { $0.popupOwner != nil } }) else { return }
+        func intact() -> Bool {
+            autoreleasepool {
+                guard let saved = PDFDocument(url: url) else { return false }
+                for (index, highlights) in pages {
+                    let expected = highlights.compactMap { $0.popupOwner?.unnamed }
+                    guard !expected.isEmpty else { continue }
+                    guard let page = saved.page(at: index) else { return false }
+                    let actual = page.annotations.compactMap { $0.type == "Highlight" ? PopupOwner($0)?.unnamed : nil }
+                    guard actual.count == expected.count, Set(actual) == Set(expected) else { return false }
+                }
+                return true
+            }
+        }
+        guard !intact() else { return }
+        try QuartzPopupLinks.repair(in: url)
+        guard intact() else { throw SaveError.unreadable }
     }
 
     private static func writeAtomically(
