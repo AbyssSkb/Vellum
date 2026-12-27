@@ -29,7 +29,11 @@ Each file has one tab. Opening an already open file selects its existing tab. If
 
 In the tab switcher, type part of a filename or folder path to filter the list. Use `↑` / `↓` or click a row to preview that document's last-read page. Press `Enter`, click the selected page preview, or double-click a row to switch files. `Esc` returns to your original document and focus. Letters are search input while this overlay is open.
 
-Long tab titles scroll once when opened or selected, and can be revealed again by hovering. Enable session restoration in Settings to reopen your session on the next launch. It is initially off.
+Long titles scroll once on opening, selection or hover. Enable session restoration in Settings to reopen your tabs and reading positions at launch. It is off by default. Vellum loads the selected document first and opens the other readers as you visit them.
+
+Within a session, Vellum keeps the current reader and usually the last one ready. Other tabs can release their PDFs, including the last one under memory pressure. Returning restores the position, zoom, selection, search match and jump history. Encrypted PDFs, unsaved annotations, live note editors and ongoing reader tasks can keep a document loaded.
+
+If a released file changes, Vellum opens the new version at the saved page, using the last available page if needed. It discards selections, search matches and jumps tied to the old text. If the file is unavailable, the current document stays open. Restore the file and select the tab again, or close the unavailable tab.
 
 ### Quick Open a PDF
 
@@ -65,6 +69,8 @@ Short taps move the page; holding a scroll or zoom key continues the movement.
 Page jumps and outline destinations are included in jump history. Numeric page jumps use the PDF's one-based page position. Fitting preserves the page's proportions: `z` fills the reading width, while `0` keeps the whole page visible. Choose the initial fit in **Settings → Reading**.
 
 Reader motions accept counts: `10j` scrolls ten steps, `5f` moves five pages, and `3n` / `3N` move three search matches forward / backward. Page movement stops at the first or last page; search wraps through the results. With text selected, `3w` repeats the word motion three times; counts also apply to `h` / `j` / `k` / `l` / `b` / `e`. Counts execute once, up to 1,000 steps per command. Bare scroll keys still support holding. `Esc` clears a pending count, and `12G` / `12gg` remain absolute page jumps.
+
+`Esc` exits one layer at a time. For example, dismiss a dictionary entry or AI panel, then press `Esc` again to clear the selection underneath. Holding `Esc` does not dismiss several reader layers. Native editors and Settings keep their own keyboard controls. Switching windows, files or input modes cancels held reader keys.
 
 ### Follow PDF links
 
@@ -232,7 +238,7 @@ Automatic pronunciation is on by default, with American selected. In **Settings 
 
 Press `p` in the dictionary panel to play or replay the first recognizable headword recording in your selected accent, including when automatic pronunciation is off. It uses the same local recordings and reports when the selected accent is unavailable.
 
-Press `Esc` to close the panel and clear the PDF selection, or click outside to close the panel. Leaving the reader window stops pronunciation and closes the panel.
+Press `Esc` or click outside to close the panel. `Esc` returns focus and keeps the PDF selection available for another action. Leaving the reader window stops pronunciation and closes the panel.
 
 While the dictionary is open, `j` / `k` scroll vertically, `h` / `l` scroll horizontally, `d` / `u` move half a viewport, `f` / `b` move a full viewport, and `Space` moves forward a viewport. Use `gg` / `G` for the top / bottom of the entry. These keys control the dictionary while its panel is open. In a page input field or editable area, letters and spaces work as normal text input; `Esc` still closes the panel.
 
