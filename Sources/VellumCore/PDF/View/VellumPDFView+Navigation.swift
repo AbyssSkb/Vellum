@@ -8,7 +8,7 @@ extension VellumPDFView {
         goToFirstPage(nil)
         scrollToDocumentEdge(.top)
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.viewportNavigationGeneration == generation else { return }
+            guard let self, self.viewport.generation == generation else { return }
             self.scrollToDocumentEdge(.top)
             self.scheduleReadingPositionReport(userNavigated: self.readingPositionChanged(from: previous))
         }
@@ -20,7 +20,7 @@ extension VellumPDFView {
         goToLastPage(nil)
         scrollToDocumentEdge(.bottom)
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.viewportNavigationGeneration == generation else { return }
+            guard let self, self.viewport.generation == generation else { return }
             self.scrollToDocumentEdge(.bottom)
             self.scheduleReadingPositionReport(userNavigated: self.readingPositionChanged(from: previous))
         }
@@ -39,7 +39,7 @@ extension VellumPDFView {
         let destination = topDestination(for: page)
         go(to: destination)
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.viewportNavigationGeneration == generation else { return }
+            guard let self, self.viewport.generation == generation else { return }
             self.go(to: destination)
             self.scheduleReadingPositionReport(userNavigated: self.readingPositionChanged(from: previous))
             if pageNumber < 1 || pageNumber > pageCount {
@@ -53,19 +53,19 @@ extension VellumPDFView {
     }
 
     func navigateToDestination(_ destination: PDFDestination, pinSection: Bool) {
-        pendingReadingNavigation = false
+        viewport.pendingReadingNavigation = false
         let horizontalOrigin = currentHorizontalOrigin()
 
         let generation = beginPageJump()
 
         go(to: destination)
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.viewportNavigationGeneration == generation else { return }
+            guard let self, self.viewport.generation == generation else { return }
             self.go(to: destination)
             self.restoreHorizontalOrigin(horizontalOrigin)
 
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.viewportNavigationGeneration == generation else { return }
+                guard let self, self.viewport.generation == generation else { return }
                 self.restoreHorizontalOrigin(horizontalOrigin)
                 if pinSection {
                     self.pinReadingSection(at: destination)
@@ -79,46 +79,31 @@ extension VellumPDFView {
     private func beginPageJump() -> Int {
         searchController?.markReaderNavigated()
         invalidatePendingViewportNavigation()
-        let generation = viewportNavigationGeneration
+        let generation = viewport.generation
         recordJumpSource()
         stopScrollAnimation()
         stopZoomState()
         return generation
     }
 
-    func vimJumpBack() {
-        guard let targetSnapshot = jumpBackStack.popLast() else {
-            showNotification(AppUILanguage.saved().text(.noEarlierReadingPosition), kind: .warning)
-            return
-        }
-
-        searchController?.markReaderNavigated()
-        invalidatePendingViewportNavigation()
-        let current = snapshot()
-        if let current {
-            jumpForwardStack.append(current)
-            trimJumpStacks()
-        }
-
-        restore(targetSnapshot)
-        scheduleReadingPositionReport(userNavigated: current.map { !isSameJumpLocation($0, targetSnapshot) } ?? true)
+    func recordJumpSource(_ source: ReaderSnapshot? = nil) {
+        if let position = source ?? snapshot() { session.history.record(position) }
     }
 
-    func vimJumpForward() {
-        guard let targetSnapshot = jumpForwardStack.popLast() else {
-            showNotification(AppUILanguage.saved().text(.noLaterReadingPosition), kind: .warning)
+    func vimJumpBack() { jump(.back) }
+    func vimJumpForward() { jump(.forward) }
+
+    private func jump(_ direction: NavigationHistory.Direction) {
+        let current = snapshot()
+        guard let target = session.history.move(direction, from: current) else {
+            let language = AppUILanguage.saved()
+            let message = direction == .back ? language.text(.noEarlierReadingPosition) : language.text(.noLaterReadingPosition)
+            showNotification(message, kind: .warning)
             return
         }
-
         searchController?.markReaderNavigated()
         invalidatePendingViewportNavigation()
-        let current = snapshot()
-        if let current {
-            jumpBackStack.append(current)
-            trimJumpStacks()
-        }
-
-        restore(targetSnapshot)
-        scheduleReadingPositionReport(userNavigated: current.map { !isSameJumpLocation($0, targetSnapshot) } ?? true)
+        restore(target)
+        scheduleReadingPositionReport(userNavigated: current.map { !NavigationHistory.sameLocation($0, target) } ?? true)
     }
 }

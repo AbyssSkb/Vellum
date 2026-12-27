@@ -19,7 +19,7 @@ struct PDFWordJumpTests {
         #expect(hint.superview != nil)
         try send("a", to: view)
         #expect(view.isWordJumpActive)
-        #expect(view.wordJumpController?.session.matches.count == 1)
+        #expect(view.overlays.wordJumpController?.session.matches.count == 1)
         #expect(hint.superview == nil)
     }
 
@@ -36,7 +36,7 @@ struct PDFWordJumpTests {
             page.addAnnotation(link)
         }
         if preview { view.beginLinkPreviewCommand() } else { view.beginLinkJumpCommand() }
-        let controller = try #require(view.wordJumpController)
+        let controller = try #require(view.overlays.wordJumpController)
         let host = try #require(window.contentView?.superview)
         let hint = try #require(host.subviews.compactMap { $0 as? ToastView }.first)
         #expect(hint.message == AppUILanguage.saved().text(.linkJumpTypeHint))
@@ -88,7 +88,7 @@ struct PDFWordJumpTests {
         page.addAnnotation(link)
 
         if preview { view.beginLinkPreviewCommand() } else { view.beginLinkJumpCommand() }
-        let controller = try #require(view.wordJumpController)
+        let controller = try #require(view.overlays.wordJumpController)
         let match = try #require(controller.session.matches.first)
         #expect(controller.session.matches.count == 1)
         let toast = try #require(window.contentView?.superview?.subviews.compactMap { $0 as? ToastView }.first)
@@ -160,7 +160,7 @@ struct PDFWordJumpTests {
         nextPage.addAnnotation(otherPage)
 
         view.beginLinkJumpCommand()
-        let controller = try #require(view.wordJumpController)
+        let controller = try #require(view.overlays.wordJumpController)
         #expect(controller.targets.count == 1)
         #expect(controller.targets.first?.link === visible)
         #expect(controller.session.matches.count == 1)
@@ -233,7 +233,7 @@ struct PDFWordJumpTests {
             page.addAnnotation(link)
         }
         view.beginLinkPreviewCommand()
-        let controller = try #require(view.wordJumpController)
+        let controller = try #require(view.overlays.wordJumpController)
         #expect(controller.targets.count == 27)
         let label = try #require(controller.session.matches.first).label
         #expect(label.count == 2)
@@ -241,7 +241,7 @@ struct PDFWordJumpTests {
         #expect(view.isWordJumpActive)
         try send(String(try #require(label.last)), to: view)
         #expect(!view.isWordJumpActive)
-        #expect(view.referenceController?.preview != nil)
+        #expect(view.overlays.referenceController?.preview != nil)
     }
 
     @Test(arguments: [0, 90, 180, 270]) @MainActor
@@ -263,7 +263,7 @@ struct PDFWordJumpTests {
         page.addAnnotation(outside)
 
         view.beginLinkJumpCommand()
-        let targets = try #require(view.wordJumpController).targets
+        let targets = try #require(view.overlays.wordJumpController).targets
         #expect(targets.count == 1)
         let target = try #require(targets.first)
         #expect(target.link === visible)
@@ -291,11 +291,11 @@ struct PDFWordJumpTests {
         try #require(view.hasNavigableTextSelection)
         view.beginLinkJumpCommand()
         let before = try #require(view.snapshot())
-        let match = try #require(view.wordJumpController?.session.matches.first)
+        let match = try #require(view.overlays.wordJumpController?.session.matches.first)
         for character in match.label { try send(String(character), to: view) }
         #expect(!view.isWordJumpActive)
         #expect(!view.hasNavigableTextSelection)
-        #expect(view.jumpBackStack == [before])
+        #expect(view.session.history.back == [before])
         await nextTestMainQueueTurn()
         await nextTestMainQueueTurn()
         try await waitForTestCondition("The chosen internal link reaches its destination") {
@@ -304,7 +304,7 @@ struct PDFWordJumpTests {
         view.vimJumpBack()
         try await waitForTestCondition("Jump back restores the link source") {
             guard let restored = view.snapshot() else { return false }
-            return restored.pageIndex == before.pageIndex && view.isSameJumpLocation(restored, before)
+            return restored.pageIndex == before.pageIndex && NavigationHistory.sameLocation(restored, before)
         }
     }
 
@@ -317,7 +317,7 @@ struct PDFWordJumpTests {
         link.destination = PDFDestination(page: try #require(view.document?.page(at: 1)), at: .zero)
         page.addAnnotation(link)
         view.beginLinkJumpCommand()
-        let label = try #require(view.wordJumpController?.session.matches.first).label
+        let label = try #require(view.overlays.wordJumpController?.session.matches.first).label
         switch change {
         case "scroll": view.scrollToDocumentEdge(.bottom)
         case "zoom": view.scaleFactor *= 1.5
@@ -325,7 +325,7 @@ struct PDFWordJumpTests {
         }
         _ = view.handleWordJumpKey(try event(label, in: window))
         #expect(!view.isWordJumpActive)
-        #expect(view.jumpBackStack.isEmpty)
+        #expect(view.session.history.back.isEmpty)
     }
 
     @Test @MainActor
@@ -337,7 +337,7 @@ struct PDFWordJumpTests {
         view.setCurrentSelection(selection, animate: false)
         view.beginLinkJumpCommand()
         #expect(!view.isWordJumpActive)
-        #expect(view.wordJumpController?.targets.isEmpty == true)
+        #expect(view.overlays.wordJumpController?.targets.isEmpty == true)
         #expect(!view.handleWordJumpKey(try event("j", in: window)))
         #expect(view.currentSelection?.string == "alpha")
     }
@@ -350,7 +350,7 @@ struct PDFWordJumpTests {
         ])
         defer { window.close() }
         view.beginWordJumpCommand()
-        let controller = try #require(view.wordJumpController)
+        let controller = try #require(view.overlays.wordJumpController)
         #expect(controller.targets.map(\.word) == ["visible"])
         #expect(controller.targets.allSatisfy { $0.rects.allSatisfy { $0.intersects(view.visibleRect) } })
     }
@@ -362,7 +362,7 @@ struct PDFWordJumpTests {
         let page = try #require(view.document?.page(at: 0))
         let text = try #require(page.string) as NSString
         view.beginWordJumpCommand()
-        let targets = try #require(view.wordJumpController).targets
+        let targets = try #require(view.overlays.wordJumpController).targets
         var areas: [NSRect] = []
         for word in ["ill", "WWW"] {
             let target = try #require(targets.first { $0.word == word })
@@ -384,7 +384,7 @@ struct PDFWordJumpTests {
         let page = try #require(view.document?.page(at: 0))
         let text = try #require(page.string) as NSString
         view.beginWordJumpCommand()
-        let target = try #require(view.wordJumpController?.targets.first { $0.word == "a" })
+        let target = try #require(view.overlays.wordJumpController?.targets.first { $0.word == "a" })
         let original = try #require(page.selection(for: text.range(of: "a")))
         let expected = try #require(view.viewRect(for: original.bounds(for: page), on: page))
         for count in [2, 99] {
@@ -453,7 +453,7 @@ struct PDFWordJumpTests {
         #expect(!outsideRect.intersects(readingArea))
 
         view.beginWordJumpCommand()
-        let controller = try #require(view.wordJumpController)
+        let controller = try #require(view.overlays.wordJumpController)
         #expect(controller.targets.contains { $0.word == "visible" })
         #expect(!controller.targets.contains { $0.word == "outside" })
         #expect(controller.targets.allSatisfy { $0.rects.allSatisfy { $0.intersects(readingArea) } })
@@ -468,7 +468,7 @@ struct PDFWordJumpTests {
         defer { window.close() }
         let page = try #require(view.document?.page(at: 0))
         view.beginWordJumpCommand()
-        let controller = try #require(view.wordJumpController)
+        let controller = try #require(view.overlays.wordJumpController)
         for character in "alp" { try send(String(character), to: view) }
         #expect(controller.session.matches.count == 2)
         let match = try #require(controller.session.matches.last)
@@ -555,7 +555,7 @@ struct PDFWordJumpTests {
         defer { window.close() }
         let page = try #require(view.document?.page(at: 0))
         view.beginWordJumpCommand()
-        let controller = try #require(view.wordJumpController)
+        let controller = try #require(view.overlays.wordJumpController)
         #expect(controller.targets.filter { $0.word == "brokenword" }.count == 1)
         #expect(!controller.targets.contains { $0.word == "broken" || $0.word == "word" })
         let target = try #require(controller.targets.first { $0.word == "brokenword" })
@@ -608,7 +608,7 @@ struct PDFWordJumpTests {
         #expect(!view.convert(endpointBounds, from: page).intersects(view.visibleRect))
 
         view.beginWordJumpCommand()
-        let controller = try #require(view.wordJumpController)
+        let controller = try #require(view.overlays.wordJumpController)
         let target = try #require(controller.targets.first { $0.word == "brokenword" })
         #expect(controller.targets.filter { $0.word == "brokenword" }.count == 1)
         #expect(target.rects.count == 1)
@@ -635,7 +635,7 @@ struct PDFWordJumpTests {
         view.layoutDocumentView()
         view.scrollToDocumentEdge(.top)
         view.beginWordJumpCommand()
-        let targets = try #require(view.wordJumpController).targets
+        let targets = try #require(view.overlays.wordJumpController).targets
         #expect(Set(targets.map(\.word)) == ["alpha", "beta"])
         for target in targets {
             let bounds = try #require(target.selection).bounds(for: page)
@@ -685,7 +685,7 @@ struct PDFWordJumpTests {
         defer { window.close() }
         if lookupAfterSelection { view.vimLookupDictionary() } else { view.beginWordJumpCommand() }
         try send("a", to: view)
-        let controller = try #require(view.wordJumpController)
+        let controller = try #require(view.overlays.wordJumpController)
         let label = try #require(controller.session.matches.first).label
         switch change {
         case "scroll": view.scrollToDocumentEdge(.bottom)
@@ -696,7 +696,7 @@ struct PDFWordJumpTests {
         #expect(!view.isWordJumpActive)
         #expect(controller.targets.isEmpty)
         #expect(view.currentSelection == nil)
-        #expect(view.dictionaryAccessTask == nil)
+        #expect(view.overlays.dictionaryAccessTask == nil)
         #expect(view.dictionaryPopover == nil)
     }
 
@@ -706,7 +706,7 @@ struct PDFWordJumpTests {
         defer { window.close() }
         view.beginWordJumpCommand()
         #expect(!view.isWordJumpActive)
-        #expect(view.wordJumpController?.targets.isEmpty == true)
+        #expect(view.overlays.wordJumpController?.targets.isEmpty == true)
         #expect(!view.handleWordJumpKey(try event("j", in: window)))
         #expect(view.currentSelection == nil)
     }
@@ -729,8 +729,8 @@ struct PDFWordJumpTests {
         view.beginWordJumpCommand()
         view.updateHoveredAIExplanation(for: mouse)
         #expect(view.isWordJumpActive)
-        #expect(!view.aiInteraction.isActive)
-        #expect(view.aiInteraction.hoveredAnnotation == nil)
+        #expect(!view.overlays.aiInteraction.isActive)
+        #expect(view.overlays.aiInteraction.hoveredAnnotation == nil)
         #expect(window.firstResponder === view)
     }
 

@@ -7,12 +7,8 @@ extension VellumPDFView {
 
     func beginPageOverview() -> Bool {
         guard let document, document.pageCount > 0 else { return false }
-        pendingReadingNavigation = false
-
-        stopScrollAnimation()
-        stopZoomState()
-        endAIInteraction()
-        cancelPageOverview()
+        viewport.pendingReadingNavigation = false
+        overlays.prepareForPageOverview(in: self)
 
         let pageIndex = currentVisiblePageIndex(in: document)
         let overlay = PageOverviewOverlayView(
@@ -27,7 +23,7 @@ extension VellumPDFView {
         overlay.autoresizingMask = [.width, .height]
 
         addSubview(overlay)
-        pageOverviewController = PageOverviewController(
+        overlays.pageOverviewController = PageOverviewController(
             overlay: overlay,
             originalIndex: pageIndex,
             selectedIndex: pageIndex,
@@ -38,29 +34,29 @@ extension VellumPDFView {
     }
 
     func movePageOverview(_ navigation: PageOverviewNavigation) -> Bool {
-        guard let pageOverviewController else { return false }
+        guard let pageOverviewController = overlays.pageOverviewController else { return false }
         pageOverviewController.move(navigation)
         return true
     }
 
     func finishPageOverview() {
-        guard let pageOverviewController, let document else { return }
+        guard let pageOverviewController = overlays.pageOverviewController, let document else { return }
         let selectedIndex = pageOverviewController.selectedIndex
         let originalIndex = pageOverviewController.originalIndex
         let overlay = pageOverviewController.overlay
-        self.pageOverviewController = nil
+        overlays.pageOverviewController = nil
         invalidatePendingViewportNavigation()
         if selectedIndex != originalIndex { vimGoToPage(selectedIndex + 1) }
-        let generation = viewportNavigationGeneration
-        finishingPageOverviewGeneration = generation
+        let generation = viewport.generation
+        overlays.finishingPageOverviewGeneration = generation
         // PDFKit repeats page navigation on the next turn; measure its settled position.
         DispatchQueue.main.async { [weak self] in
-            if self?.finishingPageOverviewGeneration == generation {
-                self?.finishingPageOverviewGeneration = nil
+            if self?.overlays.finishingPageOverviewGeneration == generation {
+                self?.overlays.finishingPageOverviewGeneration = nil
                 self?.scheduleReadingPositionReport()
             }
             guard let self, overlay.superview === self, self.document === document,
-                  self.viewportNavigationGeneration == generation else {
+                  self.viewport.generation == generation else {
                 overlay.dismiss(animated: false)
                 return
             }
@@ -74,9 +70,9 @@ extension VellumPDFView {
     }
 
     func cancelPageOverview() {
-        pageOverviewController = nil
-        finishingPageOverviewGeneration = nil
-        pendingReadingNavigation = false
+        overlays.pageOverviewController = nil
+        overlays.finishingPageOverviewGeneration = nil
+        viewport.pendingReadingNavigation = false
         for overlay in subviews.compactMap({ $0 as? PageOverviewOverlayView }) {
             overlay.dismiss(animated: false)
         }

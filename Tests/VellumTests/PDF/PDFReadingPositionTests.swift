@@ -20,7 +20,7 @@ struct PDFReadingPositionTests {
     func wholePageFitRecognizesASectionWhoseHeadingIsBelowThePageMargin() throws {
         let fixture = try makeReader()
         defer { fixture.cleanup() }
-        fixture.view.applyZoomScale(try #require(fixture.view.pageFitScale(for: fixture.page)))
+        fixture.view.viewport.applyZoomScale(try #require(fixture.view.pageFitScale(for: fixture.page)), on: fixture.view)
         fixture.view.centerBothAxes(on: fixture.view.pageCenterDestination(for: fixture.page))
         let items = PDFOutlineBuilder.items(for: fixture.document)
         let destination = try #require(fixture.view.readingDestination())
@@ -31,7 +31,7 @@ struct PDFReadingPositionTests {
     func scrollingSwitchesSectionsAtTheSameHeadingInBothDirections(scale: CGFloat) throws {
         let fixture = try makeReader()
         defer { fixture.cleanup() }
-        fixture.view.applyZoomScale(scale)
+        fixture.view.viewport.applyZoomScale(scale, on: fixture.view)
         let items = PDFOutlineBuilder.items(for: fixture.document)
         for (y, section) in [(CGFloat(700), 0), (660, 0), (640, 1), (660, 0), (700, 0)] {
             fixture.view.centerBothAxes(on: PDFDestination(page: fixture.page, at: NSPoint(x: 540, y: y)))
@@ -51,7 +51,7 @@ struct PDFReadingPositionTests {
             fixture.appState.outlineReadingDestination?.point == fixture.view.readingDestination()?.point
         }
         fixture.view.vimZoom(to: 1.2)
-        fixture.view.applyZoomScale(1.2)
+        fixture.view.viewport.applyZoomScale(1.2, on: fixture.view)
         fixture.view.stopZoomState()
         fixture.window.setContentSize(NSSize(width: 820, height: 640))
         fixture.view.layoutDocumentView()
@@ -60,7 +60,7 @@ struct PDFReadingPositionTests {
         #expect(fixture.appState.outlineReadingItemID == "1")
         fixture.view.vimScroll(x: 0, y: -120)
         let scrollView = try #require(fixture.view.pdfScrollView)
-        fixture.view.stepScrollAnimation(in: scrollView)
+        fixture.view.viewport.stepScrollAnimation(in: scrollView, on: fixture.view)
         try await waitForTestCondition("Scrolling releases the pinned outline section") {
             fixture.appState.outlineReadingItemID == nil
         }
@@ -115,12 +115,12 @@ struct PDFReadingPositionTests {
         let target = try #require(PDFOutlineBuilder.items(for: fixture.document).last?.destination)
         let link = PDFAnnotation(bounds: .zero, forType: .link, withProperties: nil)
         link.destination = target
-        fixture.view.reportInternalLinkNavigation(link, from: fixture.view.readingDestination(), generation: fixture.view.viewportNavigationGeneration)
+        fixture.view.reportInternalLinkNavigation(link, from: fixture.view.readingDestination(), generation: fixture.view.viewport.generation)
         await nextTestMainQueueTurn()
         #expect(fixture.appState.outlineReadingItemID == "1")
         let external = PDFAnnotation(bounds: .zero, forType: .link, withProperties: nil)
         external.action = PDFActionURL(url: URL(string: "https://example.com")!)
-        fixture.view.reportInternalLinkNavigation(external, from: fixture.view.readingDestination(), generation: fixture.view.viewportNavigationGeneration)
+        fixture.view.reportInternalLinkNavigation(external, from: fixture.view.readingDestination(), generation: fixture.view.viewport.generation)
         #expect(fixture.appState.outlineReadingItemID == "1")
         fixture.view.vimPerformPDFAction(PDFActionNamed(name: .lastPage))
         try await waitForTestCondition("The named PDF action reports its destination") {
@@ -137,10 +137,10 @@ struct PDFReadingPositionTests {
         defer { fixture.cleanup() }
         fixture.view.restore(.initial)
         try await waitForTestCondition("Restore finishes and reports the new reading position") {
-            fixture.view.pendingRestoreAction == nil
+            fixture.view.viewport.pendingRestore == nil
                 && fixture.appState.outlineReadingDestination?.page === fixture.document.page(at: 0)
         }
-        #expect(fixture.view.pendingRestoreAction == nil)
+        #expect(fixture.view.viewport.pendingRestore == nil)
         #expect(fixture.appState.outlineReadingDestination?.page === fixture.document.page(at: 0))
         let other = PDFDocument()
         other.insert(PDFPage(), at: 0)
@@ -166,8 +166,8 @@ struct PDFReadingPositionTests {
             view.cancelPageOverview()
             view.stopScrollAnimation()
             view.stopZoomState()
-            view.readerStateSaveWorkItem?.cancel()
-            view.readingPositionReportWorkItem?.cancel()
+            view.viewport.persistence.pendingSave?.cancel()
+            view.viewport.persistence.pendingReport?.cancel()
             window.close()
             preferences.cleanup()
         }

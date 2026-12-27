@@ -91,7 +91,7 @@ struct AIConversationComposerTests {
         editor.shouldFocusWhenAttached = false
         reader.addSubview(editor)
         let model = AIConversationPopoverModel(context: Self.context())
-        reader.aiInteraction.activeConversationModel = model
+        reader.overlays.aiInteraction.activeConversationModel = model
         #expect(window.makeFirstResponder(editor))
         editor.setMarkedText("测", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
         let event = try #require(NSEvent.keyEvent(
@@ -100,10 +100,10 @@ struct AIConversationComposerTests {
             isARepeat: false, keyCode: 53
         ))
         #expect(!reader.handleAIKeyEvent(event))
-        #expect(reader.aiInteraction.activeConversationModel === model)
+        #expect(reader.overlays.aiInteraction.activeConversationModel === model)
         editor.unmarkText()
         #expect(reader.handleAIKeyEvent(event))
-        #expect(reader.aiInteraction.activeConversationModel == nil)
+        #expect(reader.overlays.aiInteraction.activeConversationModel == nil)
     }
 
     @Test
@@ -165,7 +165,7 @@ struct AIConversationComposerTests {
         window.contentView = reader
         let overlay = NSView(frame: reader.bounds)
         reader.addSubview(overlay)
-        reader.aiInteraction.conversationOverlay = overlay
+        reader.overlays.aiInteraction.conversationOverlay = overlay
         let editor = AIConversationNSTextView(frame: overlay.bounds)
         overlay.addSubview(editor)
         let otherEditor = NSTextView(frame: reader.bounds)
@@ -195,12 +195,12 @@ struct AIConversationComposerTests {
         #expect(detachedViewStayedUnfocused)
 
         overlay.addSubview(editor)
-        reader.aiInteraction.conversationOverlay = nil
+        reader.overlays.aiInteraction.conversationOverlay = nil
         await nextTestMainQueueTurn()
         let replacedOverlayStayedUnfocused = window.firstResponder === otherEditor
         #expect(replacedOverlayStayedUnfocused)
 
-        reader.aiInteraction.conversationOverlay = overlay
+        reader.overlays.aiInteraction.conversationOverlay = overlay
         editor.requestFocusAndShowInsertionPoint()
         await nextTestMainQueueTurn()
         let receivedExplicitFocus = window.firstResponder === editor
@@ -218,7 +218,7 @@ struct AIConversationComposerTests {
         weak var overlay: NSView?
         autoreleasepool {
             view.showAIConversationPopover(model: AIConversationPopoverModel(context: Self.context()))
-            overlay = view.aiInteraction.conversationOverlay
+            overlay = view.overlays.aiInteraction.conversationOverlay
             #expect(overlay != nil)
             view.dismissAIInteractionAndReturnToReader()
         }

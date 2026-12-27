@@ -33,16 +33,16 @@ struct PDFReferencePreviewTests {
         let before = try #require(reader.snapshot())
 
         reader.beginLinkPreviewCommand()
-        let controller = try #require(reader.wordJumpController)
+        let controller = try #require(reader.overlays.wordJumpController)
         #expect(controller.targets.count == 2)
         #expect(controller.targets.allSatisfy { $0.link === valid || $0.link === action })
         try chooseFirstPreview(in: reader)
-        let panel = try #require(reader.referenceController?.preview)
+        let panel = try #require(reader.overlays.referenceController?.preview)
         #expect(panel.content.sourcePage === destinationPage)
         #expect(panel.content.displayPage !== destinationPage)
         #expect(reader.snapshot() == before)
         #expect(reader.currentSelection?.string == "source")
-        #expect(reader.jumpBackStack.isEmpty)
+        #expect(reader.session.history.back.isEmpty)
         let clip = try #require(panel.scrollView).contentView
         let initialOrigin = clip.bounds.origin
 
@@ -56,11 +56,11 @@ struct PDFReferencePreviewTests {
         #expect(abs(restoredOrigin.y - expectedOrigin.y) <= 1 / fixture.window.backingScaleFactor + 0.001)
         #expect(reader.handleReferencePreviewKey(try key("\u{1b}", in: fixture.window)))
 
-        #expect(reader.referenceController?.preview == nil)
+        #expect(reader.overlays.referenceController?.preview == nil)
         #expect(panel.pdfView.document == nil)
         #expect(reader.currentSelection?.string == "source")
         #expect(reader.snapshot() == before)
-        #expect(reader.jumpBackStack.isEmpty)
+        #expect(reader.session.history.back.isEmpty)
         #expect(fixture.window.firstResponder === reader)
     }
 
@@ -82,15 +82,15 @@ struct PDFReferencePreviewTests {
 
         #expect(reader.handleReferencePreviewKey(try self.key(key, in: fixture.window)))
 
-        #expect(reader.referenceController?.preview == nil)
+        #expect(reader.overlays.referenceController?.preview == nil)
         #expect(reader.currentSelection == nil)
-        #expect(reader.jumpBackStack == [before])
+        #expect(reader.session.history.back == [before])
         #expect(fixture.window.firstResponder === reader)
         try await waitForTestCondition("Following a preview reaches the linked page") { reader.currentPage === target }
         reader.vimJumpBack()
         try await waitForTestCondition("The reference jump returns to its source") {
             guard let restored = reader.snapshot() else { return false }
-            return reader.isSameJumpLocation(restored, before)
+            return NavigationHistory.sameLocation(restored, before)
         }
     }
 
@@ -124,7 +124,7 @@ struct PDFReferencePreviewTests {
         let targetID = try #require(items.last?.id)
         let link = addLink(on: page, y: 650, destination: target)
         fixture.reader.showLinkPreview(for: link)
-        try #require(fixture.reader.referenceController?.preview != nil)
+        try #require(fixture.reader.overlays.referenceController?.preview != nil)
 
         #expect(fixture.reader.handleReferencePreviewKey(try key("p", in: fixture.window)))
         try await waitForTestCondition("Reference jump pins its target section") {
@@ -145,7 +145,7 @@ struct PDFReferencePreviewTests {
             crop: NSRect(x: 72, y: 350, width: 460, height: 100), fitsEntireCrop: true,
             continuation: (continuation, NSRect(x: 72, y: 600, width: 460, height: 100))))
         let controller = PDFReferenceController(reader: reader)
-        reader.referenceController = controller
+        reader.overlays.referenceController = controller
         let before = try #require(reader.snapshot())
         controller.show(content, sourceRect: nil)
         #expect(content.displayPage !== target)
@@ -153,7 +153,7 @@ struct PDFReferencePreviewTests {
         #expect(reader.handleReferencePreviewKey(try key("p", in: fixture.window)))
 
         #expect(controller.preview == nil)
-        #expect(reader.jumpBackStack == [before])
+        #expect(reader.session.history.back == [before])
         #expect(content.destination.page === target)
         #expect(content.destination.point == destination.point)
         try await waitForTestCondition("Following a combined preview reaches its original page") { reader.currentPage === target }
@@ -170,15 +170,15 @@ struct PDFReferencePreviewTests {
             destination: PDFDestination(page: try #require(document.page(at: 1)), at: NSPoint(x: 100, y: 430)))
         let before = try #require(reader.snapshot())
         reader.showLinkPreview(for: link)
-        let preview = try #require(reader.referenceController?.preview)
+        let preview = try #require(reader.overlays.referenceController?.preview)
 
         #expect(reader.handleReferencePreviewKey(try key("P", in: fixture.window, modifiers: .shift)))
 
-        #expect(reader.referenceController?.preview === preview)
+        #expect(reader.overlays.referenceController?.preview === preview)
         #expect(preview.superview === reader)
         #expect(reader.frame == fixture.container.bounds)
         #expect(reader.snapshot() == before)
-        #expect(reader.jumpBackStack.isEmpty)
+        #expect(reader.session.history.back.isEmpty)
     }
 
     @Test(arguments: ["table", "equation", "section"], [NSScroller.Style.overlay, .legacy])
@@ -200,7 +200,7 @@ struct PDFReferencePreviewTests {
             destination: PDFDestination(page: page, at: NSPoint(x: 72, y: 700)),
             crop: crop, fitsEntireCrop: true, title: title))
         let controller = PDFReferenceController(reader: reader)
-        reader.referenceController = controller
+        reader.overlays.referenceController = controller
         controller.show(content, sourceRect: nil)
         let panel = try #require(controller.preview)
         let scroll = try #require(panel.scrollView)
@@ -243,7 +243,7 @@ struct PDFReferencePreviewTests {
             destination: PDFDestination(page: page, at: NSPoint(x: 120, y: 350)),
             crop: crop, fitsEntireCrop: crop != nil))
         let controller = PDFReferenceController(reader: reader)
-        reader.referenceController = controller
+        reader.overlays.referenceController = controller
         let sourcePosition = try #require(reader.snapshot())
         controller.show(content, sourceRect: NSRect(x: 580, y: 590, width: 18, height: 18))
         let panel = try #require(controller.preview)
@@ -292,7 +292,7 @@ struct PDFReferencePreviewTests {
         let beforePreview = try #require(reader.snapshot())
         reader.beginLinkPreviewCommand()
         try chooseFirstPreview(in: reader)
-        let controller = try #require(reader.referenceController)
+        let controller = try #require(reader.overlays.referenceController)
         let panel = try #require(controller.preview)
         let initialScale = panel.pdfView.scaleFactor
 
@@ -325,7 +325,7 @@ struct PDFReferencePreviewTests {
         let link = addLink(on: try #require(document.page(at: 0)), y: 650,
                            destination: PDFDestination(page: try #require(document.page(at: 1)), at: NSPoint(x: 300, y: 400)))
         reader.showLinkPreview(for: link)
-        let controller = try #require(reader.referenceController)
+        let controller = try #require(reader.overlays.referenceController)
         #expect(reader.handleReferencePreviewKey(try key("x", in: fixture.window)))
         #expect(controller.preview == nil)
         #expect(!reader.handleReferencePreviewKey(try key("x", in: fixture.window)))
@@ -342,12 +342,12 @@ struct PDFReferencePreviewTests {
         let link = addLink(on: try #require(document.page(at: 0)), y: 650,
                            destination: PDFDestination(page: try #require(document.page(at: 1)), at: NSPoint(x: 72, y: 650)))
         reader.showLinkPreview(for: link)
-        let renderer = try #require(reader.referenceController?.preview?.pdfView)
+        let renderer = try #require(reader.overlays.referenceController?.preview?.pdfView)
 
         reader.document = try makeTextPDF(pages: [[]])
         await nextTestMainQueueTurn()
 
-        #expect(reader.referenceController == nil)
+        #expect(reader.overlays.referenceController == nil)
         #expect(renderer.document == nil)
     }
 
@@ -361,7 +361,7 @@ struct PDFReferencePreviewTests {
         let target = try #require(document.page(at: 1))
         _ = addLink(on: source, y: 650, destination: PDFDestination(page: target, at: NSPoint(x: 72, y: 650)))
         reader.beginLinkPreviewCommand()
-        let label = try #require(reader.wordJumpController?.session.matches.first).label
+        let label = try #require(reader.overlays.wordJumpController?.session.matches.first).label
         document.removePage(at: 1)
         let replacement = PDFDocument()
         replacement.insert(target, at: 0)
@@ -369,8 +369,8 @@ struct PDFReferencePreviewTests {
         for character in label { _ = reader.handleWordJumpKey(try key(String(character), in: fixture.window)) }
 
         #expect(!reader.isWordJumpActive)
-        #expect(reader.referenceController?.preview == nil)
-        #expect(reader.jumpBackStack.isEmpty)
+        #expect(reader.overlays.referenceController?.preview == nil)
+        #expect(reader.session.history.back.isEmpty)
         #expect(reader.currentPage === source)
     }
 
@@ -389,18 +389,18 @@ struct PDFReferencePreviewTests {
         let before = try #require(reader.snapshot())
 
         reader.beginLinkPreviewCommand()
-        let label = try #require(reader.wordJumpController?.session.matches.first).label
+        let label = try #require(reader.overlays.wordJumpController?.session.matches.first).label
         for character in label { #expect(reader.handleWordJumpKey(try key(String(character), in: fixture.window))) }
 
         #expect(!reader.isWordJumpActive)
-        let panel = try #require(reader.referenceController?.preview)
+        let panel = try #require(reader.overlays.referenceController?.preview)
         #expect(panel.content.sourcePage === target)
         #expect(!panel.content.fitsEntireCrop)
         #expect(panel.content.displayPage.bounds(for: .cropBox) == target.bounds(for: .cropBox))
         #expect(reader.snapshot() == before)
         #expect(reader.handleReferencePreviewKey(try key("j", in: fixture.window)))
         #expect(reader.handleReferencePreviewKey(try key("x", in: fixture.window)))
-        #expect(reader.referenceController?.preview == nil)
+        #expect(reader.overlays.referenceController?.preview == nil)
         #expect(!reader.handleReferencePreviewKey(try key("j", in: fixture.window)))
     }
 
@@ -415,7 +415,7 @@ struct PDFReferencePreviewTests {
         fixture.reader.beginLinkPreviewCommand()
 
         #expect(!fixture.reader.isWordJumpActive)
-        #expect(fixture.reader.referenceController?.preview == nil)
+        #expect(fixture.reader.overlays.referenceController?.preview == nil)
         #expect(!fixture.reader.handleWordJumpKey(try key("j", in: fixture.window)))
         #expect(!fixture.reader.handleReferencePreviewKey(try key("j", in: fixture.window)))
     }
@@ -428,10 +428,10 @@ struct PDFReferencePreviewTests {
     }
 
     private func chooseFirstPreview(in reader: VellumPDFView) throws {
-        let label = try #require(reader.wordJumpController?.session.matches.first).label
+        let label = try #require(reader.overlays.wordJumpController?.session.matches.first).label
         for character in label { #expect(reader.handleWordJumpKey(try key(String(character), in: #require(reader.window)))) }
-        try #require(reader.referenceController?.preview != nil)
-        reader.referenceController?.layoutPreview()
+        try #require(reader.overlays.referenceController?.preview != nil)
+        reader.overlays.referenceController?.layoutPreview()
     }
 
     private func key(_ key: String, in window: NSWindow, modifiers: NSEvent.ModifierFlags = [], keyCode: UInt16 = 0) throws -> NSEvent {
@@ -484,8 +484,8 @@ struct PDFReferencePreviewTests {
             reader.cancelWordJump()
             reader.searchController?.clear()
             reader.stopViewportMovement()
-            reader.readingPositionReportWorkItem?.cancel()
-            reader.readerStateSaveWorkItem?.cancel()
+            reader.viewport.persistence.pendingReport?.cancel()
+            reader.viewport.persistence.pendingSave?.cancel()
             window.contentView = nil
             window.close()
         }

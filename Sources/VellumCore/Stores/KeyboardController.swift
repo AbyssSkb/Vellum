@@ -332,7 +332,7 @@ final class KeyboardController {
     private func responderIsInsideAIOverlay(_ responder: NSResponder) -> Bool {
         guard let reader = delegate?.activeReaderController as? VellumPDFView,
               let view = responder as? NSView else { return false }
-        return [reader.aiInteraction.conversationOverlay, reader.aiInteraction.explanationOverlay]
+        return [reader.overlays.aiInteraction.conversationOverlay, reader.overlays.aiInteraction.explanationOverlay]
             .compactMap { $0 }
             .contains { view === $0 || view.isDescendant(of: $0) }
     }

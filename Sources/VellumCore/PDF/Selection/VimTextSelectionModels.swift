@@ -1,6 +1,6 @@
 @preconcurrency import AppKit
 
-struct VimTextSelectionNavigationState {
+struct VimTextSelectionNavigationState: Equatable, Sendable {
     var anchorOffset: Int
     var extentOffset: Int
     var preferredX: CGFloat?
@@ -17,7 +17,7 @@ struct VimTextSelectionNavigationState {
     }
 }
 
-struct VimTextCaret {
+struct VimTextCaret: Equatable, Sendable {
     var offset: Int
     let pageIndex: Int
     let slotIndex: Int

@@ -97,7 +97,7 @@ struct PDFReaderLifecycleTests {
             try await waitForTestCondition("Selected document finished restoring", dispatchAppKitEvents: true) {
                 fixture.host.layoutSubtreeIfNeeded()
                 guard let view = fixture.state.activeReaderController as? VellumPDFView else { return false }
-                return view.document === tab.document && view.window === fixture.window && view.pendingRestoreAction == nil
+                return view.document === tab.document && view.window === fixture.window && view.viewport.pendingRestore == nil
             }
             return try #require(fixture.state.activeReaderController as? VellumPDFView)
         }
@@ -165,7 +165,7 @@ struct PDFReaderLifecycleTests {
             try await waitForTestCondition("Reader ready", dispatchAppKitEvents: true) {
                 fixture.host.layoutSubtreeIfNeeded()
                 guard let view = fixture.state.activeReaderController as? VellumPDFView else { return false }
-                return view.document === tab.document && view.window === fixture.window && view.pendingRestoreAction == nil
+                return view.document === tab.document && view.window === fixture.window && view.viewport.pendingRestore == nil
             }
             return try #require(fixture.state.activeReaderController as? VellumPDFView)
         }
@@ -210,7 +210,7 @@ struct PDFReaderLifecycleTests {
         try await waitForTestCondition("Reader restored before navigation", dispatchAppKitEvents: true) {
             fixture.host.layoutSubtreeIfNeeded()
             guard let view = fixture.state.activeReaderController as? VellumPDFView else { return false }
-            return view.window === fixture.window && view.pendingRestoreAction == nil
+            return view.window === fixture.window && view.viewport.pendingRestore == nil
         }
         let reader = try #require(fixture.state.activeReaderController as? VellumPDFView)
         reader.vimGoToPage(3)
@@ -223,7 +223,7 @@ struct PDFReaderLifecycleTests {
             fixture.host.layoutSubtreeIfNeeded()
             guard let view = fixture.state.activeReaderController as? VellumPDFView else { return false }
             return view.document != nil && view.snapshot()?.pageIndex == snapshot.pageIndex
-                && view.pendingRestoreAction == nil
+                && view.viewport.pendingRestore == nil
         }
         let reopened = try #require(fixture.state.activeReaderController as? VellumPDFView)
         #expect(abs(reopened.scaleFactor - snapshot.scaleFactor) < 0.002)
@@ -244,7 +244,7 @@ struct PDFReaderLifecycleTests {
         reader.autoScales = false
         reader.scaleFactor = 1.37
         reader.layoutDocumentView()
-        reader.readerStateSaveWorkItem?.cancel()
+        reader.viewport.persistence.pendingSave?.cancel()
         let save = try #require(reader.saveBeforeDismantle)
         var dismantling = false
         var dismantled = false
@@ -284,7 +284,7 @@ struct PDFReaderLifecycleTests {
         reader.invalidatePendingViewportNavigation()
         reader.autoScales = false
         reader.scaleFactor = 1.37
-        reader.readerStateSaveWorkItem?.cancel()
+        reader.viewport.persistence.pendingSave?.cancel()
         let save = try #require(reader.saveBeforeDismantle)
         var dismantled = false
         var changingTab = false
@@ -339,8 +339,8 @@ struct PDFReaderLifecycleTests {
             tab = PDFTab(url: URL(fileURLWithPath: "/tmp/reader-teardown.pdf"),
                          document: document, snapshot: .initial)
             _ = state.tabStore.openInNewTabs([tab])
-            host = NSHostingView(rootView: AnyView(PDFReader(
-                tabID: tab.id, document: document, snapshot: nil, isActive: true
+            host = NSHostingView(rootView: AnyView(ReaderHost(
+                tabID: tab.id, buffer: tab.buffer, snapshot: nil, isActive: true
             ).environmentObject(state)))
             window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
                               styleMask: .borderless, backing: .buffered, defer: false)
@@ -351,7 +351,7 @@ struct PDFReaderLifecycleTests {
         }
 
         func readerContent(snapshot: ReaderSnapshot?) -> AnyView {
-            AnyView(PDFReader(tabID: tab.id, document: tab.document!, snapshot: snapshot, isActive: true)
+            AnyView(ReaderHost(tabID: tab.id, buffer: tab.buffer, snapshot: snapshot, isActive: true)
                 .environmentObject(state))
         }
 

@@ -57,7 +57,7 @@ struct PDFHighlightNavigationTests {
         view.document = document
         let selection = try #require(document.page(at: 0)?.selection(for: NSRect(x: 50, y: 600, width: 500, height: 100)))
         selection.add(try #require(document.page(at: 1)?.selection(for: NSRect(x: 50, y: 600, width: 500, height: 100))))
-        let annotations = view.addHighlightAnnotations(for: selection, color: .yellow)
+        let annotations = view.annotations.addHighlightAnnotations(for: selection, color: .yellow)
         try #require(annotations.count == 3)
         annotations.forEach { $0.contents = AIExplanationAnnotation.encode("An AI answer") }
 
@@ -183,8 +183,8 @@ struct PDFHighlightNavigationTests {
         _ = try highlight("beta", on: 1, in: view)
         let original = try #require(view.snapshot())
         view.vimSelectHighlight(try #require(view.highlightListItems().first))
-        #expect(view.jumpBackStack.last?.pageIndex == original.pageIndex)
-        #expect(view.jumpBackStack.last?.pointOnPage == original.pointOnPage)
+        #expect(view.session.history.back.last?.pageIndex == original.pageIndex)
+        #expect(view.session.history.back.last?.pointOnPage == original.pointOnPage)
         await nextTestMainQueueTurn()
         view.vimJumpBack()
         try await waitForTestCondition("Highlight navigation returns to its source page") {
@@ -208,19 +208,19 @@ struct PDFHighlightNavigationTests {
         view.vimSelectHighlight(items[0])
         #expect(view.currentSelection == nil)
         view.vimNavigateHighlight(1)
-        #expect(view.highlightNavigationAnchor?.annotation === annotations[1])
+        #expect(view.annotations.navigationAnchor?.annotation === annotations[1])
         await nextTestMainQueueTurn()
         view.vimNavigateHighlight(1)
-        #expect(view.highlightNavigationAnchor?.annotation === annotations[2])
+        #expect(view.annotations.navigationAnchor?.annotation === annotations[2])
         view.vimNavigateHighlight(1)
-        #expect(view.highlightNavigationAnchor?.annotation === annotations[0])
+        #expect(view.annotations.navigationAnchor?.annotation === annotations[0])
         view.vimNavigateHighlight(-1)
-        #expect(view.highlightNavigationAnchor?.annotation === annotations[2])
+        #expect(view.annotations.navigationAnchor?.annotation === annotations[2])
 
-        let generation = view.viewportNavigationGeneration
+        let generation = view.viewport.generation
         view.vimGoToFirstPage()
-        #expect(view.viewportNavigationGeneration != generation)
-        #expect(view.highlightNavigationAnchor?.generation != view.viewportNavigationGeneration)
+        #expect(view.viewport.generation != generation)
+        #expect(view.annotations.navigationAnchor?.generation != view.viewport.generation)
     }
 
     @Test
@@ -260,10 +260,10 @@ struct PDFHighlightNavigationTests {
         let text = try #require(page.string) as NSString
         let selection = try #require(page.selection(for: text.range(of: "beta")))
         view.setCurrentSelection(selection, animate: false)
-        let generation = view.viewportNavigationGeneration
+        let generation = view.viewport.generation
         view.vimSelectHighlight(item)
         #expect(view.currentSelection?.string == "beta")
-        #expect(view.viewportNavigationGeneration == generation)
+        #expect(view.viewport.generation == generation)
     }
 
     @Test
@@ -288,7 +288,7 @@ struct PDFHighlightNavigationTests {
         let page = try #require(view.document?.page(at: pageIndex))
         let range = (try #require(page.string) as NSString).range(of: word)
         let selection = try #require(page.selection(for: range))
-        return try #require(view.addHighlightAnnotations(for: selection, color: .yellow).first)
+        return try #require(view.annotations.addHighlightAnnotations(for: selection, color: .yellow).first)
     }
 
     private func makeReader() async throws -> (NSWindow, VellumPDFView) {
@@ -317,8 +317,8 @@ struct PDFHighlightNavigationTests {
 
     private func close(_ window: NSWindow, _ view: VellumPDFView) {
         view.stopViewportMovement()
-        view.readingPositionReportWorkItem?.cancel()
-        view.readerStateSaveWorkItem?.cancel()
+        view.viewport.persistence.pendingReport?.cancel()
+        view.viewport.persistence.pendingSave?.cancel()
         window.close()
     }
 }

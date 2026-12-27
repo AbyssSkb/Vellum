@@ -44,7 +44,7 @@ struct TabSwitcherPreviewTests {
         try await waitForTestCondition("The tab preview did not finish rendering") { store.images[tab.id] != nil }
         #expect(try color(of: #require(store.images[tab.id])).greenComponent > 0.9)
 
-        tab.document = try document(colors: [.blue])
+        tab.buffer = DocumentBuffer(document: try document(colors: [.blue]))
         store.update(tabs: [tab], maximumPixelSize: size)
         #expect(store.images[tab.id] == nil)
         try await waitForTestCondition("The tab preview did not finish rendering") { store.images[tab.id] != nil }

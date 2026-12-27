@@ -73,10 +73,10 @@ struct PDFNativeScrollTests {
         let before = try #require(view.currentPageState()).pointOnPage.y
 
         appState.handleVimCommand(try #require(VimKeyMap.command(for: key)))
-        view.animationState.scrollTimer?.invalidate()
+        view.viewport.animation.scrollTimer?.invalidate()
         for _ in 0..<60 {
-            view.animationState.lastScrollTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
-            view.stepScrollAnimation(in: scrollView)
+            view.viewport.animation.lastScrollTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
+            view.viewport.stepScrollAnimation(in: scrollView, on: view)
         }
 
         let after = try #require(view.currentPageState()).pointOnPage.y
@@ -106,7 +106,7 @@ struct PDFNativeScrollTests {
         view.autoScales = false
         view.scaleFactor = 1.2
         view.layoutDocumentView()
-        view.applyZoomScale(2.0 / 3.0)
+        view.viewport.applyZoomScale(2.0 / 3.0, on: view)
         try await waitForNativeLayout(in: view, page: page)
         #expect(abs(view.scaleFactor - 2.0 / 3.0) < 0.000001)
         let scrollView = try #require(view.pdfScrollView)
@@ -121,12 +121,12 @@ struct PDFNativeScrollTests {
 
         for _ in 0..<2 {
             view.vimScroll(x: 0, y: 60)
-            let target = try #require(view.animationState.scrollTargetOrigin)
+            let target = try #require(view.viewport.animation.scrollTargetOrigin)
             #expect(abs(target.y - paperEdge) < 0.001)
-            view.animationState.scrollTimer?.invalidate()
+            view.viewport.animation.scrollTimer?.invalidate()
             for _ in 0..<60 {
-                view.animationState.lastScrollTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
-                view.stepScrollAnimation(in: scrollView)
+                view.viewport.animation.lastScrollTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
+                view.viewport.stepScrollAnimation(in: scrollView, on: view)
             }
             #expect(abs(clipView.bounds.origin.y - paperEdge) < 0.001)
         }
@@ -168,20 +168,20 @@ struct PDFNativeScrollTests {
                 view.layoutDocumentView()
                 view.centerBothAxes(on: view.pageCenterDestination(for: firstPage))
                 if fit == 1 { view.vimZoomToFit() } else { view.vimZoomToPageFit() }
-                let target = try #require(view.animationState.zoomTargetScale)
+                let target = try #require(view.viewport.animation.zoomTargetScale)
                 if fit == 2 {
-                    view.applyZoomScale(target * 1.0005)
-                    view.stepZoomAnimation()
-                    #expect(view.animationState.hasActiveZoomTimer)
+                    view.viewport.applyZoomScale(target * 1.0005, on: view)
+                    view.viewport.stepZoomAnimation(on: view)
+                    #expect(view.viewport.animation.hasActiveZoomTimer)
                 } else {
-                    view.animationState.zoomTimer?.invalidate()
+                    view.viewport.animation.zoomTimer?.invalidate()
                     for _ in 0..<60 {
-                        view.animationState.lastZoomTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
-                        view.stepZoomAnimation()
+                        view.viewport.animation.lastZoomTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
+                        view.viewport.stepZoomAnimation(on: view)
                         await nextTestMainQueueTurn()
-                        if view.animationState.zoomTargetScale == nil { break }
+                        if view.viewport.animation.zoomTargetScale == nil { break }
                     }
-                    #expect(view.animationState.zoomTargetScale == nil)
+                    #expect(view.viewport.animation.zoomTargetScale == nil)
                 }
                 if edge == .top { view.vimGoToFirstPage() } else { view.vimGoToLastPage() }
                 await nextTestMainQueueTurn()
@@ -210,11 +210,11 @@ struct PDFNativeScrollTests {
                 }
                 for distance in [CGFloat(60), clipView.bounds.height / 2, clipView.bounds.height] {
                     view.vimScroll(x: 0, y: outward * distance)
-                    let requestedTarget = view.animationState.scrollTargetOrigin
-                    view.animationState.scrollTimer?.invalidate()
+                    let requestedTarget = view.viewport.animation.scrollTargetOrigin
+                    view.viewport.animation.scrollTimer?.invalidate()
                     for _ in 0..<60 {
-                        view.animationState.lastScrollTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
-                        view.stepScrollAnimation(in: scrollView)
+                        view.viewport.animation.lastScrollTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
+                        view.viewport.stepScrollAnimation(in: scrollView, on: view)
                     }
                     let afterOrigin = clipView.bounds.origin
                     let drift = abs(afterOrigin.y - origin.y)
@@ -228,11 +228,11 @@ struct PDFNativeScrollTests {
                     clipView.scroll(to: NSPoint(x: origin.x, y: origin.y + outwardCoordinate * 30))
                     let displacedOrigin = clipView.bounds.origin
                     view.vimScroll(x: 0, y: outward * 60)
-                    let requestedTarget = view.animationState.scrollTargetOrigin
-                    view.animationState.scrollTimer?.invalidate()
+                    let requestedTarget = view.viewport.animation.scrollTargetOrigin
+                    view.viewport.animation.scrollTimer?.invalidate()
                     for _ in 0..<60 {
-                        view.animationState.lastScrollTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
-                        view.stepScrollAnimation(in: scrollView)
+                        view.viewport.animation.lastScrollTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
+                        view.viewport.stepScrollAnimation(in: scrollView, on: view)
                     }
                     let afterOrigin = clipView.bounds.origin
                     let drift = abs(afterOrigin.y - origin.y)
@@ -404,14 +404,14 @@ struct PDFNativeScrollTests {
             document.insert(page, at: 0)
             view.document = document
             view.vimZoomToPageFit()
-            view.animationState.zoomTimer?.invalidate()
+            view.viewport.animation.zoomTimer?.invalidate()
             for _ in 0..<60 {
-                view.animationState.lastZoomTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
-                view.stepZoomAnimation()
+                view.viewport.animation.lastZoomTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
+                view.viewport.stepZoomAnimation(on: view)
                 await nextTestMainQueueTurn()
-                if view.animationState.zoomTargetScale == nil { break }
+                if view.viewport.animation.zoomTargetScale == nil { break }
             }
-            #expect(view.animationState.zoomTargetScale == nil)
+            #expect(view.viewport.animation.zoomTargetScale == nil)
         }
         let firstPage = try #require(view.document?.page(at: 0))
         if scenario != "shortPage" { #expect(view.applyWidthFitScaleNow(for: firstPage)) }

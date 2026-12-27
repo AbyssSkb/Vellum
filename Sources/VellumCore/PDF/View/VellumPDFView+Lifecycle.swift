@@ -1,55 +1,47 @@
 import PDFKit
 
-// The tab still owns the original PDFDocument, including edits and its unlock state.
-// Only the native rendering attachment goes away.
-struct ParkedReaderDocument {
-    weak var document: PDFDocument?
-    let snapshot: ReaderSnapshot?
-    let layout: VellumPDFView.ViewportLayout?
-    let selection: PDFSelection?
-    let navigation: VimTextSelectionNavigationState?
-    let previousSelection: SavedTextSelection?
-}
-
 extension VellumPDFView {
+    func owns(_ candidate: PDFDocument) -> Bool {
+        (document ?? parkedDocument) === candidate
+    }
+
     func parkRenderingIfPossible() {
-        guard let document, !document.isLocked, !isPageOverviewActive,
-              !isAIInteractionActive, aiInteraction.requestTask == nil,
-              searchController?.needsAttachedDocument != true else { return }
+        guard let document, !document.isLocked, !overlays.needsAttachedDocument,
+              searchController?.needsAttachedDocument != true,
+              let selection = selectionController.checkpoint() else { return }
 
         let position = snapshot()
         let layout = position.flatMap { document.page(at: $0.pageIndex) }.flatMap { viewportLayout(for: $0) }
-        parkedDocument = ParkedReaderDocument(
-            document: document, snapshot: position, layout: layout,
-            selection: currentSelection, navigation: textSelectionNavigationState,
-            previousSelection: savedTextSelection
-        )
+        session.checkpoint = .init(snapshot: position, layout: layout, selection: selection)
+        parkedDocument = document
         searchController?.park()
+        stopViewportMovement()
+        viewport.persistence.cancel()
         removeFromSuperview()
         self.document = nil
     }
 
-    func displayDocument(_ newDocument: PDFDocument, restoring snapshot: ReaderSnapshot?) {
+    func displayDocument(_ newDocument: PDFDocument, restoring snapshot: ReaderSnapshot?, session incoming: ReaderSession? = nil) {
         guard document !== newDocument else { return }
-        let returning = parkedDocument.flatMap { $0.document === newDocument ? $0 : nil }
-        if returning == nil, document != nil || parkedDocument != nil {
+        if document != nil || (parkedDocument != nil && parkedDocument !== newDocument) {
             clearDocumentState()
         }
-
+        if let incoming { session = incoming }
+        session.renderer = self
+        let returning = session.checkpoint
+        session.checkpoint = nil
         parkedDocument = nil
         document = newDocument
         PDFAnnotationPersistence.state(for: newDocument)?.onPrepareToClose = { [weak self, weak newDocument] in
-            guard let self, let newDocument,
-                  (self.document ?? self.parkedDocument?.document) === newDocument else { return }
+            guard let self, let newDocument, self.owns(newDocument) else { return }
             self.prepareForDocumentClose()
         }
         restore(returning?.snapshot ?? snapshot, previousLayout: returning?.layout)
         if let returning {
-            if let selection = returning.selection {
-                setCurrentSelection(selection, animate: false)
-                textSelectionNavigationState = returning.navigation
+            selectionController.restore(returning.selection)
+            if let search = returning.search {
+                searchController = PDFSearchController(pdfView: self, session: search)
             }
-            savedTextSelection = returning.previousSelection
             searchController?.resume()
         }
     }
@@ -63,32 +55,24 @@ extension VellumPDFView {
     }
 
     func suspendInactiveTab() {
-        dismissDictionaryPopover(restoreFocus: false)
-        cancelLinkPreview()
-        cancelWordJump()
+        overlays.suspend(in: self)
         searchController?.markReaderNavigated()
         searchController?.releaseInactiveCaches()
         releaseTextLayoutCaches()
         stopViewportMovement()
-        readerStateSaveWorkItem?.cancel()
+        viewport.persistence.cancel()
     }
 
     private func clearDocumentState() {
         stopViewportMovement()
-        clearPDFReferences()
-        dismissDictionaryPopover(restoreFocus: false)
-        endAIInteraction()
-        clearSuppressedHoverExplanation()
-        cancelWordJump()
-        cancelPageOverview()
+        overlays.close(in: self)
         searchController?.clear()
         searchController = nil
         clearSelection()
-        textSelectionNavigationState = nil
-        savedTextSelection = nil
-        highlightNavigationAnchor = nil
-        jumpBackStack.removeAll()
-        jumpForwardStack.removeAll()
+        selectionController.navigation = nil
+        selectionController.saved = nil
+        annotations.navigationAnchor = nil
+        session.reset()
         parkedDocument = nil
         releaseTextLayoutCaches()
     }
@@ -96,12 +80,9 @@ extension VellumPDFView {
     private func prepareForDocumentClose() {
         guard document != nil || parkedDocument != nil else { return }
         clearDocumentState()
-        // Closing is already committed and the tab's snapshot has been saved.
-        // PDFKit can retain a view during asynchronous page analysis; remove its
-        // document attachment now instead of waiting for view deallocation.
+        // PDFKit may keep the view alive for asynchronous page analysis.
         if document != nil { document = nil }
-        readerStateSaveWorkItem?.cancel()
-        readingPositionReportWorkItem?.cancel()
+        viewport.persistence.cancel()
     }
 
     func prepareForDismantle() {

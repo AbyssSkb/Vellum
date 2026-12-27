@@ -2,7 +2,7 @@
 @preconcurrency import PDFKit
 
 extension VellumPDFView {
-    var isWordJumpActive: Bool { wordJumpController?.isActive == true }
+    var isWordJumpActive: Bool { overlays.wordJumpController?.isActive == true }
 
     var wordJumpViewport: NSRect {
         let viewport = bounds.intersection(visibleRect)
@@ -11,24 +11,20 @@ extension VellumPDFView {
     }
 
     func beginWordJumpCommand() {
-        if wordJumpController == nil { wordJumpController = PDFWordJumpController(pdfView: self) }
-        wordJumpController?.begin()
-        updateSelectionEndpointOverlay()
+        overlays.beginWordJump(.words, in: self)
     }
 
     func beginLinkJumpCommand() {
-        if wordJumpController == nil { wordJumpController = PDFWordJumpController(pdfView: self) }
-        wordJumpController?.begin(mode: .followLinks)
-        updateSelectionEndpointOverlay()
+        overlays.beginWordJump(.followLinks, in: self)
     }
 
     func handleWordJumpKey(_ event: NSEvent) -> Bool {
         defer { updateSelectionEndpointOverlay() }
-        return wordJumpController?.handleKey(event) ?? false
+        return overlays.wordJumpController?.handleKey(event) ?? false
     }
 
     func cancelWordJump() {
-        wordJumpController?.cancel()
+        overlays.wordJumpController?.cancel()
         updateSelectionEndpointOverlay()
     }
 }
@@ -47,7 +43,7 @@ struct PDFWordJumpTarget {
         let lines = selection.selectionsByLine()
         for line in lines.isEmpty ? [selection] : lines {
             for page in line.pages {
-                guard let text = pdfView.textSelectionCache.text(on: page, in: document) else { continue }
+                guard let text = pdfView.selectionController.cache.text(on: page, in: document) else { continue }
                 for rangeIndex in 0..<line.numberOfTextRanges(on: page) {
                     let range = line.range(at: rangeIndex, on: page)
                     guard range.location != NSNotFound, range.location < text.length else { continue }
@@ -163,16 +159,8 @@ final class PDFWordJumpController {
         var selectsWords: Bool { self == .words || self == .lookupWord }
     }
 
-    func begin(mode: Mode = .words) {
-        cancel()
-        guard let pdfView, let document = pdfView.document else { return }
-        pdfView.cancelLinkPreview()
-        pdfView.beginInteractionAtReadingPosition()
-        pdfView.stopScrollAnimation()
-        pdfView.stopZoomState()
-        pdfView.endAIInteraction()
-        _ = pdfView.searchController?.handleEscape()
-        pdfView.focus()
+    func begin(mode: Mode, document: PDFDocument) {
+        guard let pdfView else { return }
         self.document = document
         self.mode = mode
         viewport = pdfView.wordJumpViewport
@@ -238,7 +226,7 @@ final class PDFWordJumpController {
                 pdfView?.vimPerformPDFAction(action)
             } else if let selection = target.selection {
                 selection.color = nil
-                pdfView?.textSelectionNavigationState = nil
+                pdfView?.selectionController.navigation = nil
                 pdfView?.setCurrentSelection(selection, animate: false)
             }
             pdfView?.focus()
@@ -270,7 +258,7 @@ final class PDFWordJumpController {
     private func visibleWords(in pdfView: VellumPDFView, document: PDFDocument) -> [PDFWordJumpTarget] {
         var targets: [PDFWordJumpTarget] = []
         for page in pdfView.visiblePages.sorted(by: { document.index(for: $0) < document.index(for: $1) }) {
-            guard let text = pdfView.textSelectionCache.text(on: page, in: document) else { continue }
+            guard let text = pdfView.selectionController.cache.text(on: page, in: document) else { continue }
             var index = 0
             var ranges: Set<NSRange> = []
             while index < text.length {

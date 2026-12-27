@@ -138,7 +138,7 @@ struct TabStore {
 
     mutating func replaceDocument(for tabID: PDFTab.ID, with document: PDFDocument) {
         guard let index = tabs.firstIndex(where: { $0.id == tabID }) else { return }
-        tabs[index].document = document
+        tabs[index].buffer = DocumentBuffer(document: document)
         if let target = document.documentURL { tabs[index].url = target.standardizedFileURL }
         if let snapshot = tabs[index].snapshot {
             tabs[index].restoreSnapshot(snapshot)

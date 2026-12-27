@@ -2,10 +2,10 @@
 import PDFKit
 import SwiftUI
 
-struct PDFReader: NSViewRepresentable {
+struct ReaderHost: NSViewRepresentable {
     @EnvironmentObject private var appState: AppState
     let tabID: PDFTab.ID
-    let document: PDFDocument
+    let buffer: DocumentBuffer
     let snapshot: ReaderSnapshot?
     let isActive: Bool
     var canvasColor = VellumColors.panel
@@ -28,13 +28,17 @@ struct PDFReader: NSViewRepresentable {
     }
 
     func updateNSView(_ container: PDFReaderContainer, context: Context) {
+        guard let document = buffer.document else {
+            container.discardReader()
+            return
+        }
         guard isActive else {
             guard let view = container.reader else { return }
             if container.isSelected {
                 container.isSelected = false
                 view.suspendInactiveTab()
             }
-            guard (view.document ?? view.parkedDocument?.document) === document else {
+            guard view.owns(document) else {
                 container.discardReader()
                 return
             }
@@ -47,7 +51,7 @@ struct PDFReader: NSViewRepresentable {
         container.isSelected = true
         container.attach(view)
         if view.document !== document {
-            bindTab(to: view)
+            bindTab(document, to: view)
         }
         if appState.activeReaderController !== view {
             appState.setActiveReaderController(view, for: tabID)
@@ -55,8 +59,8 @@ struct PDFReader: NSViewRepresentable {
         }
     }
 
-    private func bindTab(to view: VellumPDFView) {
-        view.displayDocument(document, restoring: snapshot)
+    private func bindTab(_ document: PDFDocument, to view: VellumPDFView) {
+        view.displayDocument(document, restoring: snapshot, session: buffer.session)
         view.saveBeforeDismantle = { [weak appState, weak view, weak document, tabID] in
             guard let document, view?.document === document, let snapshot = view?.snapshot() else { return }
             // Publishing during SwiftUI teardown can re-enter its view graph.

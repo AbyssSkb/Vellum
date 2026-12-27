@@ -2,31 +2,31 @@
 import PDFKit
 import SwiftUI
 
+extension AnnotationController {
+    func explanationAnnotations(matching explanation: String, on page: PDFPage) -> [PDFAnnotation] {
+        page.annotations.filter { annotation in
+            annotation.type == "Highlight"
+                && AIExplanationAnnotation.answer(in: annotation) == explanation
+        }
+    }
+}
+
 extension VellumPDFView {
     func updateHoveredAIExplanation(for event: NSEvent) {
-        guard !isDictionaryInteractionActive else { return }
-        if (aiInteraction.activeExplanationModel != nil || aiInteraction.activeConversationModel != nil),
-           aiInteraction.hoveredAnnotation == nil {
-            return
-        }
-
-        if isWordJumpActive || isMouseSelectingText || currentSelection != nil || NSEvent.pressedMouseButtons != 0 {
-            endAIInteraction()
-            return
-        }
+        guard overlays.prepareForAIHover(in: self) else { return }
 
         let point = convert(event.locationInWindow, from: nil)
         guard let annotation = aiExplanationAnnotation(at: point),
               let explanation = AIExplanationAnnotation.answer(in: annotation) else {
-            if let suppressedHoverAnnotation = aiInteraction.suppressedHoverAnnotation,
-               let suppressedHoverText = aiInteraction.suppressedHoverText,
+            if let suppressedHoverAnnotation = overlays.aiInteraction.suppressedHoverAnnotation,
+               let suppressedHoverText = overlays.aiInteraction.suppressedHoverText,
                isPoint(point, insideExplanationGroupFor: suppressedHoverAnnotation, explanation: suppressedHoverText) {
                 endAIInteraction()
                 return
             }
 
-            if let hoveredAnnotation = aiInteraction.hoveredAnnotation,
-               let hoveredText = aiInteraction.hoveredText,
+            if let hoveredAnnotation = overlays.aiInteraction.hoveredAnnotation,
+               let hoveredText = overlays.aiInteraction.hoveredText,
                isPoint(point, insideExplanationGroupFor: hoveredAnnotation, explanation: hoveredText) {
                 cancelPendingHoverPopoverHide()
                 return
@@ -38,7 +38,7 @@ extension VellumPDFView {
         }
         let hoverKey = hoverExplanationKey(for: annotation, explanation: explanation)
 
-        if aiInteraction.suppressedHoverKey == hoverKey {
+        if overlays.aiInteraction.suppressedHoverKey == hoverKey {
             endAIInteraction()
             return
         }
@@ -46,10 +46,10 @@ extension VellumPDFView {
 
         cancelPendingHoverPopoverHide()
 
-        if aiInteraction.hoveredKey == hoverKey,
-           aiInteraction.hoveredText == explanation,
-           aiInteraction.explanationOverlay?.superview != nil {
-            aiInteraction.hoveredAnnotation = annotation
+        if overlays.aiInteraction.hoveredKey == hoverKey,
+           overlays.aiInteraction.hoveredText == explanation,
+           overlays.aiInteraction.explanationOverlay?.superview != nil {
+            overlays.aiInteraction.hoveredAnnotation = annotation
             return
         }
 
@@ -85,9 +85,9 @@ extension VellumPDFView {
             kind: .hover
         )
         clearSuppressedHoverExplanation()
-        aiInteraction.hoveredAnnotation = annotation
-        aiInteraction.hoveredText = explanation
-        aiInteraction.hoveredKey = hoverKey
+        overlays.aiInteraction.hoveredAnnotation = annotation
+        overlays.aiInteraction.hoveredText = explanation
+        overlays.aiInteraction.hoveredKey = hoverKey
     }
 
     func showStreamingAIExplanationPopover(
@@ -102,9 +102,9 @@ extension VellumPDFView {
         )
         showPopover(model: model, kind: .streaming)
         clearSuppressedHoverExplanation()
-        aiInteraction.hoveredAnnotation = nil
-        aiInteraction.hoveredText = nil
-        aiInteraction.hoveredKey = nil
+        overlays.aiInteraction.hoveredAnnotation = nil
+        overlays.aiInteraction.hoveredText = nil
+        overlays.aiInteraction.hoveredKey = nil
         return model
     }
 
@@ -112,9 +112,7 @@ extension VellumPDFView {
         model: AIExplanationPopoverModel,
         kind: AIExplanationPopoverKind
     ) {
-        guard window != nil else { return }
-        endAIInteraction()
-
+        guard overlays.prepareForAI(in: self) else { return }
         showAIExplanationOverlay(model: model, kind: kind)
     }
 
@@ -128,7 +126,7 @@ extension VellumPDFView {
                 model: model,
                 kind: kind,
                 onDismiss: { [weak self, weak model] in
-                    guard let self, let model, self.aiInteraction.activeExplanationModel === model else { return }
+                    guard let self, let model, self.overlays.aiInteraction.activeExplanationModel === model else { return }
                     switch kind {
                     case .hover:
                         self.dismissHoverAIExplanation(suppressCurrent: true)
@@ -137,11 +135,11 @@ extension VellumPDFView {
                     }
                 },
                 onHighlight: { [weak self, weak model] in
-                    guard let self, let model, self.aiInteraction.activeExplanationModel === model else { return }
+                    guard let self, let model, self.overlays.aiInteraction.activeExplanationModel === model else { return }
                     self.highlightActiveAISelection()
                 },
                 onCycleColor: { [weak self, weak model] in
-                    guard let self, let model, self.aiInteraction.activeExplanationModel === model else { return }
+                    guard let self, let model, self.overlays.aiInteraction.activeExplanationModel === model else { return }
                     self.appState?.cycleHighlightColor(preserveFocus: true)
                 },
                 onContentHeightChange: { [weak self, model, kind] contentHeight in
@@ -164,21 +162,21 @@ extension VellumPDFView {
                 onWebViewReady: { [weak self, weak expectedResponder, model, kind] webView in
                     DispatchQueue.main.async { [weak self, weak webView] in
                         guard let self, let webView,
-                              self.aiInteraction.activeExplanationModel === model,
-                              let overlay = self.aiInteraction.explanationOverlay,
+                              self.overlays.aiInteraction.activeExplanationModel === model,
+                              let overlay = self.overlays.aiInteraction.explanationOverlay,
                               overlay.superview === self, webView.isDescendant(of: overlay) else { return }
-                        self.aiInteraction.activeWebView = webView
+                        self.overlays.aiInteraction.activeWebView = webView
                     }
                     webView.onInitialFocus = { [weak self, weak webView, weak expectedResponder] in
                         guard let self, let webView, kind.shouldFocusWebView,
-                              self.aiInteraction.activeExplanationModel === model,
-                              let overlay = self.aiInteraction.explanationOverlay,
+                              self.overlays.aiInteraction.activeExplanationModel === model,
+                              let overlay = self.overlays.aiInteraction.explanationOverlay,
                               webView.isDescendant(of: overlay),
                               self.canFocusAIFloatingOverlay(overlay),
                               self.window?.firstResponder === expectedResponder
                                 || self.window?.firstResponder === overlay
                                 || (self.window?.firstResponder as? NSView)?.isDescendant(of: overlay) == true else { return false }
-                        self.aiInteraction.activeWebView = webView
+                        self.overlays.aiInteraction.activeWebView = webView
                         return self.window?.makeFirstResponder(webView) == true
                     }
                 }
@@ -186,8 +184,8 @@ extension VellumPDFView {
             size: model.preferredSize,
             focusWhenReady: kind.shouldFocusWebView
         )
-        aiInteraction.explanationOverlay = overlay
-        aiInteraction.activeExplanationModel = model
+        overlays.aiInteraction.explanationOverlay = overlay
+        overlays.aiInteraction.activeExplanationModel = model
         installAIFloatingOverlayDismissMonitor()
         installAIFloatingOverlayActivationObserver()
     }
@@ -195,9 +193,7 @@ extension VellumPDFView {
     func showAIConversationPopover(
         model: AIConversationPopoverModel
     ) {
-        guard window != nil else { return }
-        endAIInteraction()
-
+        guard overlays.prepareForAI(in: self) else { return }
         showAIConversationOverlay(model: model)
     }
 
@@ -208,7 +204,7 @@ extension VellumPDFView {
             rootView: AIConversationPopoverView(
                 model: model,
                 onDismiss: { [weak self, weak model] in
-                    guard let self, let model, self.aiInteraction.activeConversationModel === model else { return }
+                    guard let self, let model, self.overlays.aiInteraction.activeConversationModel === model else { return }
                     self.dismissAIInteractionAndReturnToReader()
                 },
                 onSend: { [weak self, weak model] prompt in
@@ -224,24 +220,24 @@ extension VellumPDFView {
         )
         overlay = createdOverlay
 
-        aiInteraction.conversationOverlay = createdOverlay
-        aiInteraction.activeConversationModel = model
+        overlays.aiInteraction.conversationOverlay = createdOverlay
+        overlays.aiInteraction.activeConversationModel = model
         installAIFloatingOverlayDismissMonitor()
         installAIFloatingOverlayActivationObserver()
     }
 
     private func installAIFloatingOverlayDismissMonitor() {
-        if let floatingOverlayDismissMonitor = aiInteraction.floatingOverlayDismissMonitor {
+        if let floatingOverlayDismissMonitor = overlays.aiInteraction.floatingOverlayDismissMonitor {
             NSEvent.removeMonitor(floatingOverlayDismissMonitor)
         }
 
-        aiInteraction.floatingOverlayDismissMonitor = NSEvent.addLocalMonitorForEvents(
+        overlays.aiInteraction.floatingOverlayDismissMonitor = NSEvent.addLocalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         ) { [weak self] event in
             guard let self, event.window === self.window,
                   self.appState == nil || self.appState?.activeReaderController === self else { return event }
-            guard self.aiInteraction.explanationOverlay?.superview != nil
-                || self.aiInteraction.conversationOverlay?.superview != nil else {
+            guard self.overlays.aiInteraction.explanationOverlay?.superview != nil
+                || self.overlays.aiInteraction.conversationOverlay?.superview != nil else {
                 return event
             }
 
@@ -255,9 +251,9 @@ extension VellumPDFView {
     }
 
     private func installAIFloatingOverlayActivationObserver() {
-        guard aiInteraction.floatingOverlayLifecycleObservers.isEmpty else { return }
+        guard overlays.aiInteraction.floatingOverlayLifecycleObservers.isEmpty else { return }
 
-        aiInteraction.floatingOverlayLifecycleObservers = [
+        overlays.aiInteraction.floatingOverlayLifecycleObservers = [
             NSApplication.didBecomeActiveNotification,
             NSApplication.willResignActiveNotification,
             NSWindow.didBecomeKeyNotification,
@@ -278,13 +274,13 @@ extension VellumPDFView {
     private func eventIsInsideActiveAIFloatingOverlay(_ event: NSEvent) -> Bool {
         guard event.window === window else { return false }
         let pointInView = convert(event.locationInWindow, from: nil)
-        if let explanationOverlay = aiInteraction.explanationOverlay,
+        if let explanationOverlay = overlays.aiInteraction.explanationOverlay,
            explanationOverlay.superview != nil,
            explanationOverlay.frame.insetBy(dx: -3, dy: -3).contains(pointInView) {
             return true
         }
 
-        if let conversationOverlay = aiInteraction.conversationOverlay,
+        if let conversationOverlay = overlays.aiInteraction.conversationOverlay,
            conversationOverlay.superview != nil,
            conversationOverlay.frame.insetBy(dx: -3, dy: -3).contains(pointInView) {
             return true
@@ -298,7 +294,6 @@ extension VellumPDFView {
         size: NSSize,
         focusWhenReady: Bool
     ) -> NSView {
-        dismissDictionaryPopover(restoreFocus: false)
         let hostingView = NSHostingView(rootView: AppLanguageObservedView(content: rootView))
         hostingView.translatesAutoresizingMaskIntoConstraints = true
 
@@ -328,8 +323,8 @@ extension VellumPDFView {
     }
 
     func updateAIFloatingOverlayFrames() {
-        if let explanationOverlay = aiInteraction.explanationOverlay,
-           let activeExplanationModel = aiInteraction.activeExplanationModel {
+        if let explanationOverlay = overlays.aiInteraction.explanationOverlay,
+           let activeExplanationModel = overlays.aiInteraction.activeExplanationModel {
             explanationOverlay.frame = AIFloatingOverlayLayout.frame(
                 in: visibleRect,
                 size: activeExplanationModel.preferredSize,
@@ -337,8 +332,8 @@ extension VellumPDFView {
             )
         }
 
-        if let conversationOverlay = aiInteraction.conversationOverlay,
-           let activeConversationModel = aiInteraction.activeConversationModel {
+        if let conversationOverlay = overlays.aiInteraction.conversationOverlay,
+           let activeConversationModel = overlays.aiInteraction.activeConversationModel {
             conversationOverlay.frame = AIFloatingOverlayLayout.frame(
                 in: visibleRect,
                 size: activeConversationModel.preferredSize,
@@ -353,18 +348,18 @@ extension VellumPDFView {
             return
         }
 
-        if let explanationOverlay = aiInteraction.explanationOverlay,
-           let activeExplanationModel = aiInteraction.activeExplanationModel,
+        if let explanationOverlay = overlays.aiInteraction.explanationOverlay,
+           let activeExplanationModel = overlays.aiInteraction.activeExplanationModel,
            canFocusAIFloatingOverlay(explanationOverlay) {
             resizeAIFloatingOverlay(explanationOverlay, size: activeExplanationModel.preferredSize)
             if let responder = window?.firstResponder as? NSView,
                responder === explanationOverlay || responder.isDescendant(of: explanationOverlay) {
-                aiInteraction.activeWebView?.requestInitialFocus()
+                overlays.aiInteraction.activeWebView?.requestInitialFocus()
             }
         }
 
-        if let conversationOverlay = aiInteraction.conversationOverlay,
-           let activeConversationModel = aiInteraction.activeConversationModel,
+        if let conversationOverlay = overlays.aiInteraction.conversationOverlay,
+           let activeConversationModel = overlays.aiInteraction.activeConversationModel,
            canFocusAIFloatingOverlay(conversationOverlay) {
             resizeAIFloatingOverlay(conversationOverlay, size: activeConversationModel.preferredSize)
         }
@@ -372,7 +367,7 @@ extension VellumPDFView {
 
     func canFocusAIFloatingOverlay(_ overlay: NSView) -> Bool {
         guard overlay.superview === self, let window, overlay.window === window,
-              overlay === aiInteraction.explanationOverlay || overlay === aiInteraction.conversationOverlay,
+              overlay === overlays.aiInteraction.explanationOverlay || overlay === overlays.aiInteraction.conversationOverlay,
               appState?.canFocusReaderContent != false,
               appState == nil || appState?.activeReaderController === self,
               NSApp.modalWindow == nil, window.attachedSheet == nil,
@@ -409,17 +404,17 @@ extension VellumPDFView {
     }
 
     func scheduleStreamingPopoverHeightUpdate(model: AIExplanationPopoverModel, contentHeight: CGFloat) {
-        guard aiInteraction.activeExplanationModel === model else { return }
-        aiInteraction.pendingPopoverContentHeight = contentHeight
+        guard overlays.aiInteraction.activeExplanationModel === model else { return }
+        overlays.aiInteraction.pendingPopoverContentHeight = contentHeight
 
-        guard aiInteraction.popoverHeightUpdateWorkItem == nil else { return }
+        guard overlays.aiInteraction.popoverHeightUpdateWorkItem == nil else { return }
 
         let workItem = DispatchWorkItem { [weak self, model] in
-            guard let self, self.aiInteraction.activeExplanationModel === model else { return }
+            guard let self, self.overlays.aiInteraction.activeExplanationModel === model else { return }
 
-            let latestHeight = self.aiInteraction.pendingPopoverContentHeight ?? contentHeight
-            self.aiInteraction.pendingPopoverContentHeight = nil
-            self.aiInteraction.popoverHeightUpdateWorkItem = nil
+            let latestHeight = self.overlays.aiInteraction.pendingPopoverContentHeight ?? contentHeight
+            self.overlays.aiInteraction.pendingPopoverContentHeight = nil
+            self.overlays.aiInteraction.popoverHeightUpdateWorkItem = nil
             self.applyPopoverHeight(
                 model: model,
                 contentHeight: latestHeight,
@@ -427,7 +422,7 @@ extension VellumPDFView {
                 scrollToBottom: true
             )
         }
-        aiInteraction.popoverHeightUpdateWorkItem = workItem
+        overlays.aiInteraction.popoverHeightUpdateWorkItem = workItem
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.045, execute: workItem)
     }
 
@@ -437,19 +432,19 @@ extension VellumPDFView {
         minimumHeight: CGFloat = AIExplanationPopoverMetrics.minimumHeight,
         scrollToBottom: Bool
     ) {
-        guard aiInteraction.activeExplanationModel === model else { return }
+        guard overlays.aiInteraction.activeExplanationModel === model else { return }
 
         if model.updateContentHeight(contentHeight, minimumHeight: minimumHeight) {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0
                 context.allowsImplicitAnimation = false
-                if let explanationOverlay = aiInteraction.explanationOverlay {
+                if let explanationOverlay = overlays.aiInteraction.explanationOverlay {
                     explanationOverlay.frame = floatingOverlayFrame(for: model.preferredSize)
                 }
             }
         }
 
-        if scrollToBottom, let webView = aiInteraction.activeWebView {
+        if scrollToBottom, let webView = overlays.aiInteraction.activeWebView {
             let shouldStickToBottom = ceil(contentHeight) > model.maximumHeight + 1
             let alignScroll = { [weak webView] in
                 if shouldStickToBottom {
@@ -467,30 +462,23 @@ extension VellumPDFView {
     }
 
     func dismissHoverAIExplanation(suppressCurrent: Bool) {
-        if suppressCurrent, let hoveredKey = aiInteraction.hoveredKey {
-            aiInteraction.suppressedHoverKey = hoveredKey
-            aiInteraction.suppressedHoverAnnotation = aiInteraction.hoveredAnnotation
-            aiInteraction.suppressedHoverText = aiInteraction.hoveredText
+        if suppressCurrent, let hoveredKey = overlays.aiInteraction.hoveredKey {
+            overlays.aiInteraction.suppressedHoverKey = hoveredKey
+            overlays.aiInteraction.suppressedHoverAnnotation = overlays.aiInteraction.hoveredAnnotation
+            overlays.aiInteraction.suppressedHoverText = overlays.aiInteraction.hoveredText
         }
         endAIInteraction()
         focus()
     }
 
     func clearSuppressedHoverExplanation() {
-        aiInteraction.clearSuppressedHover()
-    }
-
-    func explanationAnnotations(matching explanation: String, on page: PDFPage) -> [PDFAnnotation] {
-        page.annotations.filter { annotation in
-            annotation.type == "Highlight"
-                && AIExplanationAnnotation.answer(in: annotation) == explanation
-        }
+        overlays.aiInteraction.clearSuppressedHover()
     }
 
     func pronunciationSpeechText(for annotation: PDFAnnotation, explanation: String) -> String? {
         guard let page = annotation.page else { return nil }
 
-        let annotations = explanationAnnotations(matching: explanation, on: page)
+        let annotations = self.annotations.explanationAnnotations(matching: explanation, on: page)
         let sourceAnnotations = annotations.isEmpty ? [annotation] : annotations
         let text = sourceAnnotations
             .sorted { lhs, rhs in
@@ -524,18 +512,18 @@ extension VellumPDFView {
     }
 
     func scheduleHoverPopoverHide() {
-        guard aiInteraction.hoveredAnnotation != nil else { return }
+        guard overlays.aiInteraction.hoveredAnnotation != nil else { return }
 
-        aiInteraction.hoverPopoverHideWorkItem?.cancel()
+        overlays.aiInteraction.hoverPopoverHideWorkItem?.cancel()
         let workItem = DispatchWorkItem { [weak self] in
             self?.hideHoverPopoverIfNeeded()
         }
-        aiInteraction.hoverPopoverHideWorkItem = workItem
+        overlays.aiInteraction.hoverPopoverHideWorkItem = workItem
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.09, execute: workItem)
     }
 
     func hideHoverPopoverIfNeeded() {
-        guard let hoveredKey = aiInteraction.hoveredKey else { return }
+        guard let hoveredKey = overlays.aiInteraction.hoveredKey else { return }
 
         if mouseIsHoveringExplanationGroup(hoveredKey)
             || mouseIsInsideExplanationPopover() {
@@ -547,12 +535,12 @@ extension VellumPDFView {
     }
 
     func cancelPendingHoverPopoverHide() {
-        aiInteraction.hoverPopoverHideWorkItem?.cancel()
-        aiInteraction.hoverPopoverHideWorkItem = nil
+        overlays.aiInteraction.hoverPopoverHideWorkItem?.cancel()
+        overlays.aiInteraction.hoverPopoverHideWorkItem = nil
     }
 
     func mouseIsInsideExplanationPopover() -> Bool {
-        if let explanationOverlay = aiInteraction.explanationOverlay,
+        if let explanationOverlay = overlays.aiInteraction.explanationOverlay,
            explanationOverlay.superview != nil,
            let point = currentMousePointInView() {
             return explanationOverlay.frame.insetBy(dx: -3, dy: -3).contains(point)
@@ -570,9 +558,9 @@ extension VellumPDFView {
             return hoverExplanationKey(for: annotation, explanation: explanation) == hoverKey
         }
 
-        guard let hoveredAnnotation = aiInteraction.hoveredAnnotation,
-              let hoveredText = aiInteraction.hoveredText,
-              aiInteraction.hoveredKey == hoverKey else { return false }
+        guard let hoveredAnnotation = overlays.aiInteraction.hoveredAnnotation,
+              let hoveredText = overlays.aiInteraction.hoveredText,
+              overlays.aiInteraction.hoveredKey == hoverKey else { return false }
 
         return isPoint(point, insideExplanationGroupFor: hoveredAnnotation, explanation: hoveredText)
     }
@@ -584,7 +572,7 @@ extension VellumPDFView {
     ) -> Bool {
         guard let page = referenceAnnotation.page else { return false }
 
-        let annotations = explanationAnnotations(matching: explanation, on: page)
+        let annotations = self.annotations.explanationAnnotations(matching: explanation, on: page)
         let sourceAnnotations = annotations.isEmpty ? [referenceAnnotation] : annotations
         let regions = sourceAnnotations.flatMap(HighlightGeometry.regions)
 
@@ -603,7 +591,7 @@ extension VellumPDFView {
     func handleAIKeyEvent(_ event: NSEvent) -> Bool {
         guard isAIInteractionActive else { return false }
         if event.type == .keyUp,
-           event.keyCode == aiInteraction.continuousScrollKeyCode {
+           event.keyCode == overlays.aiInteraction.continuousScrollKeyCode {
             stopAIContinuousScroll()
             return true
         }
@@ -611,7 +599,7 @@ extension VellumPDFView {
         guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
         guard let key = event.charactersIgnoringModifiers?.lowercased(), !key.isEmpty else { return false }
 
-        if aiInteraction.activeConversationModel != nil {
+        if overlays.aiInteraction.activeConversationModel != nil {
             if key == "\u{1b}", event.type == .keyDown {
                 dismissAIInteractionAndReturnToReader()
                 return true
@@ -622,8 +610,8 @@ extension VellumPDFView {
         switch AIKeyEventRouter.action(
             key: key,
             eventType: event.type,
-            hasHoveredExplanation: aiInteraction.hoveredKey != nil,
-            continuousScrollKey: aiInteraction.continuousScrollKey
+            hasHoveredExplanation: overlays.aiInteraction.hoveredKey != nil,
+            continuousScrollKey: overlays.aiInteraction.continuousScrollKey
         ) {
         case .none:
             return false
@@ -637,7 +625,7 @@ extension VellumPDFView {
             stopAIContinuousScroll()
             return true
         case .forwardToWebView(let key):
-            if aiInteraction.activeWebView?.handleKey(key) == true {
+            if overlays.aiInteraction.activeWebView?.handleKey(key) == true {
                 return true
             }
             switch key {
@@ -657,20 +645,20 @@ extension VellumPDFView {
     }
 
     func startAIContinuousScroll(_ key: String, keyCode: UInt16) {
-        aiInteraction.continuousScrollKeyCode = keyCode
-        aiInteraction.continuousScrollKey = key
-        aiInteraction.activeWebView?.startContinuousScroll(direction: key == "j" ? 1 : -1)
+        overlays.aiInteraction.continuousScrollKeyCode = keyCode
+        overlays.aiInteraction.continuousScrollKey = key
+        overlays.aiInteraction.activeWebView?.startContinuousScroll(direction: key == "j" ? 1 : -1)
     }
 
     func stopAIContinuousScroll() {
-        aiInteraction.continuousScrollKey = nil
-        aiInteraction.continuousScrollKeyCode = nil
-        aiInteraction.activeWebView?.stopContinuousScroll()
+        overlays.aiInteraction.continuousScrollKey = nil
+        overlays.aiInteraction.continuousScrollKeyCode = nil
+        overlays.aiInteraction.activeWebView?.stopContinuousScroll()
     }
 
     func dismissAIInteractionAndReturnToReader() {
         clearSelection()
-        textSelectionNavigationState = nil
+        selectionController.navigation = nil
         endAIInteraction()
         focus()
     }

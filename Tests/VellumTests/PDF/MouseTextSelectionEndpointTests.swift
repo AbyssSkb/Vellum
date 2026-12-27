@@ -28,13 +28,13 @@ struct MouseTextSelectionEndpointTests {
 
         let anchorBounds = try #require(page.selection(for: NSRange(location: selectionStart, length: 1))?.bounds(for: page))
         let extentBounds = try #require(page.selection(for: NSRange(location: scrollingEnd, length: 1))?.bounds(for: page))
-        let anchor = try #require(view.mouseTextSelectionEndpoint(
+        let anchor = try #require(view.selectionController.mouse.endpoint(in: view,
             on: page,
             pageIndex: 0,
             pointOnPage: center(of: anchorBounds),
             requiresCharacterHit: true
         ))
-        let extent = try #require(view.mouseTextSelectionEndpoint(
+        let extent = try #require(view.selectionController.mouse.endpoint(in: view,
             on: page,
             pageIndex: 0,
             pointOnPage: center(of: extentBounds),
@@ -45,7 +45,7 @@ struct MouseTextSelectionEndpointTests {
         #expect(range.start == selectionStart)
         #expect(range.end == scrollingEnd + 1)
 
-        #expect(view.applyMouseTextSelection(anchor: anchor, extent: extent))
+        #expect(view.selectionController.applyMouseTextSelection(anchor: anchor, extent: extent))
         #expect(view.currentSelection?.string == "selection wheel scrolling")
     }
 
@@ -65,14 +65,14 @@ struct MouseTextSelectionEndpointTests {
         let bounds = try #require(page.selection(for: NSRange(location: 0, length: 1))?.bounds(for: page))
         page.selectionReadCount = 0
 
-        let first = try #require(view.mouseTextSelectionEndpoint(
+        let first = try #require(view.selectionController.mouse.endpoint(in: view,
             on: page, pageIndex: 0, pointOnPage: center(of: bounds), requiresCharacterHit: true
         ))
         #expect(first.lowerOffset == 0 && first.upperOffset == 1)
         #expect(page.selectionReadCount > 0)
         page.selectionReadCount = 0
 
-        let repeated = try #require(view.mouseTextSelectionEndpoint(
+        let repeated = try #require(view.selectionController.mouse.endpoint(in: view,
             on: page, pageIndex: 0, pointOnPage: center(of: bounds), requiresCharacterHit: true
         ))
         #expect(repeated.lowerOffset == first.lowerOffset && repeated.upperOffset == first.upperOffset)
@@ -83,7 +83,7 @@ struct MouseTextSelectionEndpointTests {
         replacement.insert(page, at: 0)
         view.document = replacement
         page.selectionReadCount = 0
-        let rebuilt = try #require(view.mouseTextSelectionEndpoint(
+        let rebuilt = try #require(view.selectionController.mouse.endpoint(in: view,
             on: page, pageIndex: 0, pointOnPage: center(of: bounds), requiresCharacterHit: true
         ))
         #expect(rebuilt.lowerOffset == first.lowerOffset && rebuilt.upperOffset == first.upperOffset)
@@ -125,13 +125,13 @@ struct MouseTextSelectionEndpointTests {
             atCharacterIndex: end.upperOffset - 1
         )?.string)
 
-        #expect(view.applyMouseTextSelection(anchor: start, extent: end))
+        #expect(view.selectionController.applyMouseTextSelection(anchor: start, extent: end))
         #expect(view.currentSelection?.string == expected)
-        #expect(view.applyMouseTextSelection(anchor: end, extent: start))
+        #expect(view.selectionController.applyMouseTextSelection(anchor: end, extent: start))
         #expect(view.currentSelection?.string == expected)
 
         let caretAtNextPageStart = MouseTextSelectionEndpoint(pageIndex: 1, lowerOffset: 0, upperOffset: 0)
-        #expect(view.applyMouseTextSelection(anchor: start, extent: caretAtNextPageStart))
+        #expect(view.selectionController.applyMouseTextSelection(anchor: start, extent: caretAtNextPageStart))
         #expect(view.currentSelection?.string == firstPage.selection(for: NSRange(
             location: start.lowerOffset,
             length: firstPage.numberOfCharacters - start.lowerOffset
@@ -147,7 +147,7 @@ struct MouseTextSelectionEndpointTests {
         view.document = document
         let start = MouseTextSelectionEndpoint(pageIndex: 0, lowerOffset: 10, upperOffset: 11)
         let end = MouseTextSelectionEndpoint(pageIndex: 0, lowerOffset: 15, upperOffset: 16)
-        #expect(view.applyMouseTextSelection(anchor: reversed ? end : start, extent: reversed ? start : end))
+        #expect(view.selectionController.applyMouseTextSelection(anchor: reversed ? end : start, extent: reversed ? start : end))
         #expect(view.vimNavigateTextSelection(reversed ? "h" : "l"))
         let expected = page.selection(for: NSRange(location: reversed ? 9 : 10, length: 7))
         #expect(view.currentSelection?.string == expected?.string)

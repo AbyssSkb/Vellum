@@ -271,7 +271,7 @@ struct PDFAnnotationPersistenceTests {
 
         let reader = VellumPDFView()
         reader.document = document
-        try #require(reader.removeHighlightAnnotations(on: page, intersecting: [highlight.bounds]))
+        try #require(reader.annotations.removeHighlightAnnotations(on: page, intersecting: [highlight.bounds]))
         persistence.save(document, changedPages: [0]) {}
         persistence.flush()
         let reopened = try #require(PDFDocument(url: url))

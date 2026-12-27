@@ -249,8 +249,8 @@ struct ReaderFocusTests {
         _ = fixture.state.tabStore.selectTab(fixture.tab.id)
         fixture.state.prepareForSelectedReaderChange()
         #expect(fixture.state.outlineReadingDestination == nil)
-        fixture.reader.readingPositionReportWorkItem?.cancel()
-        fixture.reader.readingPositionReportWorkItem = nil
+        fixture.reader.viewport.persistence.pendingReport?.cancel()
+        fixture.reader.viewport.persistence.pendingReport = nil
 
         fixture.state.setActiveReaderController(fixture.reader, for: fixture.tab.id)
         try await waitForTestCondition("The cached reader did not report its position") {
@@ -288,17 +288,17 @@ struct ReaderFocusTests {
         #expect(fixture.state.handleKeyEvent(key(prefix, in: fixture.window)))
         #expect(fixture.window.makeFirstResponder(outline))
         #expect(fixture.window.makeFirstResponder(fixture.reader))
-        let generation = fixture.reader.viewportNavigationGeneration
+        let generation = fixture.reader.viewport.generation
         if prefix == "g" {
             #expect(fixture.state.handleKeyEvent(key("g", in: fixture.window)))
-            #expect(fixture.reader.viewportNavigationGeneration == generation)
+            #expect(fixture.reader.viewport.generation == generation)
             #expect(fixture.state.handleKeyEvent(key("g", in: fixture.window)))
         } else {
             #expect(fixture.state.handleKeyEvent(key("G", in: fixture.window)))
             let isLastPage = fixture.reader.currentPage === fixture.tab.document?.page(at: 2)
             #expect(isLastPage)
         }
-        #expect(fixture.reader.viewportNavigationGeneration > generation)
+        #expect(fixture.reader.viewport.generation > generation)
     }
 
     private func key(_ value: String, in window: NSWindow) -> NSEvent {
@@ -414,8 +414,8 @@ struct ReaderFocusTests {
             for reader in window.contentView?.subviews.compactMap({ $0 as? VellumPDFView }) ?? [] {
                 reader.searchController?.clear()
                 reader.stopViewportMovement()
-                reader.readerStateSaveWorkItem?.cancel()
-                reader.readingPositionReportWorkItem?.cancel()
+                reader.viewport.persistence.pendingSave?.cancel()
+                reader.viewport.persistence.pendingReport?.cancel()
                 reader.appState = nil
             }
             window.makeFirstResponder(nil)

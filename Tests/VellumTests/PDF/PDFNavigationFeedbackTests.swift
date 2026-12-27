@@ -26,7 +26,7 @@ struct PDFNavigationFeedbackTests {
 
         #expect(currentToast(in: window)?.message == AppUILanguage.saved().text(.noSearchQuery))
         #expect(currentToast(in: window)?.kind == .warning)
-        #expect(view.jumpBackStack.isEmpty)
+        #expect(view.session.history.back.isEmpty)
         #expect(window.firstResponder === responder)
     }
 
@@ -78,7 +78,7 @@ struct PDFNavigationFeedbackTests {
         #expect(currentToast(in: window)?.message == AppUILanguage.saved().text(text))
         #expect(currentToast(in: window)?.kind == .warning)
         #expect(view.currentPage === originalPage)
-        #expect(view.jumpBackStack.isEmpty && view.jumpForwardStack.isEmpty)
+        #expect(view.session.history.back.isEmpty && view.session.history.forward.isEmpty)
     }
 
     @Test(arguments: [Int.min, 0, 4, Int.max])

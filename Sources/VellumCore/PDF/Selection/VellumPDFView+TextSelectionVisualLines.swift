@@ -24,7 +24,7 @@ extension VellumPDFView {
         let lines = textLines(onPageAt: pageIndex, pageStarts: pageStarts)
         guard let lineIndex = lineIndex(for: activeCaret, fallbackOffset: activeOffset, in: lines) else { return nil }
         let line = lines[lineIndex]
-        guard let text = textSelectionCache.text(on: page, in: document) else { return nil }
+        guard let text = selectionController.cache.text(on: page, in: document) else { return nil }
         // PDFKit can insert a space whose bounds span the entire column gutter.
         let segments = VisualLineGeometry.splitVisualLineSegments(line.characters.filter {
             TextWordNavigator.characterClass(at: $0.sourceIndex - pageStarts[pageIndex], in: text) != .whitespace
@@ -160,7 +160,7 @@ extension VellumPDFView {
               pageStarts[pageIndex + 1] > pageStarts[pageIndex],
               let document, let page = document.page(at: pageIndex) else { return [] }
 
-        return textSelectionCache.visualLines(
+        return selectionController.cache.visualLines(
             on: page, in: document, pageIndex: pageIndex,
             pageStart: pageStarts[pageIndex], box: displayBox
         ) {
@@ -172,7 +172,7 @@ extension VellumPDFView {
         guard let document,
               let page = document.page(at: pageIndex) else { return [] }
         let pageStart = pageStarts[pageIndex]
-        let pageText = textSelectionCache.text(on: page, in: document)
+        let pageText = selectionController.cache.text(on: page, in: document)
         let geometry = PDFPageDisplayGeometry(page: page, box: displayBox)
         var characters: [VisualLineCharacter] = []
         for characterIndex in 0..<page.numberOfCharacters {

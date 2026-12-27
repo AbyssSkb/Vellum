@@ -14,57 +14,51 @@ final class SavedTextSelection {
 }
 
 extension VellumPDFView {
-    func rememberTextSelection() {
-        guard let document, let selection = currentSelection,
-              hasNavigableTextSelection, !selection.pages.isEmpty,
-              selection.pages.allSatisfy({ $0.document === document }),
-              let copy = selection.copy() as? PDFSelection else { return }
-
-        savedTextSelection = SavedTextSelection(
-            document: document,
-            selection: copy,
-            navigationState: textSelectionNavigationState
-        )
-    }
-
     func vimRestoreTextSelection() {
-        guard let document, let saved = savedTextSelection,
+        selectionController.restorePrevious()
+    }
+}
+
+extension SelectionController {
+    func restorePrevious() {
+        guard let view else { return }
+        guard let document = view.document, let saved,
               saved.document === document, !saved.selection.pages.isEmpty,
               saved.selection.pages.allSatisfy({ $0.document === document }) else {
-            savedTextSelection = nil
-            showNotification(AppUILanguage.saved().text(.noPreviousTextSelection), kind: .warning)
+            self.saved = nil
+            view.showNotification(AppUILanguage.saved().text(.noPreviousTextSelection), kind: .warning)
             return
         }
 
-        beginInteractionAtReadingPosition()
-        stopScrollAnimation()
-        stopZoomState()
-        let previous = readingDestination()
-        searchController?.hideMatches()
-        setCurrentSelection(saved.selection.copy() as? PDFSelection ?? saved.selection, animate: false)
-        textSelectionNavigationState = saved.navigationState
-        savedTextSelection = saved
+        view.beginInteractionAtReadingPosition()
+        view.stopScrollAnimation()
+        view.stopZoomState()
+        let previous = view.readingDestination()
+        view.searchController?.hideMatches()
+        install(
+            saved.selection.copy() as? PDFSelection ?? saved.selection,
+            navigation: saved.navigationState, saved: saved
+        )
 
         if let caret = saved.navigationState?.extentCaret {
-            scrollTextCaretToVisible(caret)
+            view.scrollTextCaretToVisible(caret)
         } else {
-            let pageStarts = textPageStarts(in: document)
+            let pageStarts = view.textPageStarts(in: document)
             if let state = saved.navigationState {
-                scrollTextSelectionEndpointToVisible(
+                view.scrollTextSelectionEndpointToVisible(
                     anchorOffset: state.anchorOffset,
                     extentOffset: state.extentOffset,
                     pageStarts: pageStarts
                 )
-            } else if let range = currentSelectionCharacterRange(pageStarts: pageStarts) {
-                scrollTextSelectionEndpointToVisible(
+            } else if let range = view.currentSelectionCharacterRange(pageStarts: pageStarts) {
+                view.scrollTextSelectionEndpointToVisible(
                     anchorOffset: range.start,
                     extentOffset: range.end,
                     pageStarts: pageStarts
                 )
             }
         }
-        needsDisplay = true
-        focus()
-        scheduleReadingPositionReport(userNavigated: readingPositionChanged(from: previous))
+        view.focus()
+        view.scheduleReadingPositionReport(userNavigated: view.readingPositionChanged(from: previous))
     }
 }

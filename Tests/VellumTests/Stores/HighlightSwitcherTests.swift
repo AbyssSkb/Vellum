@@ -28,7 +28,7 @@ struct HighlightSwitcherTests {
         let fixture = try Fixture()
         defer { fixture.close() }
         let selection = try #require(fixture.reader.document?.findString("Alpha", withOptions: []).first)
-        _ = fixture.reader.addHighlightAnnotations(for: selection, color: .yellow)
+        _ = fixture.reader.annotations.addHighlightAnnotations(for: selection, color: .yellow)
         #expect(fixture.window.makeFirstResponder(fixture.editor))
         let field = try await fixture.show()
         #expect(fixture.state.highlightItems.count == 1)
@@ -47,7 +47,7 @@ struct HighlightSwitcherTests {
         let fixture = try Fixture()
         defer { fixture.close() }
         let selection = try #require(fixture.reader.document?.findString("Alpha", withOptions: []).first)
-        _ = fixture.reader.addHighlightAnnotations(for: selection, color: .yellow)
+        _ = fixture.reader.annotations.addHighlightAnnotations(for: selection, color: .yellow)
         #expect(fixture.window.makeFirstResponder(fixture.editor))
         _ = try await fixture.show()
 
@@ -67,7 +67,7 @@ struct HighlightSwitcherTests {
         defer { fixture.close() }
         for text in ["Alpha", "Beta"] {
             let selection = try #require(fixture.reader.document?.findString(text, withOptions: []).first)
-            _ = fixture.reader.addHighlightAnnotations(for: selection, color: .yellow)
+            _ = fixture.reader.annotations.addHighlightAnnotations(for: selection, color: .yellow)
         }
         let field = try await fixture.show()
         #expect(fixture.state.highlightItems.count == 2)
@@ -94,7 +94,7 @@ struct HighlightSwitcherTests {
         let fixture = try Fixture()
         defer { fixture.close() }
         let selection = try #require(fixture.reader.document?.findString("Alpha", withOptions: []).first)
-        _ = fixture.reader.addHighlightAnnotations(for: selection, color: .yellow)
+        _ = fixture.reader.annotations.addHighlightAnnotations(for: selection, color: .yellow)
         fixture.state.showHighlights()
         let item = try #require(fixture.state.highlightItems.first)
 
@@ -160,8 +160,8 @@ struct HighlightSwitcherTests {
             state.readerWindow = nil
             reader.searchController?.clear()
             reader.stopViewportMovement()
-            reader.readerStateSaveWorkItem?.cancel()
-            reader.readingPositionReportWorkItem?.cancel()
+            reader.viewport.persistence.pendingSave?.cancel()
+            reader.viewport.persistence.pendingReport?.cancel()
             reader.appState = nil
             window.makeFirstResponder(nil)
             host.rootView = AnyView(EmptyView())

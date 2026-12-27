@@ -5,8 +5,10 @@ struct PDFTab: Identifiable, Equatable {
     let id: UUID
     var url: URL?
     let openedVia: URL?
-    var document: PDFDocument?
+    var buffer: DocumentBuffer
     var snapshot: ReaderSnapshot?
+
+    var document: PDFDocument? { buffer.document }
 
     var title: String {
         url?.deletingPathExtension().lastPathComponent ?? "Untitled"
@@ -16,7 +18,7 @@ struct PDFTab: Identifiable, Equatable {
         self.id = id
         self.url = (document?.documentURL ?? url)?.standardizedFileURL.resolvingSymlinksInPath()
         self.openedVia = url?.standardizedFileURL
-        self.document = document
+        buffer = DocumentBuffer(document: document)
         self.snapshot = snapshot
     }
 

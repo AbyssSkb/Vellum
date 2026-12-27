@@ -41,7 +41,7 @@ struct PDFZoomLifecycleTests {
         window.contentView = view
         defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         try await waitForTestCondition("Reader restores the saved viewport after mounting") {
-            view.pendingRestoreAction == nil
+            view.viewport.pendingRestore == nil
         }
         let clip = try #require(view.pdfScrollView?.contentView)
         #expect(abs(clip.bounds.origin.y - savedOrigin.y) < 1)
@@ -59,7 +59,7 @@ struct PDFZoomLifecycleTests {
         _ = NSApplication.shared
         let view = makeReader()
         view.restore(.initial)
-        #expect(view.pendingRestoreAction != nil)
+        #expect(view.viewport.pendingRestore != nil)
 
         let container = NSView(frame: view.frame)
         container.addSubview(view)
@@ -67,7 +67,7 @@ struct PDFZoomLifecycleTests {
         window.contentView = container
         defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         try await waitForTestCondition("Initial restore completes after attaching the reader hierarchy") {
-            view.pendingRestoreAction == nil
+            view.viewport.pendingRestore == nil
         }
         #expect(view.scaleFactor < 1)
     }
@@ -81,24 +81,24 @@ struct PDFZoomLifecycleTests {
         window.contentView = container
         defer { window.close() }
         view.vimZoom(to: 2)
-        let zoomTimer = try #require(view.animationState.zoomTimer)
+        let zoomTimer = try #require(view.viewport.animation.zoomTimer)
         let scrollView = try #require(view.pdfScrollView)
-        view.animationState.scrollTargetOrigin = NSPoint(x: 0, y: 120)
-        view.ensureScrollAnimation(in: scrollView)
-        let scrollTimer = try #require(view.animationState.scrollTimer)
-        view.pendingRestoreAction = .initial(generation: view.viewportNavigationGeneration)
-        let generation = view.viewportNavigationGeneration
+        view.viewport.animation.scrollTargetOrigin = NSPoint(x: 0, y: 120)
+        view.viewport.ensureScrollAnimation(in: scrollView, on: view)
+        let scrollTimer = try #require(view.viewport.animation.scrollTimer)
+        view.viewport.pendingRestore = .initial(generation: view.viewport.generation)
+        let generation = view.viewport.generation
 
-        PDFReader.dismantleNSView(container, coordinator: ())
+        ReaderHost.dismantleNSView(container, coordinator: ())
 
         #expect(view.document == nil)
         #expect(view.superview == nil)
         #expect(!zoomTimer.isValid)
         #expect(!scrollTimer.isValid)
-        #expect(view.animationState.zoomTargetScale == nil)
-        #expect(view.animationState.scrollTargetOrigin == nil)
-        #expect(view.pendingRestoreAction == nil)
-        #expect(view.viewportNavigationGeneration > generation)
+        #expect(view.viewport.animation.zoomTargetScale == nil)
+        #expect(view.viewport.animation.scrollTargetOrigin == nil)
+        #expect(view.viewport.pendingRestore == nil)
+        #expect(view.viewport.generation > generation)
     }
 
     @MainActor

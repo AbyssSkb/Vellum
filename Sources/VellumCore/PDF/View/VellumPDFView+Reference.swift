@@ -3,9 +3,7 @@
 
 extension VellumPDFView {
     func beginLinkPreviewCommand() {
-        if wordJumpController == nil { wordJumpController = PDFWordJumpController(pdfView: self) }
-        wordJumpController?.begin(mode: .previewLinks)
-        updateSelectionEndpointOverlay()
+        overlays.beginWordJump(.previewLinks, in: self)
     }
 
     func showLinkPreview(for annotation: PDFAnnotation) {
@@ -42,21 +40,21 @@ extension VellumPDFView {
             showNotification(AppUILanguage.saved().text(.referenceUnavailable), kind: .warning)
             return
         }
-        if referenceController == nil { referenceController = PDFReferenceController(reader: self) }
-        referenceController?.show(content, sourceRect: annotation.page.flatMap { viewRect(for: annotation.bounds, on: $0) })
+        let sourceRect = annotation.page.flatMap { viewRect(for: annotation.bounds, on: $0) }
+        overlays.showReference(content, sourceRect: sourceRect, in: self)
     }
 
     func handleReferencePreviewKey(_ event: NSEvent) -> Bool {
-        referenceController?.handleKey(event) ?? false
+        overlays.referenceController?.handleKey(event) ?? false
     }
 
     func cancelLinkPreview() {
-        referenceController?.closePreview()
+        overlays.referenceController?.closePreview()
     }
 
     func clearPDFReferences() {
         cancelLinkPreview()
-        referenceController = nil
+        overlays.referenceController = nil
     }
 }
 

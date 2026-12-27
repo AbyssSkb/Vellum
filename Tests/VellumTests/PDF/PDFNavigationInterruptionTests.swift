@@ -52,8 +52,8 @@ struct PDFNavigationInterruptionTests {
         func scroll(_ delta: CGFloat) {
             view.vimScroll(x: 0, y: delta)
             for _ in 0..<60 {
-                view.animationState.lastScrollTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
-                view.stepScrollAnimation(in: scrollView)
+                view.viewport.animation.lastScrollTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
+                view.viewport.stepScrollAnimation(in: scrollView, on: view)
             }
         }
         for distance in [CGFloat(60), clipView.bounds.height / 2, clipView.bounds.height] {
@@ -92,14 +92,14 @@ struct PDFNavigationInterruptionTests {
                                      scrollOrigin: nil, scaleFactor: scale * 2, autoScales: false)
 
         for command in 0..<4 {
-            view.pendingRestoreAction = .snapshot(snapshot: pending, page: page, generation: view.viewportNavigationGeneration)
+            view.viewport.pendingRestore = .snapshot(snapshot: pending, page: page, generation: view.viewport.generation)
             switch command {
             case 0: view.vimGoToFirstPage()
             case 1: view.vimGoToLastPage()
             case 2: view.vimGoToPage(3)
             default: view.vimGoToDestination(destination)
             }
-            #expect(view.pendingRestoreAction == nil)
+            #expect(view.viewport.pendingRestore == nil)
             #expect(view.scaleFactor == scale)
             view.beginInteractionAtReadingPosition()
             clipView.scroll(to: userOrigin)

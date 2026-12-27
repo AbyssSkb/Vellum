@@ -28,7 +28,7 @@ struct PDFSelectedTextSearchTests {
 
         let controller = try #require(view.searchController)
         #expect(view.currentSelection == nil)
-        #expect(view.textSelectionNavigationState == nil)
+        #expect(view.selectionController.navigation == nil)
         #expect(!view.handleTextSelectionKey("j", eventType: .keyDown))
         #expect(window.firstResponder === view)
         try await waitForTestCondition("Selected phrase search commits directly") {
@@ -38,10 +38,10 @@ struct PDFSelectedTextSearchTests {
         #expect(controller.activeSearchSelection?.bounds(for: page) == selections[2].bounds(for: page))
         #expect(window.firstResponder === view)
         #expect(NSPasteboard.general.changeCount == clipboardChangeCount)
-        #expect(view.jumpBackStack.count == 1)
-        #expect(view.jumpBackStack.last?.pageIndex == source.pageIndex)
-        #expect(view.jumpBackStack.last?.pointOnPage == source.pointOnPage)
-        #expect(view.jumpBackStack.last?.scrollOrigin == source.scrollOrigin)
+        #expect(view.session.history.back.count == 1)
+        #expect(view.session.history.back.last?.pageIndex == source.pageIndex)
+        #expect(view.session.history.back.last?.pointOnPage == source.pointOnPage)
+        #expect(view.session.history.back.last?.scrollOrigin == source.scrollOrigin)
 
         view.vimSearchNext()
         #expect(controller.activeSearchSelection?.bounds(for: page) == selections[0].bounds(for: page))
@@ -100,7 +100,7 @@ struct PDFSelectedTextSearchTests {
             !controller.isSearchPending && controller.activeSearchSelection?.string == "gamma"
         }
         #expect(controller.activeSearchSelection?.pages.first === document.page(at: 1))
-        #expect(view.jumpBackStack.count == 1)
+        #expect(view.session.history.back.count == 1)
         #expect(window.firstResponder === view)
     }
 
@@ -120,7 +120,7 @@ struct PDFSelectedTextSearchTests {
         try await waitForTestCondition("Pending next follows the initial next occurrence") {
             !controller.isSearchPending && controller.activeSearchSelection?.pages.first === document.page(at: 2)
         }
-        #expect(view.jumpBackStack.count == 1)
+        #expect(view.session.history.back.count == 1)
 
         view.setCurrentSelection(selection, animate: false)
         view.vimSearchSelectedText()
@@ -152,13 +152,13 @@ struct PDFSelectedTextSearchTests {
         controller.hideMatches()
         view.go(to: try #require(document.page(at: 0)))
         document.removePage(at: 1)
-        let previousDestinationCount = view.jumpBackStack.count
+        let previousDestinationCount = view.session.history.back.count
 
         view.vimSearchNext()
 
         #expect(currentToast(in: window)?.message == AppUILanguage.saved().text(.searchMatchUnavailable))
         #expect(currentToast(in: window)?.kind == .warning)
-        #expect(view.jumpBackStack.count == previousDestinationCount)
+        #expect(view.session.history.back.count == previousDestinationCount)
         #expect(window.firstResponder === view)
     }
 
@@ -187,7 +187,7 @@ struct PDFSelectedTextSearchTests {
         #expect(currentToast(in: window) == nil)
         #expect(view.currentSelection == nil)
         #expect(window.firstResponder === view)
-        #expect(view.jumpBackStack.isEmpty)
+        #expect(view.session.history.back.isEmpty)
         #expect(!view.handleTextSelectionKey("j", eventType: .keyDown))
     }
 
@@ -223,8 +223,8 @@ struct PDFSelectedTextSearchTests {
     private func close(_ window: NSWindow, _ view: VellumPDFView) {
         view.searchController?.clear()
         view.stopViewportMovement()
-        view.readingPositionReportWorkItem?.cancel()
-        view.readerStateSaveWorkItem?.cancel()
+        view.viewport.persistence.pendingReport?.cancel()
+        view.viewport.persistence.pendingSave?.cancel()
         window.contentView = nil
         window.close()
     }

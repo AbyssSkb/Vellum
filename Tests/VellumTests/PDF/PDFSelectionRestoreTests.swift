@@ -16,7 +16,7 @@ struct PDFSelectionRestoreTests {
         #expect(view.vimSwapTextSelectionEndpoint())
         #expect(view.vimNavigateTextSelection("h"))
         let selected = try #require(view.currentSelection?.string)
-        let state = try #require(view.textSelectionNavigationState)
+        let state = try #require(view.selectionController.navigation)
         let ranges = selectionRanges(try #require(view.currentSelection), in: document)
 
         switch action {
@@ -25,7 +25,7 @@ struct PDFSelectionRestoreTests {
         case "highlight":
             view.vimHighlightSelection(color: .systemCyan)
         case "delete":
-            _ = view.addHighlightAnnotations(for: try #require(view.currentSelection), color: .systemCyan)
+            _ = view.annotations.addHighlightAnnotations(for: try #require(view.currentSelection), color: .systemCyan)
             #expect(view.vimDeleteHighlightsForSelection())
         case "search":
             view.vimSearchSelectedText()
@@ -38,14 +38,14 @@ struct PDFSelectionRestoreTests {
 
         #expect(view.currentSelection?.string == selected)
         #expect(selectionRanges(try #require(view.currentSelection), in: document) == ranges)
-        #expect(view.textSelectionNavigationState?.anchorOffset == state.anchorOffset)
-        #expect(view.textSelectionNavigationState?.extentOffset == state.extentOffset)
-        #expect(view.textSelectionNavigationState?.anchorCaret?.point == state.anchorCaret?.point)
-        #expect(view.textSelectionNavigationState?.extentCaret?.point == state.extentCaret?.point)
+        #expect(view.selectionController.navigation?.anchorOffset == state.anchorOffset)
+        #expect(view.selectionController.navigation?.extentOffset == state.extentOffset)
+        #expect(view.selectionController.navigation?.anchorCaret?.point == state.anchorCaret?.point)
+        #expect(view.selectionController.navigation?.extentCaret?.point == state.extentCaret?.point)
         #expect(window.firstResponder === view)
         #expect(view.vimNavigateTextSelection("h"))
-        #expect(view.textSelectionNavigationState?.anchorOffset == state.anchorOffset)
-        #expect(view.textSelectionNavigationState?.extentOffset == state.extentOffset - 1)
+        #expect(view.selectionController.navigation?.anchorOffset == state.anchorOffset)
+        #expect(view.selectionController.navigation?.extentOffset == state.extentOffset - 1)
     }
 
     @Test
@@ -126,7 +126,7 @@ struct PDFSelectionRestoreTests {
         view.vimRestoreTextSelection()
 
         #expect(view.currentSelection == nil)
-        #expect(view.savedTextSelection == nil)
+        #expect(view.selectionController.saved == nil)
         #expect(currentToast(in: window)?.message == AppUILanguage.saved().text(.noPreviousTextSelection))
         #expect(currentToast(in: window)?.kind == .warning)
     }
@@ -149,7 +149,7 @@ struct PDFSelectionRestoreTests {
         view.vimRestoreTextSelection()
 
         #expect(view.currentSelection == nil)
-        #expect(view.savedTextSelection == nil)
+        #expect(view.selectionController.saved == nil)
         #expect(currentToast(in: window)?.message == AppUILanguage.saved().text(.noPreviousTextSelection))
         #expect(currentToast(in: window)?.kind == .warning)
     }
@@ -232,8 +232,8 @@ struct PDFSelectionRestoreTests {
     private func close(_ window: NSWindow, _ view: VellumPDFView) {
         view.searchController?.clear()
         view.stopViewportMovement()
-        view.readingPositionReportWorkItem?.cancel()
-        view.readerStateSaveWorkItem?.cancel()
+        view.viewport.persistence.pendingReport?.cancel()
+        view.viewport.persistence.pendingSave?.cancel()
         window.contentView = nil
         window.close()
     }

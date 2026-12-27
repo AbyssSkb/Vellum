@@ -125,8 +125,8 @@ struct PDFTextActionFeedbackTests {
     private func close(_ window: NSWindow, _ view: VellumPDFView) {
         view.searchController?.clear()
         view.stopViewportMovement()
-        view.readingPositionReportWorkItem?.cancel()
-        view.readerStateSaveWorkItem?.cancel()
+        view.viewport.persistence.pendingReport?.cancel()
+        view.viewport.persistence.pendingSave?.cancel()
         window.contentView = nil
         window.close()
     }

@@ -87,7 +87,7 @@ extension VellumPDFView {
                   pageIndex != NSNotFound,
                   pageIndex < pageStarts.count,
                   let document,
-                  let pageText = textSelectionCache.text(on: page, in: document) else { continue }
+                  let pageText = selectionController.cache.text(on: page, in: document) else { continue }
 
             let range = pageText.range(of: selectedText)
             if range.location != NSNotFound, range.length > 0 {
@@ -105,7 +105,7 @@ extension VellumPDFView {
         let passage = NSMutableString()
         for index in lower...upper {
             guard let page = document.page(at: index),
-                  let text = textSelectionCache.text(on: page, in: document) else { continue }
+                  let text = selectionController.cache.text(on: page, in: document) else { continue }
             passage.append(text as String)
         }
         let range = passage.range(of: selectedText)
@@ -387,7 +387,7 @@ extension VellumPDFView {
 
             let characterIndex = offset - pageStarts[pageIndex]
             guard characterIndex >= 0, characterIndex < page.numberOfCharacters else { continue }
-            guard !isNewlineCharacter(at: characterIndex, in: textSelectionCache.text(on: page, in: document)) else { continue }
+            guard !isNewlineCharacter(at: characterIndex, in: selectionController.cache.text(on: page, in: document)) else { continue }
 
             let bounds = textCharacterBounds(at: characterIndex, on: page)
             guard bounds.width > 0, bounds.height > 0 else { continue }

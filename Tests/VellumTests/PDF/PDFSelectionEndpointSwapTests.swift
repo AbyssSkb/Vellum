@@ -14,7 +14,7 @@ struct PDFSelectionEndpointSwapTests {
 
         #expect(!view.vimSwapTextSelectionEndpoint())
         #expect(view.currentSelection == nil)
-        #expect(view.textSelectionNavigationState == nil)
+        #expect(view.selectionController.navigation == nil)
     }
 
     @Test
@@ -26,12 +26,12 @@ struct PDFSelectionEndpointSwapTests {
         view.setCurrentSelection(page.selection(for: NSRange(location: 6, length: 6)), animate: false)
         #expect(view.vimNavigateTextSelection("j"))
         let selection = try #require(view.currentSelection)
-        let original = try #require(view.textSelectionNavigationState)
+        let original = try #require(view.selectionController.navigation)
         try #require(original.preferredX != nil)
 
         #expect(view.vimSwapTextSelectionEndpoint())
 
-        let swapped = try #require(view.textSelectionNavigationState)
+        let swapped = try #require(view.selectionController.navigation)
         #expect(view.currentSelection === selection)
         #expect(swapped.anchorOffset == original.extentOffset)
         #expect(swapped.extentOffset == original.anchorOffset)
@@ -41,7 +41,7 @@ struct PDFSelectionEndpointSwapTests {
 
         #expect(view.vimSwapTextSelectionEndpoint())
 
-        let restored = try #require(view.textSelectionNavigationState)
+        let restored = try #require(view.selectionController.navigation)
         #expect(view.currentSelection === selection)
         #expect(restored.anchorOffset == original.anchorOffset)
         #expect(restored.extentOffset == original.extentOffset)
@@ -61,8 +61,8 @@ struct PDFSelectionEndpointSwapTests {
         #expect(view.currentSelection?.string == "second")
         #expect(view.vimNavigateTextSelection(motion.0))
 
-        #expect(view.textSelectionNavigationState?.anchorOffset == 12)
-        #expect(view.textSelectionNavigationState?.extentOffset == motion.1)
+        #expect(view.selectionController.navigation?.anchorOffset == 12)
+        #expect(view.selectionController.navigation?.extentOffset == motion.1)
     }
 
     @Test
@@ -73,17 +73,17 @@ struct PDFSelectionEndpointSwapTests {
         view.document = document
         view.setCurrentSelection(page.selection(for: NSRange(location: 6, length: 6)), animate: false)
         #expect(view.vimNavigateTextSelection("h", count: 7))
-        let original = try #require(view.textSelectionNavigationState)
+        let original = try #require(view.selectionController.navigation)
         try #require(original.extentOffset < original.anchorOffset)
         let selection = view.currentSelection
 
         #expect(view.vimSwapTextSelectionEndpoint())
         #expect(view.currentSelection === selection)
-        #expect(view.textSelectionNavigationState?.anchorOffset == original.extentOffset)
-        #expect(view.textSelectionNavigationState?.extentOffset == original.anchorOffset)
+        #expect(view.selectionController.navigation?.anchorOffset == original.extentOffset)
+        #expect(view.selectionController.navigation?.extentOffset == original.anchorOffset)
         #expect(view.vimNavigateTextSelection("l"))
-        #expect(view.textSelectionNavigationState?.anchorOffset == original.extentOffset)
-        #expect(view.textSelectionNavigationState?.extentOffset == original.anchorOffset + 1)
+        #expect(view.selectionController.navigation?.anchorOffset == original.extentOffset)
+        #expect(view.selectionController.navigation?.extentOffset == original.anchorOffset + 1)
     }
 
     @Test(arguments: ["j", "k"])
@@ -98,7 +98,7 @@ struct PDFSelectionEndpointSwapTests {
         #expect(view.vimSwapTextSelectionEndpoint())
         #expect(view.vimNavigateTextSelection(key))
 
-        let state = try #require(view.textSelectionNavigationState)
+        let state = try #require(view.selectionController.navigation)
         #expect(state.anchorOffset == range.location + range.length)
         #expect(key == "j" ? state.extentOffset > state.anchorOffset : state.extentOffset < range.location)
         #expect(state.preferredX != nil)
@@ -143,11 +143,11 @@ struct PDFSelectionEndpointSwapTests {
         #expect(view.currentSelection === selection)
         #expect(view.currentSelection?.pages.count == 2)
         #expect(clip.bounds.origin == origin)
-        #expect(view.textSelectionNavigationState?.anchorOffset == end)
-        #expect(view.textSelectionNavigationState?.extentOffset == start)
+        #expect(view.selectionController.navigation?.anchorOffset == end)
+        #expect(view.selectionController.navigation?.extentOffset == start)
         #expect(view.vimNavigateTextSelection("h"))
-        #expect(view.textSelectionNavigationState?.anchorOffset == end)
-        #expect(view.textSelectionNavigationState?.extentOffset == start - 1)
+        #expect(view.selectionController.navigation?.anchorOffset == end)
+        #expect(view.selectionController.navigation?.extentOffset == start - 1)
         #expect(view.currentSelection?.pages.count == 2)
     }
 

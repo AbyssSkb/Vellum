@@ -3,56 +3,46 @@ import PDFKit
 
 extension VellumPDFView {
     var isDictionaryInteractionActive: Bool {
-        dictionaryOverlay?.superview != nil
+        overlays.dictionaryOverlay?.superview != nil
     }
 
-    var dictionaryPopover: DictionaryPopoverView? { dictionaryTrail?.current as? DictionaryPopoverView }
-    var dictionaryResults: DictionaryResultsView? { dictionaryTrail?.current as? DictionaryResultsView }
+    var dictionaryPopover: DictionaryPopoverView? { overlays.dictionaryTrail?.current as? DictionaryPopoverView }
+    var dictionaryResults: DictionaryResultsView? { overlays.dictionaryTrail?.current as? DictionaryResultsView }
 
     func vimLookupDictionary() {
         guard appState == nil || appState?.activeReaderController === self else { return }
         let locations = AppPreferences.dictionaryLocations()
         guard !locations.isEmpty else {
-            cancelWordJump()
-            dismissDictionaryPopover(restoreFocus: false)
+            overlays.cancelDictionaryLookup(in: self)
             clearTextSelectionForVimNavigation()
             showNotification(AppUILanguage.saved().text(.dictionaryUnavailable), kind: .warning)
             return
         }
         let text = AISelectedTextNormalizer.normalized(currentSelection?.string ?? "")
         guard !text.isEmpty else {
-            if wordJumpController == nil { wordJumpController = PDFWordJumpController(pdfView: self) }
-            wordJumpController?.begin(mode: .lookupWord)
-            updateSelectionEndpointOverlay()
+            overlays.beginWordJump(.lookupWord, in: self)
             return
         }
         guard let window else { return }
 
-        cancelWordJump()
-        cancelLinkPreview()
-        stopScrollAnimation()
-        stopZoomState()
-        endAIInteraction()
-
-        dictionaryAccessTask?.cancel()
-        dictionaryAccessCompletion = nil
-        if let dictionaryTrail, dictionaryResults?.locations == locations ||
+        overlays.prepareForDictionaryLookup(in: self)
+        if let dictionaryTrail = overlays.dictionaryTrail, dictionaryResults?.locations == locations ||
             (locations.count == 1 && dictionaryPopover?.location == locations.first) {
             dictionaryTrail.lookup(text)
             return
         }
-        if dictionaryTrail != nil { dismissDictionaryPopover(restoreFocus: false) }
+        if overlays.dictionaryTrail != nil { dismissDictionaryPopover(restoreFocus: false) }
 
         let document = document
         installDictionaryLifecycleObservers(observeFocus: false)
-        dictionaryAccessTask = Task { [weak self, weak window] in
+        overlays.dictionaryAccessTask = Task { [weak self, weak window] in
             for location in locations {
                 guard !Task.isCancelled else { return }
                 await DictionaryStore.shared.requestAccess(at: location)
             }
             guard !Task.isCancelled, let self else { return }
-            self.dictionaryAccessTask = nil
-            self.dictionaryAccessCompletion = { [weak self, weak window] in
+            self.overlays.dictionaryAccessTask = nil
+            self.overlays.dictionaryAccessCompletion = { [weak self, weak window] in
                 guard let self else { return }
                 guard let window, self.window === window, self.document === document,
                       self.appState == nil || self.appState?.activeReaderController === self,
@@ -64,10 +54,10 @@ extension VellumPDFView {
                 }
                 // Consent can finish before AppKit restores the reader's key window.
                 guard NSApp.isActive, window.isKeyWindow else { return }
-                self.dictionaryAccessCompletion = nil
+                self.overlays.dictionaryAccessCompletion = nil
                 self.presentDictionaryLookup(text)
             }
-            self.dictionaryAccessCompletion?()
+            self.overlays.dictionaryAccessCompletion?()
         }
     }
 
@@ -84,7 +74,7 @@ extension VellumPDFView {
         }
         trail.onDismiss = { [weak self] in self?.dismissDictionaryPopover() }
         trail.onFailure = { [weak self, weak trail] message, retainedEntry in
-            guard let self, self.dictionaryTrail === trail else { return }
+            guard let self, self.overlays.dictionaryTrail === trail else { return }
             if !retainedEntry {
                 self.dismissDictionaryPopover(restoreFocus: false)
                 self.clearTextSelectionForVimNavigation()
@@ -92,22 +82,22 @@ extension VellumPDFView {
             self.showNotification(message.text, kind: message.kind)
         }
         trail.onPreferredHeightChange = { [weak self, weak trail] height in
-            guard let self, self.dictionaryTrail === trail else { return }
-            self.dictionaryPreferredHeight = height
+            guard let self, self.overlays.dictionaryTrail === trail else { return }
+            self.overlays.dictionaryPreferredHeight = height
             self.updateDictionaryOverlayFrame()
-            self.dictionaryOverlay?.layoutSubtreeIfNeeded()
+            self.overlays.dictionaryOverlay?.layoutSubtreeIfNeeded()
         }
         trail.onLoadingChange = { [weak self, weak trail] loading in
-            guard let self, self.dictionaryTrail === trail else { return }
-            if !loading { self.dictionaryOverlay?.layoutSubtreeIfNeeded() }
+            guard let self, self.overlays.dictionaryTrail === trail else { return }
+            if !loading { self.overlays.dictionaryOverlay?.layoutSubtreeIfNeeded() }
             // Keep WebKit visible to its renderer while preparing the first painted frame.
-            self.dictionaryOverlay?.alphaValue = loading ? 0 : 1
+            self.overlays.dictionaryOverlay?.alphaValue = loading ? 0 : 1
         }
         let overlay = AIFloatingOverlayContainerView(contentView: trail)
-        dictionaryTrail = trail
-        dictionaryOverlay = overlay
+        overlays.dictionaryTrail = trail
+        overlays.dictionaryOverlay = overlay
         trail.lookup(text)
-        dictionaryPreferredHeight = trail.current.preferredHeight
+        overlays.dictionaryPreferredHeight = trail.current.preferredHeight
         updateDictionaryOverlayFrame()
         addSubview(overlay)
         selectionEndpointOverlay?.isHidden = true
@@ -118,7 +108,7 @@ extension VellumPDFView {
 
     func handleDictionaryKeyEvent(_ event: NSEvent) -> Bool {
         guard isDictionaryInteractionActive else { return false }
-        let handled = dictionaryTrail?.handleKeyEvent(event) ?? false
+        let handled = overlays.dictionaryTrail?.handleKeyEvent(event) ?? false
         if handled, event.type == .keyDown, event.charactersIgnoringModifiers == "\u{1b}",
            !isDictionaryInteractionActive {
             clearTextSelectionForVimNavigation()
@@ -127,47 +117,45 @@ extension VellumPDFView {
     }
 
     func dismissDictionaryPopover(restoreFocus: Bool = true) {
-        dictionaryAccessTask?.cancel()
-        dictionaryAccessTask = nil
-        dictionaryAccessCompletion = nil
-        dictionaryLifecycleObservers.forEach(NotificationCenter.default.removeObserver)
-        dictionaryLifecycleObservers = []
-        guard let dictionaryTrail else { return }
+        overlays.cancelDictionaryAccess()
+        overlays.dictionaryLifecycleObservers.forEach(NotificationCenter.default.removeObserver)
+        overlays.dictionaryLifecycleObservers = []
+        guard let dictionaryTrail = overlays.dictionaryTrail else { return }
         dictionaryTrail.stop()
         DictionaryPopoverView.reusable = dictionaryPopover
-        self.dictionaryTrail = nil
-        if let overlay = dictionaryOverlay, let responder = window?.firstResponder as? NSView,
+        overlays.dictionaryTrail = nil
+        if let overlay = overlays.dictionaryOverlay, let responder = window?.firstResponder as? NSView,
            responder === overlay || responder.isDescendant(of: overlay) {
-            window?.makeFirstResponder(self)
+            window?.makeFirstResponder(restoreFocus ? self : nil)
         }
-        dictionaryOverlay?.removeFromSuperview()
-        dictionaryOverlay = nil
-        if let dictionaryDismissMonitor {
-            NSEvent.removeMonitor(dictionaryDismissMonitor)
-            self.dictionaryDismissMonitor = nil
+        overlays.dictionaryOverlay?.removeFromSuperview()
+        overlays.dictionaryOverlay = nil
+        if let monitor = overlays.dictionaryDismissMonitor {
+            NSEvent.removeMonitor(monitor)
+            overlays.dictionaryDismissMonitor = nil
         }
         updateSelectionEndpointOverlay()
         if restoreFocus { focus() }
     }
 
     func updateDictionaryOverlayFrame() {
-        guard let dictionaryOverlay else { return }
+        guard let dictionaryOverlay = overlays.dictionaryOverlay else { return }
         let size = NSSize(width: min(600, max(1, visibleRect.width - 36)),
-                          height: min(dictionaryPreferredHeight, max(1, visibleRect.height - 94)))
+                          height: min(overlays.dictionaryPreferredHeight, max(1, visibleRect.height - 94)))
         dictionaryOverlay.frame = AIFloatingOverlayLayout.frame(
             in: visibleRect, size: size, backingScale: backingScale
         )
     }
 
     private func installDictionaryDismissMonitor() {
-        dictionaryDismissMonitor = NSEvent.addLocalMonitorForEvents(
+        overlays.dictionaryDismissMonitor = NSEvent.addLocalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         ) { [weak self] event in
             guard let self, self.isDictionaryInteractionActive,
                   event.window === self.window,
                   self.appState == nil || self.appState?.activeReaderController === self else { return event }
             let point = self.convert(event.locationInWindow, from: nil)
-            if self.dictionaryOverlay?.frame.insetBy(dx: -3, dy: -3).contains(point) != true {
+            if self.overlays.dictionaryOverlay?.frame.insetBy(dx: -3, dy: -3).contains(point) != true {
                 self.dismissDictionaryPopover(restoreFocus: false)
             }
             return event
@@ -175,17 +163,17 @@ extension VellumPDFView {
     }
 
     private func installDictionaryLifecycleObservers(observeFocus: Bool = true) {
-        dictionaryLifecycleObservers.forEach(NotificationCenter.default.removeObserver)
+        overlays.dictionaryLifecycleObservers.forEach(NotificationCenter.default.removeObserver)
         let names: [Notification.Name] = [NSWindow.willMiniaturizeNotification, NSWindow.willCloseNotification]
             + (observeFocus ? [NSWindow.didResignKeyNotification] : [])
-        dictionaryLifecycleObservers = names.map { name in
+        overlays.dictionaryLifecycleObservers = names.map { name in
             NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.dismissDictionaryPopover(restoreFocus: false) }
             }
         }
         guard observeFocus else {
             for name in [NSApplication.didBecomeActiveNotification, NSWindow.didBecomeKeyNotification] {
-                dictionaryLifecycleObservers.append(NotificationCenter.default.addObserver(
+                overlays.dictionaryLifecycleObservers.append(NotificationCenter.default.addObserver(
                     forName: name, object: nil, queue: .main
                 ) { [weak self] notification in
                     MainActor.assumeIsolated {
@@ -193,14 +181,14 @@ extension VellumPDFView {
                         if let keyWindow = notification.object as? NSWindow, keyWindow !== self.window {
                             self.dismissDictionaryPopover(restoreFocus: false)
                         } else {
-                            self.dictionaryAccessCompletion?()
+                            self.overlays.dictionaryAccessCompletion?()
                         }
                     }
                 })
             }
             return
         }
-        dictionaryLifecycleObservers.append(NotificationCenter.default.addObserver(
+        overlays.dictionaryLifecycleObservers.append(NotificationCenter.default.addObserver(
             forName: NSApplication.willResignActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.dismissDictionaryPopover(restoreFocus: false) }

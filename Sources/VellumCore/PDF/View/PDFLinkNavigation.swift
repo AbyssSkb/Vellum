@@ -54,16 +54,16 @@ extension VellumPDFView {
         }
         perform(action)
         if PDFLinkNavigation.shouldRecordJumpSource(for: action) {
-            let generation = viewportNavigationGeneration
+            let generation = viewport.generation
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.viewportNavigationGeneration == generation else { return }
+                guard let self, self.viewport.generation == generation else { return }
                 self.scheduleReadingPositionReport(userNavigated: self.readingPositionChanged(from: previous))
             }
         }
     }
 
     func reportInternalLinkNavigation(_ annotation: PDFAnnotation, from previous: PDFDestination?, generation: Int) {
-        guard generation == viewportNavigationGeneration, PDFLinkNavigation.shouldRecordJumpSource(for: annotation) else { return }
+        guard generation == viewport.generation, PDFLinkNavigation.shouldRecordJumpSource(for: annotation) else { return }
         if let destination = annotation.destination ?? (annotation.action as? PDFActionGoTo)?.destination,
            destination.page?.document === document {
             pinReadingSection(at: destination)

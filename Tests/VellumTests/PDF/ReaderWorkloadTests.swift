@@ -46,7 +46,7 @@ struct ReaderWorkloadTests {
                 host.layoutSubtreeIfNeeded()
                 guard let view = state.activeReaderController as? VellumPDFView, view.window === window,
                       let document = view.document, document === state.selectedTab?.document else { return false }
-                return view.pendingRestoreAction == nil
+                return view.viewport.pendingRestore == nil
             }
         }
         func measure(_ label: String, _ run: () async throws -> Void) async throws {

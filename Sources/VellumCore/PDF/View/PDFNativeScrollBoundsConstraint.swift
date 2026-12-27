@@ -86,9 +86,7 @@ enum PDFNativeScrollBoundsConstraint {
     private static func prepare(in scrollView: NSScrollView) -> Context? {
         guard let context = context(for: scrollView), let pdfView = context.pdfView,
               pdfView.window?.inLiveResize != true,
-              pdfView.pendingRestoreAction == nil,
-              pdfView.animationState.scrollTargetOrigin == nil,
-              pdfView.animationState.zoomTargetScale == nil else { return nil }
+              pdfView.viewport.allowsNativeScrollSettlement else { return nil }
         if context.range != nil, !isValid(context, in: scrollView) { context.clear() }
         context.cancelSettle()
         if context.range == nil {
@@ -106,9 +104,7 @@ enum PDFNativeScrollBoundsConstraint {
             && ZoomGeometry.isSameViewportSize(context.viewportSize, scrollView.contentView.bounds.size)
             && context.scaleFactor == pdfView.scaleFactor
             && pdfView.window != nil && pdfView.window?.inLiveResize != true
-            && pdfView.pendingRestoreAction == nil
-            && pdfView.animationState.scrollTargetOrigin == nil
-            && pdfView.animationState.zoomTargetScale == nil
+            && pdfView.viewport.allowsNativeScrollSettlement
     }
 
     private static func scheduleSettle(in scrollView: NSScrollView) {

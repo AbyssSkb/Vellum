@@ -23,13 +23,13 @@ struct PDFZoomLayoutTests {
             return (bottom == view.isFlipped) ? viewport.maxY - paper.maxY : paper.minY - viewport.minY
         }
         func finishZoom(checkEdge: Bool = false) async {
-            view.animationState.zoomTimer?.invalidate()
+            view.viewport.animation.zoomTimer?.invalidate()
             for _ in 0..<60 {
-                view.animationState.lastZoomTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
-                view.stepZoomAnimation()
+                view.viewport.animation.lastZoomTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
+                view.viewport.stepZoomAnimation(on: view)
                 await nextTestMainQueueTurn()
                 if checkEdge { #expect(abs(paperGap()) < 0.5, "gap=\(paperGap())") }
-                if view.animationState.zoomTargetScale == nil { break }
+                if view.viewport.animation.zoomTargetScale == nil { break }
             }
         }
         view.vimZoomToFit()
@@ -55,15 +55,15 @@ struct PDFZoomLayoutTests {
         let anchor = try #require(view.centerDestination())
         #expect(anchor.page === page)
         view.vimZoomToFit()
-        view.animationState.zoomTimer?.invalidate()
+        view.viewport.animation.zoomTimer?.invalidate()
         for _ in 0..<60 {
-            view.animationState.lastZoomTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
-            view.stepZoomAnimation()
+            view.viewport.animation.lastZoomTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
+            view.viewport.stepZoomAnimation(on: view)
             await nextTestMainQueueTurn()
             #expect(abs(view.convert(anchor.point, from: page).y - view.bounds.midY) < 1)
-            if view.animationState.zoomTargetScale == nil { break }
+            if view.viewport.animation.zoomTargetScale == nil { break }
         }
-        #expect(view.animationState.zoomTargetScale == nil)
+        #expect(view.viewport.animation.zoomTargetScale == nil)
     }
 
     @Test(arguments: [1, 2], [false, true]) @MainActor
@@ -94,19 +94,19 @@ struct PDFZoomLayoutTests {
         let clip = try #require(view.pdfScrollView?.contentView)
         if pageCount > 1 { #expect(view.centerDestination()?.page !== lastPage) }
         view.vimZoomToFit()
-        #expect(view.animationState.zoomAnchor?.page === lastPage)
-        view.animationState.zoomTimer?.invalidate()
+        #expect(view.viewport.animation.zoomAnchor?.page === lastPage)
+        view.viewport.animation.zoomTimer?.invalidate()
         for _ in 0..<60 {
-            view.animationState.lastZoomTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
-            view.stepZoomAnimation()
+            view.viewport.animation.lastZoomTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
+            view.viewport.stepZoomAnimation(on: view)
             await nextTestMainQueueTurn()
             let paper = view.convert(lastPage.bounds(for: view.displayBox), from: lastPage)
             let viewport = view.convert(clip.bounds, from: clip)
             let gap = view.isFlipped ? viewport.maxY - paper.maxY : paper.minY - viewport.minY
-            #expect(abs(gap) < 0.5, "gap=\(gap), scale=\(view.scaleFactor), phase=\(String(describing: view.animationState.zoomPageFitPhase)), paper=\(paper), viewport=\(viewport)")
-            if view.animationState.zoomTargetScale == nil { break }
+            #expect(abs(gap) < 0.5, "gap=\(gap), scale=\(view.scaleFactor), phase=\(String(describing: view.viewport.animation.zoomPageFitPhase)), paper=\(paper), viewport=\(viewport)")
+            if view.viewport.animation.zoomTargetScale == nil { break }
         }
-        #expect(view.animationState.zoomTargetScale == nil)
+        #expect(view.viewport.animation.zoomTargetScale == nil)
         #expect(abs(view.scaleFactor - 1) < 0.001)
     }
 
@@ -136,8 +136,8 @@ struct PDFZoomLayoutTests {
         await nextTestMainQueueTurn()
         view.vimGoToLastPage()
         view.vimZoomToFit()
-        view.animationState.zoomTimer?.invalidate()
-        view.applyZoomScale(1.2)
+        view.viewport.animation.zoomTimer?.invalidate()
+        view.viewport.applyZoomScale(1.2, on: view)
         let scroll = try #require(view.pdfScrollView)
         let clip = scroll.contentView
         view.configurePDFScrollersIfNeeded()
@@ -149,7 +149,7 @@ struct PDFZoomLayoutTests {
         case "cancel": view.stopZoomState()
         case "zoom":
             view.vimZoom(by: 1.1)
-            view.animationState.zoomTimer?.invalidate()
+            view.viewport.animation.zoomTimer?.invalidate()
         case "navigate": view.vimGoToFirstPage()
         case "wheel":
             PDFNativeScrollBoundsConstraint.install(on: scroll, for: view)
@@ -158,8 +158,8 @@ struct PDFZoomLayoutTests {
             let event = try #require(NSEvent(cgEvent: cgEvent))
             PDFNativeScrollBoundsConstraint.withNativeScroll(on: scroll, event: event) {}
         case "complete":
-            view.animationState.zoomTargetScale = view.scaleFactor
-            view.stepZoomAnimation()
+            view.viewport.animation.zoomTargetScale = view.scaleFactor
+            view.viewport.stepZoomAnimation(on: view)
         default: break
         }
         if action == "repair" { await nextTestMainQueueTurn() }
@@ -187,16 +187,16 @@ struct PDFZoomLayoutTests {
         defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         let scrollView = try #require(view.pdfScrollView)
         view.vimZoomToFit()
-        view.applyZoomScale(try #require(view.animationState.zoomTargetScale))
+        view.viewport.applyZoomScale(try #require(view.viewport.animation.zoomTargetScale), on: view)
         view.stopZoomState()
         let initialOrigin = scrollView.contentView.bounds.origin.x
         let initialPaper = view.convert(page.bounds(for: view.displayBox), from: page)
 
         view.vimScroll(x: delta, y: 0)
-        view.animationState.scrollTimer?.invalidate()
+        view.viewport.animation.scrollTimer?.invalidate()
         for _ in 0..<60 {
-            view.animationState.lastScrollTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
-            view.stepScrollAnimation(in: scrollView)
+            view.viewport.animation.lastScrollTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
+            view.viewport.stepScrollAnimation(in: scrollView, on: view)
         }
 
         #expect(abs(scrollView.contentView.bounds.origin.x - initialOrigin) < 0.5)
@@ -210,13 +210,13 @@ struct PDFZoomLayoutTests {
         defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         let scrollView = try #require(view.pdfScrollView)
         view.vimZoomToFit()
-        view.applyZoomScale(try #require(view.animationState.zoomTargetScale) * 1.5)
+        view.viewport.applyZoomScale(try #require(view.viewport.animation.zoomTargetScale) * 1.5, on: view)
         view.stopZoomState()
         let origin = scrollView.contentView.bounds.origin.x
         #expect(view.currentPageState()?.page === page)
 
         view.vimScroll(x: delta, y: 0)
-        #expect(abs(try #require(view.animationState.scrollTargetOrigin).x - (origin + delta)) < 0.5)
+        #expect(abs(try #require(view.viewport.animation.scrollTargetOrigin).x - (origin + delta)) < 0.5)
     }
 
     @Test(arguments: [CGFloat(-40), CGFloat(40)], [CGFloat(-300), CGFloat(300)]) @MainActor
@@ -225,7 +225,7 @@ struct PDFZoomLayoutTests {
         defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         let scrollView = try #require(view.pdfScrollView)
         view.vimZoomToFit()
-        view.applyZoomScale(try #require(view.animationState.zoomTargetScale) * 1.5)
+        view.viewport.applyZoomScale(try #require(view.viewport.animation.zoomTargetScale) * 1.5, on: view)
         view.stopZoomState()
         let clip = scrollView.contentView
         let center = clip.bounds.origin
@@ -238,7 +238,7 @@ struct PDFZoomLayoutTests {
         #expect(offset < 0 ? origin < minimum : origin > maximum)
 
         view.vimScroll(x: delta, y: 0)
-        let movement = try #require(view.animationState.scrollTargetOrigin).x - origin
+        let movement = try #require(view.viewport.animation.scrollTargetOrigin).x - origin
         let expectedMovement: CGFloat = offset * delta < 0 ? delta : 0
         #expect(abs(movement - expectedMovement) < 0.001)
     }
@@ -251,7 +251,7 @@ struct PDFZoomLayoutTests {
         let documentView = try #require(scrollView.documentView)
         let previousPage = try #require(view.document?.page(at: 0))
         view.vimZoomToFit()
-        view.applyZoomScale(try #require(view.animationState.zoomTargetScale))
+        view.viewport.applyZoomScale(try #require(view.viewport.animation.zoomTargetScale), on: view)
         view.stopZoomState()
         let narrow = view.convert(view.convert(page.bounds(for: view.displayBox), from: page), to: documentView)
         let wide = view.convert(view.convert(previousPage.bounds(for: view.displayBox), from: previousPage), to: documentView)
@@ -263,10 +263,10 @@ struct PDFZoomLayoutTests {
         let origin = clip.bounds.origin.x
 
         view.vimScroll(x: delta, y: 0)
-        #expect(abs(try #require(view.animationState.scrollTargetOrigin).x - (origin + delta)) < 0.5)
+        #expect(abs(try #require(view.viewport.animation.scrollTargetOrigin).x - (origin + delta)) < 0.5)
         view.vimScroll(x: delta * 10000, y: 0)
         let boundary = delta < 0 ? wide.minX : wide.maxX - clip.bounds.width
-        #expect(abs(try #require(view.animationState.scrollTargetOrigin).x - boundary) < 0.5)
+        #expect(abs(try #require(view.viewport.animation.scrollTargetOrigin).x - boundary) < 0.5)
     }
 
     @Test @MainActor
@@ -287,24 +287,24 @@ struct PDFZoomLayoutTests {
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        let hostingView = NSHostingView(rootView: PDFReader(
-            tabID: tab.id, document: document, snapshot: nil, isActive: true
+        let hostingView = NSHostingView(rootView: ReaderHost(
+            tabID: tab.id, buffer: tab.buffer, snapshot: nil, isActive: true
         ).environmentObject(appState))
         window.contentView = hostingView
         hostingView.layoutSubtreeIfNeeded()
         try await waitForTestCondition("width-fit reader mounts and restores") {
             guard let reader = appState.activeReaderController as? VellumPDFView else { return false }
-            return reader.window === window && reader.pendingRestoreAction == nil
+            return reader.window === window && reader.viewport.pendingRestore == nil
         }
         let view = try #require(appState.activeReaderController as? VellumPDFView)
         defer {
             view.saveBeforeDismantle = nil
             view.invalidatePendingViewportNavigation()
             view.stopZoomState()
-            view.readerStateSaveWorkItem?.cancel()
+            view.viewport.persistence.pendingSave?.cancel()
         }
         view.vimZoomToFit()
-        view.applyZoomScale(try #require(view.animationState.zoomTargetScale))
+        view.viewport.applyZoomScale(try #require(view.viewport.animation.zoomTargetScale), on: view)
         let scrollView = try #require(view.pdfScrollView)
         let documentView = try #require(scrollView.documentView)
         #expect(abs(documentView.bounds.width - scrollView.contentView.bounds.width) < 0.5)
@@ -322,7 +322,7 @@ struct PDFZoomLayoutTests {
         let pageViews = documentView.subviews.map { ObjectIdentifier($0) }
         #expect(!pageViews.isEmpty)
 
-        view.applyZoomScale(view.scaleFactor)
+        view.viewport.applyZoomScale(view.scaleFactor, on: view)
 
         #expect(documentView.subviews.map { ObjectIdentifier($0) } == pageViews)
     }
@@ -332,7 +332,7 @@ struct PDFZoomLayoutTests {
         let (window, view, page) = try makeReader(rotation: rotation)
         defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); window.close() }
         let anchor = try #require(view.centerDestination())
-        view.animationState.zoomAnchor = anchor
+        view.viewport.animation.zoomAnchor = anchor
         #expect(anchor.page === page)
         view.minScaleFactor = 0.5
         view.maxScaleFactor = 3
@@ -343,7 +343,7 @@ struct PDFZoomLayoutTests {
         ]
 
         for (requestedScale, expectedScale) in scales {
-            view.applyZoomScale(requestedScale)
+            view.viewport.applyZoomScale(requestedScale, on: view)
             #expect(abs(view.scaleFactor - expectedScale) < 0.000001)
             #expect(abs(try #require(view.snapshot()).scaleFactor - expectedScale) < 0.000001)
             let paper = view.convert(page.bounds(for: view.displayBox), from: page)
@@ -371,14 +371,14 @@ struct PDFZoomLayoutTests {
         } else {
             view.vimZoomToFit()
         }
-        let target = try #require(view.animationState.zoomTargetScale)
+        let target = try #require(view.viewport.animation.zoomTargetScale)
         let pageSize = try #require(view.displaySize(for: page))
         let viewport = try #require(view.fitViewportSize())
         let expectedScale = fitPage
             ? min(viewport.width / pageSize.width, viewport.height / pageSize.height)
             : viewport.width / pageSize.width
         #expect(abs(target - expectedScale) < 0.001)
-        view.applyZoomScale(target)
+        view.viewport.applyZoomScale(target, on: view)
 
         let pageCenter = view.convert(view.pageCenterDestination(for: page).point, from: page)
         #expect(abs(pageCenter.x - view.bounds.midX) < 1)
@@ -427,17 +427,17 @@ struct PDFZoomLayoutTests {
             view.centerBothAxes(on: view.pageCenterDestination(for: page))
             #expect(view.currentPageState()?.page === page)
             view.vimZoomToPageFit()
-            let target = try #require(view.animationState.zoomTargetScale)
-            view.animationState.zoomTimer?.invalidate()
+            let target = try #require(view.viewport.animation.zoomTargetScale)
+            view.viewport.animation.zoomTimer?.invalidate()
             for _ in 0..<60 {
-                view.animationState.lastZoomTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
-                view.stepZoomAnimation()
+                view.viewport.animation.lastZoomTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
+                view.viewport.stepZoomAnimation(on: view)
                 await nextTestMainQueueTurn()
-                if view.animationState.zoomTargetScale == nil { break }
+                if view.viewport.animation.zoomTargetScale == nil { break }
             }
             await nextTestMainQueueTurn()
             #expect(abs(view.scaleFactor - target) < 0.001)
-            #expect(view.animationState.zoomTargetScale == nil)
+            #expect(view.viewport.animation.zoomTargetScale == nil)
 
             func expectWholePaperAtTop() {
                 let paper = view.convert(page.bounds(for: view.displayBox), from: page)
@@ -456,13 +456,13 @@ struct PDFZoomLayoutTests {
                 let direction: CGFloat = index == 0 ? 1 : -1
                 for distance in [CGFloat(60), clipView.bounds.height / 2, clipView.bounds.height] {
                     view.vimScroll(x: 0, y: direction * distance)
-                    view.animationState.scrollTimer?.invalidate()
-                    let target = try #require(view.animationState.scrollTargetOrigin)
+                    view.viewport.animation.scrollTimer?.invalidate()
+                    let target = try #require(view.viewport.animation.scrollTargetOrigin)
                     #expect(view.verticalScrollRange(in: scrollView).contains(target.y))
                     #expect(abs(target.y - origin.y) < 0.5)
                     for _ in 0..<60 {
-                        view.animationState.lastScrollTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
-                        view.stepScrollAnimation(in: scrollView)
+                        view.viewport.animation.lastScrollTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
+                        view.viewport.stepScrollAnimation(in: scrollView, on: view)
                     }
                     #expect(abs(clipView.bounds.origin.y - origin.y) < 0.5)
                     expectWholePaperAtTop()
@@ -477,13 +477,13 @@ struct PDFZoomLayoutTests {
         defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); window.close() }
         let snapshot = ReaderSnapshot(pageIndex: 1, pointOnPage: view.pageCenterDestination(for: page).point,
                                       scrollOrigin: nil, scaleFactor: 2, autoScales: false)
-        view.pendingRestoreAction = .snapshot(snapshot: snapshot, page: page, generation: view.viewportNavigationGeneration)
+        view.viewport.pendingRestore = .snapshot(snapshot: snapshot, page: page, generation: view.viewport.generation)
 
         view.vimZoom(by: 1.1)
 
-        #expect(view.pendingRestoreAction == nil)
+        #expect(view.viewport.pendingRestore == nil)
         #expect(view.scaleFactor == 2)
-        #expect(view.animationState.zoomTargetScale == 2.2)
+        #expect(view.viewport.animation.zoomTargetScale == 2.2)
     }
 
     @MainActor

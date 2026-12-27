@@ -228,7 +228,7 @@ struct PDFOutlineCoordinatorTests {
 
         #expect(item.activate(in: appState))
         #expect(reader.currentPage === document.page(at: 1))
-        #expect(reader.jumpBackStack == [originalSnapshot])
+        #expect(reader.session.history.back == [originalSnapshot])
     }
 
     @Test

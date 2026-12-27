@@ -20,9 +20,9 @@ struct AIExplanationFocusTests {
         func registeredWebView() async throws -> AIExplanationWebView {
             try await waitForTestCondition("The explanation web view is registered") {
                 reader.layoutSubtreeIfNeeded()
-                return reader.aiInteraction.activeWebView != nil
+                return reader.overlays.aiInteraction.activeWebView != nil
             }
-            let webView = try #require(reader.aiInteraction.activeWebView)
+            let webView = try #require(reader.overlays.aiInteraction.activeWebView)
             webView.stopLoading()
             return webView
         }
@@ -34,7 +34,7 @@ struct AIExplanationFocusTests {
         #expect(window.makeFirstResponder(outline))
         reader.showPopover(model: model, kind: .streaming)
         let webView = try await registeredWebView()
-        let overlay = try #require(reader.aiInteraction.explanationOverlay)
+        let overlay = try #require(reader.overlays.aiInteraction.explanationOverlay)
         let hostingView = try #require(overlay.subviews.first as? NSHostingView<AppLanguageObservedView<AIExplanationPopoverView>>)
         let oldContent = hostingView.rootView.content
         webView.webView(webView, didFinish: nil)
@@ -53,19 +53,19 @@ struct AIExplanationFocusTests {
         let replacedWebView = replacementWebView !== webView
         #expect(replacedWebView)
         #expect(window.makeFirstResponder(outline))
-        reader.aiInteraction.popoverHeightUpdateWorkItem?.cancel()
-        reader.aiInteraction.popoverHeightUpdateWorkItem = nil
-        reader.aiInteraction.pendingPopoverContentHeight = nil
+        reader.overlays.aiInteraction.popoverHeightUpdateWorkItem?.cancel()
+        reader.overlays.aiInteraction.popoverHeightUpdateWorkItem = nil
+        reader.overlays.aiInteraction.pendingPopoverContentHeight = nil
         oldContent.onWebViewReady(webView)
         oldContent.onContentHeightChange(400)
         oldContent.onDismiss()
         oldContent.onHighlight()
         oldContent.onCycleColor()
         _ = webView.onInitialFocus?()
-        #expect(reader.aiInteraction.popoverHeightUpdateWorkItem == nil)
-        #expect(reader.aiInteraction.activeExplanationModel === replacement)
+        #expect(reader.overlays.aiInteraction.popoverHeightUpdateWorkItem == nil)
+        #expect(reader.overlays.aiInteraction.activeExplanationModel === replacement)
         await nextTestMainQueueTurn()
-        let retainedCurrentWebView = reader.aiInteraction.activeWebView === replacementWebView
+        let retainedCurrentWebView = reader.overlays.aiInteraction.activeWebView === replacementWebView
         #expect(retainedCurrentWebView)
         expectFocus(outline)
 
@@ -73,7 +73,7 @@ struct AIExplanationFocusTests {
         oldContent.onWebViewReady(webView)
         _ = webView.onInitialFocus?()
         await nextTestMainQueueTurn()
-        let removedWebView = reader.aiInteraction.activeWebView == nil
+        let removedWebView = reader.overlays.aiInteraction.activeWebView == nil
         #expect(removedWebView)
         expectFocus(outline)
 
@@ -140,19 +140,19 @@ struct AIExplanationFocusTests {
         reader.showPopover(model: model, kind: .message)
         try await waitForTestCondition("The deferred explanation web view is registered") {
             reader.layoutSubtreeIfNeeded()
-            return reader.aiInteraction.activeWebView != nil
+            return reader.overlays.aiInteraction.activeWebView != nil
         }
-        reader.aiInteraction.activeWebView?.stopLoading()
-        let overlay = try #require(reader.aiInteraction.explanationOverlay)
+        reader.overlays.aiInteraction.activeWebView?.stopLoading()
+        let overlay = try #require(reader.overlays.aiInteraction.explanationOverlay)
         let hostingView = try #require(overlay.subviews.first as? NSHostingView<AppLanguageObservedView<AIExplanationPopoverView>>)
-        reader.aiInteraction.activeWebView?.shouldFocusWhenReady = false
+        reader.overlays.aiInteraction.activeWebView?.shouldFocusWhenReady = false
 
         func deferredWebView() -> AIExplanationWebView {
             let webView = AIExplanationWebView()
             webView.stopLoading()
             hostingView.rootView.content.onWebViewReady(webView)
             overlay.addSubview(webView)
-            reader.aiInteraction.activeWebView = webView
+            reader.overlays.aiInteraction.activeWebView = webView
             return webView
         }
         let webView = deferredWebView()

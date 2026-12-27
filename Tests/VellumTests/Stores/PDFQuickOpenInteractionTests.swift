@@ -39,10 +39,10 @@ struct PDFQuickOpenInteractionTests {
         let release = try tabEvent(.keyUp)
         #expect(fixture.state.handleKeyEvent(press))
         try await waitForTestCondition("Holding Tab presents the gallery after moving the file") {
-            reader.pageOverviewController?.overlay.alphaValue == 1
+            reader.overlays.pageOverviewController?.overlay.alphaValue == 1
         }
         #expect(fixture.state.handleKeyEvent(release))
-        #expect(reader.pageOverviewController == nil)
+        #expect(reader.overlays.pageOverviewController == nil)
         #expect(fixture.state.presentedReaderList == nil)
         #expect(accessed.withLock { $0.isEmpty })
 

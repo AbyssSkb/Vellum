@@ -32,7 +32,7 @@ final class PDFReaderContainer: NSView {
         guard let reader, reader.superview === self else { return }
         let readerFrame = bounds
         guard reader.frame != readerFrame else { return }
-        let anchor = reader.pendingRestoreAction == nil && !reader.bounds.isEmpty
+        let anchor = reader.viewport.pendingRestore == nil && !reader.bounds.isEmpty
             ? reader.centerDestination() : nil
         let layout = anchor?.page.flatMap { reader.viewportLayout(for: $0) }
         if anchor != nil {

@@ -2,8 +2,8 @@
 import PDFKit
 extension VellumPDFView {
     func textPageStarts(in document: PDFDocument) -> [Int] {
-        if let pages = textSelectionNavigationState?.indexedPages, pages.upperBound <= document.pageCount {
-            return textSelectionCache.pageStarts(in: document, pages: pages)
+        if let pages = selectionController.navigation?.indexedPages, pages.upperBound <= document.pageCount {
+            return selectionController.cache.pageStarts(in: document, pages: pages)
         }
         let selected = currentSelection?.pages.map { document.index(for: $0) } ?? []
         let pages: Range<Int>
@@ -12,7 +12,7 @@ extension VellumPDFView {
         } else {
             pages = 0..<document.pageCount
         }
-        return textSelectionCache.pageStarts(in: document, pages: pages)
+        return selectionController.cache.pageStarts(in: document, pages: pages)
     }
 
     func wordForwardOffset(from offset: Int, in document: PDFDocument, pageStarts: [Int]) -> Int {
@@ -40,7 +40,7 @@ extension VellumPDFView {
     private func characterClass(at offset: Int, in document: PDFDocument, pageStarts: [Int]) -> VimTextCharacterClass {
         guard let pageIndex = pageIndex(containing: offset, pageStarts: pageStarts),
               let page = document.page(at: pageIndex),
-              let text = textSelectionCache.text(on: page, in: document) else { return .punctuation }
+              let text = selectionController.cache.text(on: page, in: document) else { return .punctuation }
         return TextWordNavigator.characterClass(at: offset - pageStarts[pageIndex], in: text)
     }
 

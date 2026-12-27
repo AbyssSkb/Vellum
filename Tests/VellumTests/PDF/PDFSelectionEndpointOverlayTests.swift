@@ -86,7 +86,7 @@ struct PDFSelectionEndpointOverlayTests {
         let applied = view.applyVisualTextSelection(anchorCaret: anchor, extentCaret: extent, pageStarts: pageStarts)
         try #require(applied)
         #expect(view.currentSelection?.numberOfTextRanges(on: page) ?? 0 > 1)
-        view.textSelectionNavigationState = VimTextSelectionNavigationState(
+        view.selectionController.navigation = VimTextSelectionNavigationState(
             anchorOffset: anchor.offset, extentOffset: extent.offset, preferredX: nil,
             anchorCaret: anchor, extentCaret: extent
         )
@@ -159,10 +159,10 @@ struct PDFSelectionEndpointOverlayTests {
 
         let aiOverlay = NSView(frame: .zero)
         view.addSubview(aiOverlay)
-        view.aiInteraction.explanationOverlay = aiOverlay
+        view.overlays.aiInteraction.explanationOverlay = aiOverlay
         view.updateSelectionEndpointOverlay()
         #expect(overlay.isHidden)
-        view.aiInteraction.clearPopoverState()
+        view.overlays.aiInteraction.clearPopoverState()
 
         #expect(view.beginPageOverview())
         view.updateSelectionEndpointOverlay()
@@ -235,15 +235,15 @@ struct PDFSelectionEndpointOverlayTests {
         let text = try #require(page.string as NSString?)
         let range = text.range(of: "beta")
         try #require(range.location != NSNotFound)
-        view.textSelectionNavigationState = nil
+        view.selectionController.navigation = nil
         view.setCurrentSelection(page.selection(for: range), animate: false)
-        _ = view.textSelectionState(pageStarts: view.textPageStarts(in: document))
+        _ = view.selectionController.state(pageStarts: view.textPageStarts(in: document))
         view.updateSelectionEndpointOverlay()
     }
 
     private func expectMarkerAtCaret(in view: VellumPDFView) throws {
         let overlay = try #require(view.selectionEndpointOverlay)
-        let caret = try #require(view.textSelectionNavigationState?.extentCaret)
+        let caret = try #require(view.selectionController.navigation?.extentCaret)
         let page = try #require(view.document?.page(at: caret.pageIndex))
         let geometry = PDFPageDisplayGeometry(page: page, box: view.displayBox)
         let expected = overlay.convert(view.convert(geometry.pagePoint(forDisplayPoint: caret.point), from: page), from: view)

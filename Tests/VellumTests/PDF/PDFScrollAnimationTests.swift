@@ -20,11 +20,11 @@ struct PDFScrollAnimationTests {
         view.vimScroll(x: 40, y: delta)
         view.vimScroll(x: 40, y: delta)
         let target = NSPoint(x: origin.x + 80, y: origin.y + (isFlipped ? -delta : delta) * 2)
-        #expect(view.animationState.scrollTargetOrigin == target)
-        view.animationState.scrollTimer?.invalidate()
+        #expect(view.viewport.animation.scrollTargetOrigin == target)
+        view.viewport.animation.scrollTimer?.invalidate()
         for _ in 0..<60 {
-            view.animationState.lastScrollTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
-            view.stepScrollAnimation(in: scrollView)
+            view.viewport.animation.lastScrollTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
+            view.viewport.stepScrollAnimation(in: scrollView, on: view)
         }
         #expect(scrollView.contentView.bounds.origin == target)
     }
@@ -37,16 +37,16 @@ struct PDFScrollAnimationTests {
         scrollView.documentView = NSView(frame: NSRect(x: 0, y: 0, width: 1_000, height: 1_000))
         let clipView = scrollView.contentView
         clipView.scroll(to: NSPoint(x: 800, y: 800))
-        view.animationState.scrollTargetOrigin = NSPoint(x: 800, y: 800)
+        view.viewport.animation.scrollTargetOrigin = NSPoint(x: 800, y: 800)
         clipView.setFrameSize(NSSize(width: viewportLength, height: viewportLength))
 
-        view.stepScrollAnimation(in: scrollView)
+        view.viewport.stepScrollAnimation(in: scrollView, on: view)
 
         let maximum = max(0, 1_000 - viewportLength)
         if viewportLength < 1_000 {
             let expectedTarget = NSPoint(x: maximum, y: maximum)
-            #expect(view.animationState.scrollTargetOrigin == expectedTarget
-                || (view.animationState.scrollTargetOrigin == nil && clipView.bounds.origin == expectedTarget))
+            #expect(view.viewport.animation.scrollTargetOrigin == expectedTarget
+                || (view.viewport.animation.scrollTargetOrigin == nil && clipView.bounds.origin == expectedTarget))
             #expect(clipView.bounds.origin.x >= 0 && clipView.bounds.origin.x <= maximum)
             #expect(clipView.bounds.origin.y >= 0 && clipView.bounds.origin.y <= maximum)
         } else {
@@ -61,13 +61,13 @@ struct PDFScrollAnimationTests {
         let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 200, height: 200))
         scrollView.documentView = NSView(frame: NSRect(x: 0, y: 0, width: 1_000, height: 1_000))
         let target = NSPoint(x: 123.4, y: 456.65)
-        view.animationState.scrollTargetOrigin = target
+        view.viewport.animation.scrollTargetOrigin = target
         for _ in 0..<60 {
-            view.animationState.lastScrollTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
-            view.stepScrollAnimation(in: scrollView)
+            view.viewport.animation.lastScrollTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
+            view.viewport.stepScrollAnimation(in: scrollView, on: view)
         }
         #expect(scrollView.contentView.bounds.origin == target)
-        #expect(view.animationState.scrollTargetOrigin == nil)
+        #expect(view.viewport.animation.scrollTargetOrigin == nil)
     }
 }
 

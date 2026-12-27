@@ -133,10 +133,10 @@ struct PDFTextSelectionCacheTests {
         replacement.insert(CountingTextPage(text: "replacement"), at: 0)
         view.document = replacement
         #expect(view.textPageStarts(in: replacement) == [0, 11])
-        #expect(view.textSelectionCache.text(on: try #require(replacement.page(at: 0)), in: replacement) == "replacement")
+        #expect(view.selectionController.cache.text(on: try #require(replacement.page(at: 0)), in: replacement) == "replacement")
         replacement.insert(CountingTextPage(text: "next"), at: 1)
         #expect(view.textPageStarts(in: replacement) == [0, 11, 15])
-        #expect(view.textSelectionCache.text(on: try #require(replacement.page(at: 1)), in: replacement) == "next")
+        #expect(view.selectionController.cache.text(on: try #require(replacement.page(at: 1)), in: replacement) == "next")
     }
 }
 

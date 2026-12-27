@@ -22,10 +22,10 @@ struct ReaderStack: View {
                 ForEach(appState.tabs) { tab in
                     let isSelected = tab.id == appState.selectedTabID
 
-                    if let document = tab.document {
-                        PDFReader(
+                    if tab.document != nil {
+                        ReaderHost(
                             tabID: tab.id,
-                            document: document,
+                            buffer: tab.buffer,
                             snapshot: tab.snapshot,
                             isActive: isSelected,
                             canvasColor: canvasColor

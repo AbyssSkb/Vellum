@@ -150,13 +150,13 @@ struct SettingsThemeTests {
         host.layoutSubtreeIfNeeded()
         try await waitForTestCondition("Reader mounts before the live theme change") {
             guard let reader = state.activeReaderController as? VellumPDFView else { return false }
-            return reader.window === window && reader.pendingRestoreAction == nil
+            return reader.window === window && reader.viewport.pendingRestore == nil
         }
         let reader = try #require(state.activeReaderController as? VellumPDFView)
         defer {
             reader.saveBeforeDismantle = nil
             reader.invalidatePendingViewportNavigation()
-            reader.readerStateSaveWorkItem?.cancel()
+            reader.viewport.persistence.pendingSave?.cancel()
         }
         let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 120, height: 24))
         host.addSubview(editor)

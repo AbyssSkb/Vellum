@@ -109,8 +109,8 @@ struct PDFReaderContainerTests {
 
     private func close(_ window: NSWindow, _ reader: VellumPDFView) {
         reader.stopViewportMovement()
-        reader.readingPositionReportWorkItem?.cancel()
-        reader.readerStateSaveWorkItem?.cancel()
+        reader.viewport.persistence.pendingReport?.cancel()
+        reader.viewport.persistence.pendingSave?.cancel()
         window.contentView = nil
         window.close()
     }

@@ -5,9 +5,9 @@ extension VellumPDFView {
     func endAIInteraction() {
         cancelPendingHoverPopoverHide()
         stopAIContinuousScroll()
-        aiInteraction.activeWebView?.stopPronunciation()
-        aiInteraction.cancelRequest()
-        aiInteraction.clearPopoverState()
+        overlays.aiInteraction.activeWebView?.stopPronunciation()
+        overlays.aiInteraction.cancelRequest()
+        overlays.aiInteraction.clearPopoverState()
         updateSelectionEndpointOverlay()
     }
 
@@ -55,24 +55,24 @@ extension VellumPDFView {
             title: context.selectedText.aiPopoverTitle,
             pronunciationSpeechText: context.selectedText
         )
-        aiInteraction.activeSelection = selection.copy() as? PDFSelection ?? selection
+        overlays.aiInteraction.activeSelection = selection.copy() as? PDFSelection ?? selection
         let requestDocument = document
 
-        aiInteraction.startRequest { [weak self] requestID in
+        overlays.aiInteraction.startRequest { [weak self] requestID in
             do {
                 let explanation = try await client.streamExplanation(
                     context: context,
                     configuration: configuration,
                     onChunk: { [weak self] chunk in
                         guard let self,
-                              self.aiInteraction.ownsRequest(requestID),
+                              self.overlays.aiInteraction.ownsRequest(requestID),
                               self.document === requestDocument else { return }
                         popoverModel.append(chunk)
                     }
                 )
                 guard let self,
                       !Task.isCancelled,
-                      self.aiInteraction.ownsRequest(requestID),
+                      self.overlays.aiInteraction.ownsRequest(requestID),
                       self.document === requestDocument else { return }
 
                 self.appState?.upsertAIExplanationHistory(
@@ -92,7 +92,7 @@ extension VellumPDFView {
             } catch {
                 guard let self,
                       !Task.isCancelled,
-                      self.aiInteraction.ownsRequest(requestID),
+                      self.overlays.aiInteraction.ownsRequest(requestID),
                       self.document === requestDocument else { return }
                 popoverModel.isStreaming = false
                 popoverModel.requestStatus = .failed
@@ -122,13 +122,13 @@ extension VellumPDFView {
 
         let model = AIConversationPopoverModel(context: context)
         showAIConversationPopover(model: model)
-        aiInteraction.activeSelection = selection.copy() as? PDFSelection ?? selection
+        overlays.aiInteraction.activeSelection = selection.copy() as? PDFSelection ?? selection
     }
 
     @discardableResult
     func sendAIConversationMessage(_ prompt: String, model: AIConversationPopoverModel?) -> Bool {
         guard let model,
-              aiInteraction.activeConversationModel === model,
+              overlays.aiInteraction.activeConversationModel === model,
               !model.isSending else { return false }
 
         let question = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -158,11 +158,11 @@ extension VellumPDFView {
         configuration: AIConfiguration,
         using client: any AIExplaining
     ) {
-        guard aiInteraction.activeConversationModel === model, !model.isSending else { return }
+        guard overlays.aiInteraction.activeConversationModel === model, !model.isSending else { return }
         let context = model.context
         let messagesForRequest = model.beginReply(to: question, historyOwner: appState)
 
-        aiInteraction.startRequest(conversation: model) { [weak self, weak model] requestID in
+        overlays.aiInteraction.startRequest(conversation: model) { [weak self, weak model] requestID in
             do {
                 let answer = try await client.streamConversation(
                     context: context,
@@ -170,21 +170,21 @@ extension VellumPDFView {
                     configuration: configuration,
                     onChunk: { [weak self, weak model] chunk in
                         guard let self, let model,
-                              self.aiInteraction.ownsRequest(requestID),
-                              self.aiInteraction.activeConversationModel === model else { return }
+                              self.overlays.aiInteraction.ownsRequest(requestID),
+                              self.overlays.aiInteraction.activeConversationModel === model else { return }
                         model.appendReply(chunk)
                     }
                 )
                 guard let self, let model,
                       !Task.isCancelled,
-                      self.aiInteraction.ownsRequest(requestID),
-                      self.aiInteraction.activeConversationModel === model else { return }
+                      self.overlays.aiInteraction.ownsRequest(requestID),
+                      self.overlays.aiInteraction.activeConversationModel === model else { return }
                 model.finishReply(.success(answer))
             } catch {
                 guard let self, let model,
                       !Task.isCancelled,
-                      self.aiInteraction.ownsRequest(requestID),
-                      self.aiInteraction.activeConversationModel === model else { return }
+                      self.overlays.aiInteraction.ownsRequest(requestID),
+                      self.overlays.aiInteraction.activeConversationModel === model else { return }
                 model.finishReply(.failure(error))
             }
         }

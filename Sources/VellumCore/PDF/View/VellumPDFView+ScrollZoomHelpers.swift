@@ -32,195 +32,19 @@ extension VellumPDFView {
         scrollView.reflectScrolledClipView(clipView)
     }
 
-    func ensureScrollAnimation(in scrollView: NSScrollView) {
-        guard !animationState.hasActiveScrollTimer else { return }
-
-        animationState.lastScrollTick = Date.timeIntervalSinceReferenceDate
-        let timer = Timer(timeInterval: 1.0 / 120.0, repeats: true) { [weak self, weak scrollView] timer in
-            guard let self, let scrollView else {
-                timer.invalidate()
-                return
-            }
-
-            MainActor.assumeIsolated {
-                self.stepScrollAnimation(in: scrollView)
-            }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        animationState.scrollTimer = timer
-    }
-
-    func stepScrollAnimation(in scrollView: NSScrollView) {
-        guard let requestedTarget = animationState.scrollTargetOrigin else {
-            stopScrollAnimation()
-            return
-        }
-
-        let now = Date.timeIntervalSinceReferenceDate
-        let deltaTime = AnimationGeometry.clampedDeltaTime(
-            from: animationState.lastScrollTick,
-            to: now,
-            minimum: 1.0 / 240.0,
-            maximum: 1.0 / 30.0
-        )
-        animationState.lastScrollTick = now
-
-        let clipView = scrollView.contentView
-        let documentBounds = scrollView.documentView?.bounds ?? .zero
-        let verticalRange = verticalScrollRange(in: scrollView)
-        func constrainedOrigin(_ proposed: NSPoint) -> NSPoint {
-            let native = clipView.constrainBoundsRect(NSRect(origin: proposed, size: clipView.bounds.size)).origin
-            // Native constraints round to pixels, which can stall an animation short of a fractional target.
-            return NSPoint(
-                x: documentBounds.width > clipView.bounds.width
-                    ? min(max(proposed.x, documentBounds.minX), documentBounds.maxX - clipView.bounds.width) : native.x,
-                y: min(max(proposed.y, verticalRange.lowerBound), verticalRange.upperBound)
-            )
-        }
-        let target = constrainedOrigin(requestedTarget)
-        animationState.scrollTargetOrigin = target
-        let origin = clipView.bounds.origin
-
-        if AnimationGeometry.isNearTarget(current: origin.x, target: target.x, threshold: 0.45),
-           AnimationGeometry.isNearTarget(current: origin.y, target: target.y, threshold: 0.45) {
-            clipView.scroll(to: target)
-            scrollView.reflectScrolledClipView(clipView)
-            stopScrollAnimation()
-            return
-        }
-
-        let progress = AnimationGeometry.exponentialProgress(deltaTime: deltaTime, timeConstant: 0.055)
-        let next = NSPoint(
-            x: AnimationGeometry.nextValue(current: origin.x, target: target.x, progress: progress),
-            y: AnimationGeometry.nextValue(current: origin.y, target: target.y, progress: progress)
-        )
-        clipView.scroll(to: constrainedOrigin(next))
-        scrollView.reflectScrolledClipView(clipView)
-    }
-
     func stopScrollAnimation() {
-        animationState.clearScroll()
-    }
-
-    func prepareZoomAnchor() {
-        if animationState.zoomAnchor == nil {
-            animationState.zoomAnchor = centerDestination() ?? currentDestination
-        }
-    }
-
-    func ensureZoomAnimation() {
-        guard !animationState.hasActiveZoomTimer else { return }
-
-        animationState.lastZoomTick = Date.timeIntervalSinceReferenceDate
-        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
-            guard let self else {
-                timer.invalidate()
-                return
-            }
-
-            MainActor.assumeIsolated {
-                self.stepZoomAnimation()
-            }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        animationState.zoomTimer = timer
-    }
-
-    func stepZoomAnimation() {
-        guard let target = animationState.zoomTargetScale else {
-            stopZoomState()
-            return
-        }
-
-        let now = Date.timeIntervalSinceReferenceDate
-        let deltaTime = AnimationGeometry.clampedDeltaTime(
-            from: animationState.lastZoomTick,
-            to: now,
-            minimum: 1.0 / 120.0,
-            maximum: 1.0 / 30.0
-        )
-        animationState.lastZoomTick = now
-
-        if animationState.zoomPageFitPhase == .aligningTop {
-            guard let page = animationState.zoomAnchor?.page,
-                  let scrollView = pdfScrollView,
-                  let targetY = pageEdgeOrigin(for: page, edge: .top, in: scrollView) else {
-                stopZoomState()
-                return
-            }
-            let clipView = scrollView.contentView
-            let origin = clipView.bounds.origin
-            let finished = AnimationGeometry.isNearTarget(current: origin.y, target: targetY, threshold: 0.45)
-            let progress = AnimationGeometry.exponentialProgress(deltaTime: deltaTime, timeConstant: 0.11)
-            clipView.scroll(to: NSPoint(x: origin.x, y: finished ? targetY
-                : AnimationGeometry.nextValue(current: origin.y, target: targetY, progress: progress)))
-            scrollView.reflectScrolledClipView(clipView)
-            if finished { stopZoomState() }
-            return
-        }
-
-        let current = scaleFactor
-        let threshold = max(0.001, target * 0.0008)
-
-        if AnimationGeometry.isNearTarget(current: current, target: target, threshold: threshold) {
-            applyZoomScale(target)
-            // Keep one final tick so PDFKit's deferred magnification layout finishes before anchoring.
-            if current != target { return }
-            if animationState.zoomPageFitPhase == .widthBottom,
-               let anchor = animationState.zoomAnchor {
-                animationState.zoomTimer?.invalidate()
-                DispatchQueue.main.async { [weak self, weak anchor] in
-                    guard let self, let anchor,
-                          self.animationState.zoomPageFitPhase == .widthBottom,
-                          self.animationState.zoomAnchor === anchor else { return }
-                    if self.scaleFactor == target {
-                        self.centerBothAxes(on: anchor, pageEdge: .bottom)
-                    }
-                    self.stopZoomState()
-                }
-                return
-            }
-            if animationState.zoomPageFitPhase == .bottom {
-                animationState.zoomPageFitPhase = .aligningTop
-            } else {
-                stopZoomState()
-            }
-            return
-        }
-
-        let progress = AnimationGeometry.exponentialProgress(deltaTime: deltaTime, timeConstant: 0.11)
-        applyZoomScale(AnimationGeometry.nextValue(current: current, target: target, progress: progress))
-    }
-
-    func applyZoomScale(_ scale: CGFloat) {
-        animationState.applyingZoomScale = true
-        defer { animationState.applyingZoomScale = false }
-        autoScales = false
-        let nextScale = clampedScale(scale)
-        if scaleFactor != nextScale {
-            // Native magnification avoids PDFView's per-frame page layout and retiling.
-            if let scrollView = pdfScrollView {
-                let clipBounds = scrollView.contentView.bounds
-                scrollView.setMagnification(nextScale, centeredAt: NSPoint(x: clipBounds.midX, y: clipBounds.midY))
-            } else {
-                scaleFactor = nextScale
-            }
-        }
-
-        if let zoomAnchor = animationState.zoomAnchor {
-            let phase = animationState.zoomPageFitPhase
-            centerBothAxes(on: zoomAnchor, pageEdge: phase == .bottom || phase == .widthBottom ? .bottom : phase == .top ? .top : nil)
-        }
+        viewport.animation.clearScroll()
     }
 
     func correctZoomEdgeIfNeeded(in scrollView: NSScrollView) {
-        guard animationState.zoomPageFitPhase == .widthBottom,
-              animationState.zoomTargetScale != nil,
-              !animationState.applyingZoomScale, !animationState.correctingZoomEdge,
+        let animation = viewport.animation
+        guard animation.zoomPageFitPhase == .widthBottom,
+              animation.zoomTargetScale != nil,
+              !animation.applyingZoomScale, !animation.correctingZoomEdge,
               window?.inLiveResize != true,
-              let page = animationState.zoomAnchor?.page else { return }
-        animationState.correctingZoomEdge = true
-        defer { animationState.correctingZoomEdge = false }
+              let page = animation.zoomAnchor?.page else { return }
+        animation.correctingZoomEdge = true
+        defer { animation.correctingZoomEdge = false }
         guard let target = pageEdgeOrigin(for: page, edge: .bottom, in: scrollView) else { return }
         let clip = scrollView.contentView
         let origin = clip.bounds.origin
@@ -230,7 +54,7 @@ extension VellumPDFView {
     }
 
     func stopZoomState() {
-        animationState.clearZoom()
+        viewport.animation.clearZoom()
     }
 
     @discardableResult
@@ -391,14 +215,15 @@ extension VellumPDFView {
 
     func viewportLayout(for page: PDFPage) -> ViewportLayout? {
         guard let fit = widthFitScale(for: page), let scroll = pdfScrollView else { return nil }
-        let scale = animationState.zoomTargetScale ?? scaleFactor
-        let origin = scroll.contentView.bounds.origin.y
-        let edge = [VerticalEdge.top, .bottom].first {
-            guard let y = pageEdgeOrigin(for: page, edge: $0, in: scroll) else { return false }
-            return abs(y - origin) < 0.5
-        }
+        let scale = viewport.animation.zoomTargetScale ?? scaleFactor
+        let edge = [VerticalEdge.top, .bottom].first { isPinned($0, of: page, in: scroll) }
         return ViewportLayout(size: scroll.contentView.frame.size,
                               fitsWidth: abs(scale - fit) <= max(0.001, fit * 0.002), edge: edge)
+    }
+
+    func isPinned(_ edge: VerticalEdge, of page: PDFPage, in scrollView: NSScrollView) -> Bool {
+        guard let y = pageEdgeOrigin(for: page, edge: edge, in: scrollView) else { return false }
+        return abs(y - scrollView.contentView.bounds.origin.y) < 0.5
     }
 
     func pageEdgeOrigin(for page: PDFPage, edge: VerticalEdge, in scrollView: NSScrollView) -> CGFloat? {
@@ -406,6 +231,35 @@ extension VellumPDFView {
         let paper = convert(convert(page.bounds(for: displayBox), from: page), to: documentView)
         return (edge == .top) == documentView.isFlipped
             ? paper.minY : paper.maxY - scrollView.contentView.bounds.height
+    }
+
+    func visibleHorizontalRange(in scrollView: NSScrollView) -> ClosedRange<CGFloat>? {
+        guard let documentView = scrollView.documentView, let document,
+              let current = currentPageState() else { return nil }
+        let clip = scrollView.contentView.bounds
+        func paperBounds(_ page: PDFPage) -> NSRect {
+            convert(convert(page.bounds(for: displayBox), from: page), to: documentView)
+        }
+        func range(for paper: NSRect) -> ClosedRange<CGFloat> {
+            if paper.width <= clip.width + 0.5 {
+                let centered = paper.midX - clip.width / 2
+                return centered...centered
+            }
+            return paper.minX...(paper.maxX - clip.width)
+        }
+
+        var visible = range(for: paperBounds(current.page))
+        for direction in [-1, 1] {
+            var index = current.pageIndex + direction
+            while index >= 0, index < document.pageCount, let page = document.page(at: index) {
+                let paper = paperBounds(page)
+                guard paper.maxY > clip.minY, paper.minY < clip.maxY else { break }
+                let next = range(for: paper)
+                visible = min(visible.lowerBound, next.lowerBound)...max(visible.upperBound, next.upperBound)
+                index += direction
+            }
+        }
+        return visible
     }
 
     func verticalScrollRange(in scrollView: NSScrollView) -> ClosedRange<CGFloat> {

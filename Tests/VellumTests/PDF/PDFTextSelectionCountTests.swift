@@ -32,12 +32,12 @@ struct PDFTextSelectionCountTests {
         view.layoutDocumentView()
         if fitWidth {
             view.vimZoomToFit()
-            view.animationState.zoomTimer?.invalidate()
+            view.viewport.animation.zoomTimer?.invalidate()
             for _ in 0..<60 {
-                view.animationState.lastZoomTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
-                view.stepZoomAnimation()
+                view.viewport.animation.lastZoomTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
+                view.viewport.stepZoomAnimation(on: view)
                 await nextTestMainQueueTurn()
-                if view.animationState.zoomTargetScale == nil { break }
+                if view.viewport.animation.zoomTargetScale == nil { break }
             }
         }
         let backwards = key == "b" || key == "k"
@@ -105,7 +105,7 @@ struct PDFTextSelectionCountTests {
 
         #expect(view.handleTextSelectionKey("e", eventType: .keyDown, count: 5))
 
-        let extent = try #require(view.textSelectionNavigationState?.extentOffset)
+        let extent = try #require(view.selectionController.navigation?.extentOffset)
         let target = view.convert(view.convert(page.characterBounds(at: extent - 1), from: page), to: documentView)
         #expect(clip.bounds.origin.x > 1)
         #expect(target.minX >= clip.bounds.minX && target.maxX <= clip.bounds.maxX)
@@ -123,8 +123,8 @@ struct PDFTextSelectionCountTests {
 
         let text = try #require(page.string)
         let expectedEnd = (text as NSString).range(of: "fourth").location
-        #expect(view.textSelectionNavigationState?.anchorOffset == 0)
-        #expect(view.textSelectionNavigationState?.extentOffset == expectedEnd)
+        #expect(view.selectionController.navigation?.anchorOffset == 0)
+        #expect(view.selectionController.navigation?.extentOffset == expectedEnd)
         let selection = view.currentSelection?.string
         #expect(view.handleTextSelectionKey("w", eventType: .keyUp, count: 3))
         #expect(view.currentSelection?.string == selection)
@@ -154,9 +154,9 @@ struct PDFTextSelectionCountTests {
         }
 
         #expect(counted.currentSelection?.string == separate.currentSelection?.string)
-        #expect(counted.textSelectionNavigationState?.anchorOffset == separate.textSelectionNavigationState?.anchorOffset)
-        #expect(counted.textSelectionNavigationState?.extentOffset == separate.textSelectionNavigationState?.extentOffset)
-        #expect(counted.textSelectionNavigationState?.preferredX == separate.textSelectionNavigationState?.preferredX)
+        #expect(counted.selectionController.navigation?.anchorOffset == separate.selectionController.navigation?.anchorOffset)
+        #expect(counted.selectionController.navigation?.extentOffset == separate.selectionController.navigation?.extentOffset)
+        #expect(counted.selectionController.navigation?.preferredX == separate.selectionController.navigation?.preferredX)
     }
 
     @Test(arguments: ["l", "w", "e", "j"])
@@ -171,11 +171,11 @@ struct PDFTextSelectionCountTests {
         view.setCurrentSelection(page.selection(for: NSRange(location: 0, length: 5)), animate: false)
 
         #expect(view.handleTextSelectionKey(key, eventType: .keyDown, count: Int.max))
-        let boundary = try #require(view.textSelectionNavigationState)
+        let boundary = try #require(view.selectionController.navigation)
         let selection = view.currentSelection?.string
         #expect(boundary.extentOffset > 5)
         #expect(view.handleTextSelectionKey(key, eventType: .keyDown, count: Int.max))
-        #expect(view.textSelectionNavigationState?.extentOffset == boundary.extentOffset)
+        #expect(view.selectionController.navigation?.extentOffset == boundary.extentOffset)
         #expect(view.currentSelection?.string == selection)
     }
 

@@ -1637,8 +1637,8 @@ struct KeyboardControllerTests {
         let editor = NSTextView(frame: overlay.bounds)
         overlay.addSubview(editor)
         reader.addSubview(overlay)
-        reader.aiInteraction.conversationOverlay = overlay
-        reader.aiInteraction.activeConversationModel = AIConversationPopoverModel(context: AIExplanationContext(
+        reader.overlays.aiInteraction.conversationOverlay = overlay
+        reader.overlays.aiInteraction.activeConversationModel = AIConversationPopoverModel(context: AIExplanationContext(
             selectedText: "test", currentParagraph: nil, nearbyText: "test", fileName: "test.pdf", pageNumbers: [1]
         ))
         #expect(window.makeFirstResponder(editor))

@@ -20,11 +20,11 @@ struct PDFDictionaryInteractionTests {
                 return !results.isLoading && results.results.map(\.location) == [second, first]
             }
             let results = try #require(view.dictionaryResults)
-            #expect(window.firstResponder === view.dictionaryOverlay)
+            #expect(window.firstResponder === view.overlays.dictionaryOverlay)
             #expect(try await results.results[0].webView.evaluateJavaScript("document.querySelector('#definition').textContent") as? String == "Second definition")
             #expect(try view.handleDictionaryKeyEvent(keyEvent("\u{1b}", in: window)))
             #expect(view.dictionaryResults == nil)
-            #expect(view.dictionaryOverlay == nil)
+            #expect(view.overlays.dictionaryOverlay == nil)
             #expect(window.firstResponder === view)
         }
     }
@@ -72,7 +72,7 @@ struct PDFDictionaryInteractionTests {
             #expect(try keyboard.routeKeyEvent(keyEvent("K", in: window, type: .keyUp)))
             #expect(view.isWordJumpActive)
             #expect(view.dictionaryPopover == nil)
-            #expect(view.dictionaryAccessTask == nil)
+            #expect(view.overlays.dictionaryAccessTask == nil)
             #expect(try keyboard.routeKeyEvent(keyEvent("w", in: window)))
             #expect(try keyboard.routeKeyEvent(keyEvent("\r", in: window)))
 
@@ -80,7 +80,7 @@ struct PDFDictionaryInteractionTests {
             #expect(view.currentSelection?.string == "world")
             try await waitForDictionary(in: view)
             let popover = try #require(view.dictionaryPopover)
-            #expect(window.firstResponder === view.dictionaryOverlay)
+            #expect(window.firstResponder === view.overlays.dictionaryOverlay)
             #expect(try !view.handleWordJumpKey(keyEvent("\r", in: window)))
             #expect(view.dictionaryPopover === popover)
             try await waitForTestCondition("The chosen word loads its local definition", dispatchAppKitEvents: true) { !popover.isLoading }
@@ -107,7 +107,7 @@ struct PDFDictionaryInteractionTests {
             #expect(!view.isWordJumpActive)
             #expect(!view.isDictionaryInteractionActive)
             #expect(view.dictionaryPopover == nil)
-            #expect(view.dictionaryAccessTask == nil)
+            #expect(view.overlays.dictionaryAccessTask == nil)
             #expect(view.currentSelection == nil)
             #expect(window.firstResponder === view)
         }
@@ -119,7 +119,7 @@ struct PDFDictionaryInteractionTests {
             if interaction == "wordSelection" { view.clearTextSelectionForVimNavigation() }
             view.vimLookupDictionary()
             if interaction == "popover" { try await waitForDictionary(in: view) }
-            let pendingAccess = view.dictionaryAccessTask
+            let pendingAccess = view.overlays.dictionaryAccessTask
             #expect(interaction != "wordSelection" || view.isWordJumpActive)
             #expect(interaction != "access" || pendingAccess != nil)
             #expect(interaction != "popover" || view.dictionaryPopover != nil)
@@ -134,9 +134,9 @@ struct PDFDictionaryInteractionTests {
             #expect(!view.isWordJumpActive)
             #expect(!view.isDictionaryInteractionActive)
             #expect(view.dictionaryPopover == nil)
-            #expect(view.dictionaryAccessTask == nil)
-            #expect(view.dictionaryAccessCompletion == nil)
-            #expect(view.dictionaryLifecycleObservers.isEmpty)
+            #expect(view.overlays.dictionaryAccessTask == nil)
+            #expect(view.overlays.dictionaryAccessCompletion == nil)
+            #expect(view.overlays.dictionaryLifecycleObservers.isEmpty)
             #expect(view.currentSelection == nil)
             #expect(window.firstResponder === view)
         }
@@ -172,10 +172,10 @@ struct PDFDictionaryInteractionTests {
             #expect(!view.isWordJumpActive)
             #expect(!view.isDictionaryInteractionActive)
             #expect(view.dictionaryPopover == nil)
-            #expect(view.dictionaryOverlay == nil)
-            #expect(view.dictionaryAccessTask == nil)
-            #expect(view.dictionaryLifecycleObservers.isEmpty)
-            #expect(view.dictionaryDismissMonitor == nil)
+            #expect(view.overlays.dictionaryOverlay == nil)
+            #expect(view.overlays.dictionaryAccessTask == nil)
+            #expect(view.overlays.dictionaryLifecycleObservers.isEmpty)
+            #expect(view.overlays.dictionaryDismissMonitor == nil)
             #expect(view.currentSelection == nil)
             #expect(window.firstResponder === view)
             #expect(try keyboard.routeKeyEvent(keyEvent("j", in: window)))
@@ -241,7 +241,7 @@ struct PDFDictionaryInteractionTests {
                 #expect(!popover.isLoading)
                 #expect(popover.webView.url == originalURL)
                 #expect(popover.location == location)
-                #expect(view.dictionaryOverlay?.alphaValue == 1)
+                #expect(view.overlays.dictionaryOverlay?.alphaValue == 1)
                 let text = try await popover.webView.evaluateJavaScript("document.body.textContent") as? String
                 #expect(text?.contains("Definition") == true)
                 let resourceText = try await popover.webView.callAsyncJavaScript(
@@ -314,7 +314,7 @@ struct PDFDictionaryInteractionTests {
             #expect(currentToast(in: window) == nil)
             #expect(!view.isDictionaryInteractionActive)
             #expect(view.dictionaryPopover == nil)
-            #expect(view.dictionaryLifecycleObservers.isEmpty)
+            #expect(view.overlays.dictionaryLifecycleObservers.isEmpty)
             if cancellation != "document" { #expect(view.currentSelection?.string == selectedText) }
         }
     }
@@ -340,14 +340,14 @@ struct PDFDictionaryInteractionTests {
                 #expect(try keyboard.routeKeyEvent(keyEvent("\u{1b}", in: window)))
             }
             #expect(!view.isWordJumpActive)
-            #expect(view.dictionaryAccessTask == nil)
+            #expect(view.overlays.dictionaryAccessTask == nil)
             #expect(try keyboard.routeKeyEvent(keyEvent("s", in: window)))
             #expect(try keyboard.routeKeyEvent(keyEvent("s", in: window, type: .keyUp)))
             #expect(try keyboard.routeKeyEvent(keyEvent("w", in: window)))
             #expect(try keyboard.routeKeyEvent(keyEvent("\r", in: window)))
             #expect(view.currentSelection?.string == "world")
             #expect(!view.isWordJumpActive)
-            #expect(view.dictionaryAccessTask == nil)
+            #expect(view.overlays.dictionaryAccessTask == nil)
             #expect(view.dictionaryPopover == nil)
         }
     }
@@ -361,7 +361,7 @@ struct PDFDictionaryInteractionTests {
             view.performDoubleClickActionIfNeeded(at: point)
             try await waitForDictionary(in: view)
             #expect(view.isDictionaryInteractionActive)
-            let overlay = try #require(view.dictionaryOverlay)
+            let overlay = try #require(view.overlays.dictionaryOverlay)
             #expect(view.visibleRect.insetBy(dx: 17, dy: 17).contains(overlay.frame))
             let escape = try #require(NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
@@ -372,7 +372,7 @@ struct PDFDictionaryInteractionTests {
             #expect(!view.isDictionaryInteractionActive)
             let retainedSelection = view.currentSelection != nil
             #expect(!retainedSelection)
-            #expect(view.textSelectionNavigationState == nil)
+            #expect(view.selectionController.navigation == nil)
             #expect(window.firstResponder === view)
         }
     }
@@ -421,7 +421,7 @@ struct PDFDictionaryInteractionTests {
             view.vimLookupDictionary()
             try await waitForDictionary(in: view)
             let popover = try #require(view.dictionaryPopover)
-            let overlay = try #require(view.dictionaryOverlay)
+            let overlay = try #require(view.overlays.dictionaryOverlay)
             var viewportHeightWhenRevealed: CGFloat?
             let onLoadingChange = popover.onLoadingChange
             popover.onLoadingChange = { [weak popover] loading in
@@ -537,7 +537,7 @@ struct PDFDictionaryInteractionTests {
             window.makeKeyAndOrderFront(nil)
 
             try await waitForTestCondition("The first lookup presents after permission returns focus", dispatchAppKitEvents: true) {
-                view.dictionaryPopover?.isLoading == false && view.dictionaryOverlay?.alphaValue == 1
+                view.dictionaryPopover?.isLoading == false && view.overlays.dictionaryOverlay?.alphaValue == 1
             }
             let popover = try #require(view.dictionaryPopover)
             #expect(view.isDictionaryInteractionActive)
@@ -561,7 +561,7 @@ struct PDFDictionaryInteractionTests {
 
             view.performDoubleClickActionIfNeeded(at: point)
             window.reportedKeyWindow = false
-            let pending = try #require(view.dictionaryAccessTask)
+            let pending = try #require(view.overlays.dictionaryAccessTask)
             await pending.value
             #expect(!view.isDictionaryInteractionActive)
             #expect(view.dictionaryPopover == nil)
@@ -576,7 +576,7 @@ struct PDFDictionaryInteractionTests {
                 NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
             }
             try await waitForTestCondition("The first lookup resumes when the permission prompt returns key focus", dispatchAppKitEvents: true) {
-                view.dictionaryPopover?.isLoading == false && view.dictionaryOverlay?.alphaValue == 1
+                view.dictionaryPopover?.isLoading == false && view.overlays.dictionaryOverlay?.alphaValue == 1
             }
             let popover = try #require(view.dictionaryPopover)
             #expect(try await popover.webView.evaluateJavaScript("document.getElementById('definition')?.textContent") as? String == "Permission restored definition")
@@ -589,7 +589,7 @@ struct PDFDictionaryInteractionTests {
             view.vimLookupDictionary()
             try await waitForDictionary(in: view)
             let popover = try #require(view.dictionaryPopover)
-            let overlay = try #require(view.dictionaryOverlay)
+            let overlay = try #require(view.overlays.dictionaryOverlay)
             #expect(overlay.frame.height <= 180)
             popover.onPreferredHeightChange?(300)
             #expect(abs(overlay.frame.height - 300) < 1)
@@ -606,7 +606,7 @@ struct PDFDictionaryInteractionTests {
             view.vimLookupDictionary()
             try await waitForDictionary(in: view)
             let popover = try #require(view.dictionaryPopover)
-            let overlay = try #require(view.dictionaryOverlay)
+            let overlay = try #require(view.overlays.dictionaryOverlay)
             popover.onPreferredHeightChange?(2_000)
             #expect(overlay.frame.height > 620)
             #expect(abs(overlay.frame.height - (view.visibleRect.height - 94)) < 1)
@@ -621,7 +621,7 @@ struct PDFDictionaryInteractionTests {
             view.vimLookupDictionary()
             try await waitForDictionary(in: view)
             let popover = try #require(view.dictionaryPopover)
-            let overlay = try #require(view.dictionaryOverlay)
+            let overlay = try #require(view.overlays.dictionaryOverlay)
             popover.onPreferredHeightChange?(300)
             window.setContentSize(NSSize(width: 420, height: 280))
             window.contentView?.layoutSubtreeIfNeeded()
@@ -676,7 +676,7 @@ struct PDFDictionaryInteractionTests {
             NotificationCenter.default.post(name: notification, object: window)
             #expect(!view.isDictionaryInteractionActive)
             #expect(view.dictionaryPopover == nil)
-            #expect(view.dictionaryLifecycleObservers.isEmpty)
+            #expect(view.overlays.dictionaryLifecycleObservers.isEmpty)
             #expect(view.currentSelection?.string == selectedText)
         }
     }
@@ -686,11 +686,11 @@ struct PDFDictionaryInteractionTests {
         try await withReader { window, view, page in
             let readerWindow = try #require(window as? DictionaryReaderTestWindow)
             view.vimLookupDictionary()
-            let pending = try #require(view.dictionaryAccessTask)
+            let pending = try #require(view.overlays.dictionaryAccessTask)
             if afterAccess {
                 readerWindow.reportedKeyWindow = false
                 await pending.value
-                #expect(view.dictionaryAccessCompletion != nil)
+                #expect(view.overlays.dictionaryAccessCompletion != nil)
             }
             var otherWindow: NSWindow?
             defer { otherWindow?.close() }
@@ -725,8 +725,8 @@ struct PDFDictionaryInteractionTests {
             readerWindow.reportedKeyWindow = true
             NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
             await nextTestMainQueueTurn()
-            #expect(view.dictionaryAccessTask == nil)
-            #expect(view.dictionaryAccessCompletion == nil)
+            #expect(view.overlays.dictionaryAccessTask == nil)
+            #expect(view.overlays.dictionaryAccessCompletion == nil)
             #expect(!view.isDictionaryInteractionActive)
             #expect(view.dictionaryPopover == nil)
             #expect(currentToast(in: window) == nil)
@@ -740,8 +740,8 @@ struct PDFDictionaryInteractionTests {
             let point = view.convert(NSPoint(x: bounds.midX, y: bounds.midY), from: page)
             UserDefaults.standard.set(DoubleClickActionPreference.dictionary.rawValue, forKey: AppPreferenceKeys.doubleClickAction)
             view.isMouseSelectingText = true
-            view.pendingDoubleClickTextSelectionPoint = point
-            view.didHandleDoubleClickTextSelectionMouseDown = true
+            view.selectionController.mouse.doubleClickPoint = point
+            view.selectionController.mouse.handledDoubleClick = true
             let event = try #require(NSEvent.mouseEvent(
                 with: .leftMouseUp, location: view.convert(point, to: nil), modifierFlags: [], timestamp: 0,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 2, pressure: 0
@@ -763,8 +763,8 @@ struct PDFDictionaryInteractionTests {
             let point = view.convert(NSPoint(x: bounds.midX, y: bounds.midY), from: page)
             UserDefaults.standard.set(DoubleClickActionPreference.dictionary.rawValue, forKey: AppPreferenceKeys.doubleClickAction)
             view.isMouseSelectingText = true
-            view.pendingDoubleClickTextSelectionPoint = point
-            view.didHandleDoubleClickTextSelectionMouseDown = true
+            view.selectionController.mouse.doubleClickPoint = point
+            view.selectionController.mouse.handledDoubleClick = true
             let event = try #require(NSEvent.mouseEvent(
                 with: .leftMouseUp, location: view.convert(point, to: nil), modifierFlags: [], timestamp: 0,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 2, pressure: 0
@@ -816,8 +816,8 @@ struct PDFDictionaryInteractionTests {
         defer {
             view.dismissDictionaryPopover(restoreFocus: false)
             view.stopViewportMovement()
-            view.readingPositionReportWorkItem?.cancel()
-            view.readerStateSaveWorkItem?.cancel()
+            view.viewport.persistence.pendingReport?.cancel()
+            view.viewport.persistence.pendingSave?.cancel()
             window.contentView = nil
             window.close()
         }

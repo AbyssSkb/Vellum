@@ -13,7 +13,7 @@ struct PDFSelectionLineBoundaryTests {
 
         #expect(!view.vimNavigateTextSelection(key))
         #expect(view.currentSelection == nil)
-        #expect(view.textSelectionNavigationState == nil)
+        #expect(view.selectionController.navigation == nil)
     }
 
     @Test
@@ -26,9 +26,9 @@ struct PDFSelectionLineBoundaryTests {
 
         #expect(view.vimNavigateTextSelection("^"))
 
-        #expect(view.textSelectionNavigationState?.anchorOffset == anchor)
-        #expect(view.textSelectionNavigationState?.extentOffset == secondLine.location)
-        #expect(view.textSelectionNavigationState?.preferredX == nil)
+        #expect(view.selectionController.navigation?.anchorOffset == anchor)
+        #expect(view.selectionController.navigation?.extentOffset == secondLine.location)
+        #expect(view.selectionController.navigation?.preferredX == nil)
     }
 
     @Test
@@ -40,11 +40,11 @@ struct PDFSelectionLineBoundaryTests {
         #expect(view.vimNavigateTextSelection("$", count: Int.max))
 
         let end = NSMaxRange(text.range(of: "gamma"))
-        #expect(view.textSelectionNavigationState?.anchorOffset == range.location)
-        #expect(view.textSelectionNavigationState?.extentOffset == end)
+        #expect(view.selectionController.navigation?.anchorOffset == range.location)
+        #expect(view.selectionController.navigation?.extentOffset == end)
         #expect(view.currentSelection?.string == "beta gamma")
         #expect(view.vimNavigateTextSelection("$"))
-        #expect(view.textSelectionNavigationState?.extentOffset == end)
+        #expect(view.selectionController.navigation?.extentOffset == end)
     }
 
     @Test
@@ -56,8 +56,8 @@ struct PDFSelectionLineBoundaryTests {
 
         #expect(view.vimNavigateTextSelection("^", count: 8))
 
-        #expect(view.textSelectionNavigationState?.anchorOffset == NSMaxRange(range))
-        #expect(view.textSelectionNavigationState?.extentOffset == text.range(of: "delta").location)
+        #expect(view.selectionController.navigation?.anchorOffset == NSMaxRange(range))
+        #expect(view.selectionController.navigation?.extentOffset == text.range(of: "delta").location)
         #expect(view.currentSelection?.string == "delta epsilon")
     }
 
@@ -93,7 +93,7 @@ struct PDFSelectionLineBoundaryTests {
 
         let expected = key == "^" ? text.range(of: column).location
             : NSMaxRange(text.range(of: column == "left" ? "ending" : "final"))
-        #expect(view.textSelectionNavigationState?.extentOffset == expected)
+        #expect(view.selectionController.navigation?.extentOffset == expected)
         #expect(view.currentSelection?.string?.contains(column == "left" ? "right" : "left") == false)
     }
 
@@ -104,14 +104,14 @@ struct PDFSelectionLineBoundaryTests {
         view.setCurrentSelection(page.selection(for: range), animate: false)
         if key == "^" { #expect(view.vimSwapTextSelectionEndpoint()) }
         let pageStarts = view.textPageStarts(in: try #require(view.document))
-        let original = try #require(view.textSelectionState(pageStarts: pageStarts))
+        let original = try #require(view.selectionController.state(pageStarts: pageStarts))
         let active = try #require(original.extentCaret)
         let lines = view.textLines(onPageAt: active.pageIndex, pageStarts: pageStarts)
         let line = lines[try #require(view.lineIndex(for: active, fallbackOffset: active.offset, in: lines))]
 
         #expect(view.vimNavigateTextSelection(key))
 
-        let state = try #require(view.textSelectionNavigationState)
+        let state = try #require(view.selectionController.navigation)
         #expect(state.anchorOffset == original.anchorOffset)
         #expect(state.extentCaret?.pageIndex == active.pageIndex)
         #expect(abs(try #require(state.extentCaret?.lineMidY) - line.midY) < 0.5)

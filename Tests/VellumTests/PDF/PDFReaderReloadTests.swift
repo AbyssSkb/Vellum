@@ -23,13 +23,13 @@ struct PDFReaderReloadTests {
         view.displayDocument(replacement, restoring: nil)
         let closeReplacement = try #require(replacementPersistence.onPrepareToClose)
         let references = PDFReferenceController(reader: view)
-        view.referenceController = references
+        view.overlays.referenceController = references
 
         closeOriginal()
-        #expect(view.referenceController === references)
+        #expect(view.overlays.referenceController === references)
         #expect(view.document === replacement)
         closeReplacement()
-        #expect(view.referenceController == nil)
+        #expect(view.overlays.referenceController == nil)
         #expect(view.document == nil)
     }
 
@@ -46,8 +46,8 @@ struct PDFReaderReloadTests {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        let hostingView = NSHostingView(rootView: AnyView(PDFReader(
-            tabID: tab.id, document: original, snapshot: nil, isActive: true
+        let hostingView = NSHostingView(rootView: AnyView(ReaderHost(
+            tabID: tab.id, buffer: tab.buffer, snapshot: nil, isActive: true
         ).environmentObject(appState)))
         defer {
             (appState.activeReaderController as? VellumPDFView)?.saveBeforeDismantle = nil
@@ -69,48 +69,48 @@ struct PDFReaderReloadTests {
         try await waitForTestCondition("Original document search completes") { !oldSearchController.isSearchPending }
         try #require(oldSearchController.hasVisibleHighlights)
         try #require(reader.beginPageOverview())
-        let overviewOverlay = try #require(reader.pageOverviewController?.overlay)
+        let overviewOverlay = try #require(reader.overlays.pageOverviewController?.overlay)
         let oldPage = try #require(original.page(at: 0))
         let selection = try #require(oldPage.selection(for: NSRange(location: 0, length: 5)))
         reader.setCurrentSelection(selection, animate: false)
-        reader.textSelectionNavigationState = VimTextSelectionNavigationState(
+        reader.selectionController.navigation = VimTextSelectionNavigationState(
             anchorOffset: 0, extentOffset: 5, preferredX: nil, anchorCaret: nil, extentCaret: nil
         )
         let annotation = PDFAnnotation(bounds: selection.bounds(for: oldPage), forType: .highlight, withProperties: nil)
-        reader.aiInteraction.suppressedHoverKey = "old"
-        reader.aiInteraction.suppressedHoverAnnotation = annotation
-        reader.aiInteraction.suppressedHoverText = "old"
+        reader.overlays.aiInteraction.suppressedHoverKey = "old"
+        reader.overlays.aiInteraction.suppressedHoverAnnotation = annotation
+        reader.overlays.aiInteraction.suppressedHoverText = "old"
         let snapshot = ReaderSnapshot(
             pageIndex: 0, pointOnPage: NSPoint(x: 80, y: 600), scrollOrigin: nil,
             scaleFactor: 1.25, autoScales: false
         )
-        reader.jumpBackStack = [snapshot]
-        reader.jumpForwardStack = [snapshot]
+        reader.session.history.back = [snapshot]
+        reader.session.history.forward = [snapshot]
 
-        hostingView.rootView = AnyView(PDFReader(
-            tabID: tab.id, document: replacement, snapshot: snapshot, isActive: true
+        hostingView.rootView = AnyView(ReaderHost(
+            tabID: tab.id, buffer: DocumentBuffer(document: replacement), snapshot: snapshot, isActive: true
         ).environmentObject(appState))
         hostingView.layoutSubtreeIfNeeded()
         try await waitForTestCondition("Replacement document and reader snapshot restored") {
-            reader.document === replacement && reader.pendingRestoreAction == nil
+            reader.document === replacement && reader.viewport.pendingRestore == nil
         }
 
         #expect(appState.activeReaderController === reader)
         #expect(reader.scaleFactor == snapshot.scaleFactor)
         #expect(reader.currentPage === replacement.page(at: snapshot.pageIndex))
-        #expect(reader.pageOverviewController == nil)
+        #expect(reader.overlays.pageOverviewController == nil)
         #expect(overviewOverlay.superview == nil)
         #expect(reader.searchController == nil)
         #expect(searchOverlay.superview == nil)
         #expect(!oldSearchController.canHandleEscape)
         #expect(reader.highlightedSelections?.isEmpty != false)
         #expect(reader.currentSelection == nil)
-        #expect(reader.textSelectionNavigationState == nil)
-        #expect(reader.jumpBackStack.isEmpty)
-        #expect(reader.jumpForwardStack.isEmpty)
-        #expect(reader.aiInteraction.suppressedHoverKey == nil)
-        #expect(reader.aiInteraction.suppressedHoverAnnotation == nil)
-        #expect(reader.aiInteraction.suppressedHoverText == nil)
+        #expect(reader.selectionController.navigation == nil)
+        #expect(reader.session.history.back.isEmpty)
+        #expect(reader.session.history.forward.isEmpty)
+        #expect(reader.overlays.aiInteraction.suppressedHoverKey == nil)
+        #expect(reader.overlays.aiInteraction.suppressedHoverAnnotation == nil)
+        #expect(reader.overlays.aiInteraction.suppressedHoverText == nil)
 
         reader.beginSearchCommand()
         let newSearchController = try #require(reader.searchController)

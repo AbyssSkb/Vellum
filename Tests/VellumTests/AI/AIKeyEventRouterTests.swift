@@ -42,19 +42,19 @@ struct AIKeyEventRouterTests {
         window.contentView = view
         defer { view.endAIInteraction(); window.contentView = nil; window.close() }
         view.showPopover(model: AIExplanationPopoverModel(title: "test", isStreaming: true), kind: .streaming)
-        view.aiInteraction.startRequest { _ in }
-        let request = try #require(view.aiInteraction.requestTask)
+        view.overlays.aiInteraction.startRequest { _ in }
+        let request = try #require(view.overlays.aiInteraction.requestTask)
         let event = try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
             windowNumber: window.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
             isARepeat: false, keyCode: 53
         ))
 
-        #expect(view.aiInteraction.activeWebView == nil)
+        #expect(view.overlays.aiInteraction.activeWebView == nil)
         #expect(view.handleAIKeyEvent(event))
-        #expect(view.aiInteraction.activeExplanationModel == nil)
-        #expect(view.aiInteraction.explanationOverlay == nil)
-        #expect(view.aiInteraction.requestTask == nil)
+        #expect(view.overlays.aiInteraction.activeExplanationModel == nil)
+        #expect(view.overlays.aiInteraction.explanationOverlay == nil)
+        #expect(view.overlays.aiInteraction.requestTask == nil)
         #expect(request.isCancelled)
     }
 
@@ -64,12 +64,12 @@ struct AIKeyEventRouterTests {
         _ = NSApplication.shared
         let view = VellumPDFView()
         let model = AIExplanationPopoverModel(title: "test")
-        view.aiInteraction.activeExplanationModel = model
+        view.overlays.aiInteraction.activeExplanationModel = model
         let webView = AIExplanationWebView()
         defer { view.endAIInteraction(); webView.stopLoading() }
         var dismissals = 0
         webView.onDismiss = { dismissals += 1 }
-        view.aiInteraction.activeWebView = webView
+        view.overlays.aiInteraction.activeWebView = webView
         let event = try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
             windowNumber: 0, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
@@ -78,7 +78,7 @@ struct AIKeyEventRouterTests {
 
         #expect(view.handleAIKeyEvent(event))
         #expect(dismissals == 1)
-        #expect(view.aiInteraction.activeExplanationModel === model)
+        #expect(view.overlays.aiInteraction.activeExplanationModel === model)
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -86,21 +86,21 @@ struct AIKeyEventRouterTests {
     func repeatedScrollKeyStartsAfterWebViewRegistration() async throws {
         _ = NSApplication.shared
         let view = VellumPDFView()
-        view.aiInteraction.activeExplanationModel = AIExplanationPopoverModel(title: "test")
+        view.overlays.aiInteraction.activeExplanationModel = AIExplanationPopoverModel(title: "test")
         let keyDown = try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
             windowNumber: 0, context: nil, characters: "j", charactersIgnoringModifiers: "j",
             isARepeat: false, keyCode: 38
         ))
         #expect(view.handleAIKeyEvent(keyDown))
-        #expect(view.aiInteraction.continuousScrollKey == "j")
+        #expect(view.overlays.aiInteraction.continuousScrollKey == "j")
 
         let webView = AIExplanationWebView()
         let probe = AIKeyEventNavigationProbe()
         webView.navigationDelegate = probe
         defer { view.endAIInteraction(); webView.stopLoading(); webView.navigationDelegate = nil }
         try await probe.load(AIExplanationHTML.document, in: webView)
-        view.aiInteraction.activeWebView = webView
+        view.overlays.aiInteraction.activeWebView = webView
         #expect(try await webView.evaluateJavaScript("scrollState.direction") as? Int == 0)
         let repeatedKeyDown = try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
@@ -116,7 +116,7 @@ struct AIKeyEventRouterTests {
     @MainActor
     func modifiedKeyUpStopsActiveScroll(modifiers: NSEvent.ModifierFlags, keyCode: UInt16) throws {
         let view = VellumPDFView()
-        view.aiInteraction.activeExplanationModel = AIExplanationPopoverModel(title: "test")
+        view.overlays.aiInteraction.activeExplanationModel = AIExplanationPopoverModel(title: "test")
         let keyDown = try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
             windowNumber: 0, context: nil, characters: "j", charactersIgnoringModifiers: "j",
@@ -129,8 +129,8 @@ struct AIKeyEventRouterTests {
             isARepeat: false, keyCode: keyCode
         ))
         #expect(view.handleAIKeyEvent(event))
-        #expect(view.aiInteraction.continuousScrollKey == nil)
-        #expect(view.aiInteraction.continuousScrollKeyCode == nil)
+        #expect(view.overlays.aiInteraction.continuousScrollKey == nil)
+        #expect(view.overlays.aiInteraction.continuousScrollKeyCode == nil)
     }
 
     @Test
@@ -144,8 +144,8 @@ struct AIKeyEventRouterTests {
         defer { view.endAIInteraction(); window.contentView = nil; window.close() }
         let overlay = NSView(frame: view.bounds)
         view.addSubview(overlay)
-        view.aiInteraction.explanationOverlay = overlay
-        view.aiInteraction.activeExplanationModel = AIExplanationPopoverModel(title: "test")
+        view.overlays.aiInteraction.explanationOverlay = overlay
+        view.overlays.aiInteraction.activeExplanationModel = AIExplanationPopoverModel(title: "test")
         let editor = NSTextView(frame: overlay.bounds)
         overlay.addSubview(editor)
         #expect(window.makeFirstResponder(editor))
@@ -158,7 +158,7 @@ struct AIKeyEventRouterTests {
         editor.setMarkedText("测", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
         #expect(editor.hasMarkedText())
         #expect(!view.handleAIKeyEvent(keyDown))
-        #expect(view.aiInteraction.continuousScrollKey == "j")
+        #expect(view.overlays.aiInteraction.continuousScrollKey == "j")
         let keyUp = try #require(NSEvent.keyEvent(
             with: .keyUp, location: .zero, modifierFlags: [], timestamp: 0,
             windowNumber: window.windowNumber, context: nil, characters: "j", charactersIgnoringModifiers: "j",
@@ -166,8 +166,8 @@ struct AIKeyEventRouterTests {
         ))
 
         #expect(view.handleAIKeyEvent(keyUp))
-        #expect(view.aiInteraction.continuousScrollKey == nil)
-        #expect(view.aiInteraction.continuousScrollKeyCode == nil)
+        #expect(view.overlays.aiInteraction.continuousScrollKey == nil)
+        #expect(view.overlays.aiInteraction.continuousScrollKeyCode == nil)
         #expect(editor.hasMarkedText())
     }
 
@@ -183,11 +183,11 @@ struct AIKeyEventRouterTests {
         view.showPopover(model: AIExplanationPopoverModel(title: "test"), kind: .hover)
         view.startAIContinuousScroll("j", keyCode: 38)
         NotificationCenter.default.post(name: NSApplication.willResignActiveNotification, object: nil)
-        #expect(view.aiInteraction.continuousScrollKey == nil)
+        #expect(view.overlays.aiInteraction.continuousScrollKey == nil)
         view.startAIContinuousScroll("j", keyCode: 38)
-        #expect(view.aiInteraction.continuousScrollKey == "j")
+        #expect(view.overlays.aiInteraction.continuousScrollKey == "j")
         view.endAIInteraction()
-        #expect(view.aiInteraction.continuousScrollKey == nil)
+        #expect(view.overlays.aiInteraction.continuousScrollKey == nil)
     }
 }
 

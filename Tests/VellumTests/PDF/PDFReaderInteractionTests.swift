@@ -42,29 +42,29 @@ struct PDFReaderInteractionTests {
         let document = try #require(reader.document)
         let tab = PDFTab(url: URL(fileURLWithPath: "/tmp/focus-test.pdf"), document: document)
         _ = appState.tabStore.openInNewTabs([tab])
-        let hostingView = NSHostingView(rootView: PDFReader(
-            tabID: tab.id, document: document, snapshot: nil, isActive: true
+        let hostingView = NSHostingView(rootView: ReaderHost(
+            tabID: tab.id, buffer: tab.buffer, snapshot: nil, isActive: true
         ).environmentObject(appState))
         hostingView.frame = window.contentView!.bounds
         window.contentView = hostingView
         hostingView.layoutSubtreeIfNeeded()
         try await waitForTestCondition("reader mounts and restores before editing") {
             guard let mounted = appState.activeReaderController as? VellumPDFView else { return false }
-            return mounted.window === window && mounted.pendingRestoreAction == nil
+            return mounted.window === window && mounted.viewport.pendingRestore == nil
         }
         let mountedReader = try #require(appState.activeReaderController as? VellumPDFView)
         defer {
             mountedReader.saveBeforeDismantle = nil
             mountedReader.invalidatePendingViewportNavigation()
-            mountedReader.readerStateSaveWorkItem?.cancel()
+            mountedReader.viewport.persistence.pendingSave?.cancel()
         }
         let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 24))
         hostingView.addSubview(editor)
         #expect(window.makeFirstResponder(editor))
         let snapshot = try #require(mountedReader.snapshot())
 
-        hostingView.rootView = PDFReader(
-            tabID: tab.id, document: document, snapshot: snapshot, isActive: true
+        hostingView.rootView = ReaderHost(
+            tabID: tab.id, buffer: tab.buffer, snapshot: snapshot, isActive: true
         ).environmentObject(appState)
         hostingView.layoutSubtreeIfNeeded()
         await nextTestMainQueueTurn()
@@ -86,23 +86,23 @@ struct PDFReaderInteractionTests {
         let tab = PDFTab(url: nil, document: document)
         _ = state.tabStore.openInNewTabs([tab])
         state.readerWindow = window
-        let host = NSHostingView(rootView: PDFReader(
-            tabID: tab.id, document: document, snapshot: nil, isActive: true
+        let host = NSHostingView(rootView: ReaderHost(
+            tabID: tab.id, buffer: tab.buffer, snapshot: nil, isActive: true
         ).environmentObject(state))
         host.frame = window.contentView!.bounds
         window.contentView = host
         host.layoutSubtreeIfNeeded()
         try await waitForTestCondition("Reader mounted before reactivation") {
             guard let mounted = state.activeReaderController as? VellumPDFView else { return false }
-            return mounted.window === window && mounted.pendingRestoreAction == nil
+            return mounted.window === window && mounted.viewport.pendingRestore == nil
         }
         let mounted = try #require(state.activeReaderController as? VellumPDFView)
         defer {
             mounted.saveBeforeDismantle = nil
             mounted.searchController?.clear()
             mounted.invalidatePendingViewportNavigation()
-            mounted.readerStateSaveWorkItem?.cancel()
-            mounted.readingPositionReportWorkItem?.cancel()
+            mounted.viewport.persistence.pendingSave?.cancel()
+            mounted.viewport.persistence.pendingReport?.cancel()
             state.activeReaderController = nil
             state.readerWindow = nil
         }
@@ -110,8 +110,8 @@ struct PDFReaderInteractionTests {
         host.addSubview(editor)
         try #require(window.makeFirstResponder(mounted))
         state.activeReaderController = nil
-        host.rootView = PDFReader(
-            tabID: tab.id, document: document, snapshot: try #require(mounted.snapshot()), isActive: true
+        host.rootView = ReaderHost(
+            tabID: tab.id, buffer: tab.buffer, snapshot: try #require(mounted.snapshot()), isActive: true
         ).environmentObject(state)
         host.layoutSubtreeIfNeeded()
         try #require(state.activeReaderController === mounted)
@@ -165,8 +165,8 @@ struct PDFReaderInteractionTests {
         defer {
             for view in [oldReader, nextReader] {
                 view.invalidatePendingViewportNavigation()
-                view.readerStateSaveWorkItem?.cancel()
-                view.readingPositionReportWorkItem?.cancel()
+                view.viewport.persistence.pendingSave?.cancel()
+                view.viewport.persistence.pendingReport?.cancel()
                 view.appState = nil
             }
             state.activeReaderController = nil
@@ -226,19 +226,19 @@ struct PDFReaderInteractionTests {
         reader.layoutDocumentView()
         reader.centerBothAxes(on: reader.pageCenterDestination(for: firstPage))
         let originalSnapshot = try #require(reader.snapshot())
-        let originalBackStack = reader.jumpBackStack
+        let originalBackStack = reader.session.history.back
         let editor = NSTextView()
         reader.addSubview(editor)
         #expect(reader.beginPageOverview())
         #expect(reader.movePageOverview(.next))
-        #expect(reader.pageOverviewController?.selectedIndex == 1)
+        #expect(reader.overlays.pageOverviewController?.selectedIndex == 1)
         #expect(window.makeFirstResponder(editor))
 
         reader.cancelPageOverview()
 
         #expect(!reader.isPageOverviewActive)
         #expect(reader.snapshot() == originalSnapshot)
-        #expect(reader.jumpBackStack == originalBackStack)
+        #expect(reader.session.history.back == originalBackStack)
         #expect(window.firstResponder === editor)
     }
 
@@ -249,32 +249,32 @@ struct PDFReaderInteractionTests {
         defer { view.invalidatePendingViewportNavigation(); view.stopZoomState(); view.stopScrollAnimation(); window.close() }
         let scrollView = try #require(view.pdfScrollView)
         view.vimZoom(to: 2)
-        view.stepZoomAnimation()
+        view.viewport.stepZoomAnimation(on: view)
         let scale = view.scaleFactor
         let origin = scrollView.contentView.bounds.origin
-        let zoomTimer = try #require(view.animationState.zoomTimer)
+        let zoomTimer = try #require(view.viewport.animation.zoomTimer)
 
         view.vimScroll(x: 0, y: delta)
         view.vimScroll(x: 0, y: delta)
 
         #expect(!zoomTimer.isValid)
-        #expect(view.animationState.zoomTimer == nil)
-        #expect(view.animationState.zoomTargetScale == nil)
-        #expect(view.animationState.zoomAnchor == nil)
-        let target = try #require(view.animationState.scrollTargetOrigin)
+        #expect(view.viewport.animation.zoomTimer == nil)
+        #expect(view.viewport.animation.zoomTargetScale == nil)
+        #expect(view.viewport.animation.zoomAnchor == nil)
+        let target = try #require(view.viewport.animation.scrollTargetOrigin)
         let documentView = try #require(scrollView.documentView)
         let documentDelta = documentView.isFlipped ? -delta : delta
         #expect(abs(target.y - origin.y - 2 * documentDelta) < 0.5)
-        #expect(view.animationState.hasActiveScrollTimer)
+        #expect(view.viewport.animation.hasActiveScrollTimer)
         for _ in 0..<60 {
-            view.stepZoomAnimation()
-            view.animationState.lastScrollTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
-            view.stepScrollAnimation(in: scrollView)
+            view.viewport.stepZoomAnimation(on: view)
+            view.viewport.animation.lastScrollTick = Date.timeIntervalSinceReferenceDate - 1.0 / 30.0
+            view.viewport.stepScrollAnimation(in: scrollView, on: view)
         }
 
         #expect(view.scaleFactor == scale)
         #expect(abs(scrollView.contentView.bounds.origin.y - target.y) < 0.5)
-        #expect(!view.animationState.hasActiveScrollTimer)
+        #expect(!view.viewport.animation.hasActiveScrollTimer)
     }
 
     @Test(arguments: [false, true])
@@ -285,11 +285,11 @@ struct PDFReaderInteractionTests {
         let scrollView = try #require(view.pdfScrollView)
         if zooming {
             view.vimZoom(to: 2)
-            view.stepZoomAnimation()
+            view.viewport.stepZoomAnimation(on: view)
         } else {
             view.vimScroll(x: 0, y: 120)
         }
-        let timer = try #require(zooming ? view.animationState.zoomTimer : view.animationState.scrollTimer)
+        let timer = try #require(zooming ? view.viewport.animation.zoomTimer : view.viewport.animation.scrollTimer)
         let cgEvent = try #require(CGEvent(
             scrollWheelEvent2Source: nil, units: .pixel,
             wheelCount: 1, wheel1: -24, wheel2: 0, wheel3: 0
@@ -299,15 +299,15 @@ struct PDFReaderInteractionTests {
         view.scrollWheel(with: event)
 
         #expect(!timer.isValid)
-        #expect(view.animationState.scrollTimer == nil)
-        #expect(view.animationState.scrollTargetOrigin == nil)
-        #expect(view.animationState.zoomTimer == nil)
-        #expect(view.animationState.zoomTargetScale == nil)
-        #expect(view.animationState.zoomAnchor == nil)
+        #expect(view.viewport.animation.scrollTimer == nil)
+        #expect(view.viewport.animation.scrollTargetOrigin == nil)
+        #expect(view.viewport.animation.zoomTimer == nil)
+        #expect(view.viewport.animation.zoomTargetScale == nil)
+        #expect(view.viewport.animation.zoomAnchor == nil)
         let scale = view.scaleFactor
         let origin = scrollView.contentView.bounds.origin
-        view.stepZoomAnimation()
-        view.stepScrollAnimation(in: scrollView)
+        view.viewport.stepZoomAnimation(on: view)
+        view.viewport.stepScrollAnimation(in: scrollView, on: view)
         #expect(view.scaleFactor == scale)
         #expect(scrollView.contentView.bounds.origin == origin)
     }
@@ -321,18 +321,18 @@ struct PDFReaderInteractionTests {
         let selection = try #require(page.selection(for: NSRange(location: 0, length: 5)))
         view.setCurrentSelection(selection, animate: false)
         view.vimZoom(to: 2)
-        view.stepZoomAnimation()
+        view.viewport.stepZoomAnimation(on: view)
         let scale = view.scaleFactor
 
         #expect(view.handleTextSelectionKey("j", eventType: .keyDown))
 
         #expect(view.currentSelection?.string != selection.string)
-        #expect(view.animationState.zoomTimer == nil)
-        #expect(view.animationState.zoomTargetScale == nil)
-        #expect(view.animationState.zoomAnchor == nil)
+        #expect(view.viewport.animation.zoomTimer == nil)
+        #expect(view.viewport.animation.zoomTargetScale == nil)
+        #expect(view.viewport.animation.zoomAnchor == nil)
         let scrollView = try #require(view.pdfScrollView)
         let origin = scrollView.contentView.bounds.origin
-        view.stepZoomAnimation()
+        view.viewport.stepZoomAnimation(on: view)
         #expect(view.scaleFactor == scale)
         #expect(scrollView.contentView.bounds.origin == origin)
     }

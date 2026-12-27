@@ -56,9 +56,9 @@ struct PDFSearchGeometryTests {
             case "=": view.vimZoom(by: 1.1)
             default: view.vimZoom(by: 1 / 1.1)
             }
-            targetScale = view.animationState.zoomTargetScale
+            targetScale = view.viewport.animation.zoomTargetScale
             // Keep the zoom in progress while the remaining search batches finish.
-            view.animationState.zoomTimer?.invalidate()
+            view.viewport.animation.zoomTimer?.invalidate()
         }
         let observation = view.observe(\.highlightedSelections, options: [.new]) { _, _ in
             MainActor.assumeIsolated {
@@ -77,10 +77,10 @@ struct PDFSearchGeometryTests {
         await nextTestMainQueueTurn()
         let target = try #require(targetScale)
         #expect(target != view.scaleFactor)
-        #expect(view.animationState.zoomTargetScale == target)
-        #expect(view.animationState.zoomAnchor != nil)
+        #expect(view.viewport.animation.zoomTargetScale == target)
+        #expect(view.viewport.animation.zoomAnchor != nil)
         #expect(view.currentPage === view.document?.page(at: 0))
-        #expect(view.jumpBackStack.isEmpty)
+        #expect(view.session.history.back.isEmpty)
     }
 
     @Test(arguments: [false, true]) @MainActor
@@ -113,7 +113,7 @@ struct PDFSearchGeometryTests {
         }
         await nextTestMainQueueTurn()
         #expect(view.currentPage === view.document?.page(at: 2))
-        #expect(view.jumpBackStack.count == 1)
+        #expect(view.session.history.back.count == 1)
     }
 
     @Test(arguments: [false, true]) @MainActor
@@ -146,8 +146,8 @@ struct PDFSearchGeometryTests {
             suspended && !controller.isSearchPending
         }
         await nextTestMainQueueTurn()
-        #expect(view.isSameJumpLocation(try #require(view.snapshot()), try #require(before)))
-        #expect(view.jumpBackStack.isEmpty)
+        #expect(NavigationHistory.sameLocation(try #require(view.snapshot()), try #require(before)))
+        #expect(view.session.history.back.isEmpty)
         #expect(controller.hasVisibleHighlights)
     }
 
@@ -206,12 +206,12 @@ struct PDFSearchGeometryTests {
         let expectedPage = direction == .next ? 2 : 1
         try await waitForTestCondition("Queued search moves apply to all results") {
             controller.activeSearchSelection?.pages.first === view.document?.page(at: expectedPage)
-                && !view.jumpBackStack.isEmpty
+                && !view.session.history.back.isEmpty
         }
-        let source = try #require(view.jumpBackStack.last)
+        let source = try #require(view.session.history.back.last)
         #expect(source.pageIndex == original.pageIndex)
         #expect(source.pointOnPage == original.pointOnPage)
-        #expect(view.jumpBackStack.count == 1)
+        #expect(view.session.history.back.count == 1)
     }
 
     @Test @MainActor
@@ -227,7 +227,7 @@ struct PDFSearchGeometryTests {
 
         view.vimSearchBy(5)
         #expect(controller.activeSearchSelection?.pages.first === view.document?.page(at: 2))
-        #expect(view.jumpBackStack.count == 1)
+        #expect(view.session.history.back.count == 1)
 
         view.vimSearchBy(-4)
         #expect(controller.activeSearchSelection?.pages.first === view.document?.page(at: 1))
@@ -260,7 +260,7 @@ struct PDFSearchGeometryTests {
             replacedQuery && !controller.isSearchPending
                 && controller.activeSearchSelection?.pages.first === view.document?.page(at: 1)
         }
-        #expect(view.jumpBackStack.isEmpty)
+        #expect(view.session.history.back.isEmpty)
     }
 
     @Test @MainActor
@@ -279,7 +279,7 @@ struct PDFSearchGeometryTests {
                   page === view.document?.page(at: 2) else { return false }
             return view.convert(selection.bounds(for: page), from: page).intersects(view.bounds)
         }
-        #expect(view.jumpBackStack.isEmpty)
+        #expect(view.session.history.back.isEmpty)
         let previewSelection = try #require(controller.activeSearchSelection)
 
         _ = field.delegate?.control?(
@@ -288,7 +288,7 @@ struct PDFSearchGeometryTests {
             doCommandBy: #selector(NSResponder.insertNewline(_:))
         )
 
-        let source = try #require(view.jumpBackStack.last)
+        let source = try #require(view.session.history.back.last)
         #expect(source.pageIndex == original.pageIndex)
         #expect(source.pointOnPage == original.pointOnPage)
         #expect(source.scrollOrigin == original.scrollOrigin)
@@ -365,7 +365,7 @@ struct PDFSearchGeometryTests {
         try await waitForTestCondition("Resumed search finds the last page") {
             !controller.isSearchPending && controller.activeSearchSelection?.pages.first === document.page(at: 3)
         }
-        #expect(view.jumpBackStack.isEmpty)
+        #expect(view.session.history.back.isEmpty)
     }
 
     enum FileChange: CaseIterable { case none, moved, deleted, replaced }

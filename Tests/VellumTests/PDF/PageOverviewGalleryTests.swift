@@ -362,7 +362,7 @@ struct PageOverviewGalleryTests {
                                               thumbnailLoader: loader)
         overlay.frame = reader.bounds
         reader.addSubview(overlay)
-        reader.pageOverviewController = PageOverviewController(overlay: overlay, originalIndex: 0,
+        reader.overlays.pageOverviewController = PageOverviewController(overlay: overlay, originalIndex: 0,
                                                              selectedIndex: 0, pageCount: 3, columns: 3)
         defer {
             reader.cancelPageOverview()
@@ -402,7 +402,7 @@ struct PageOverviewGalleryTests {
                                                    timestamp: 0, windowNumber: window.windowNumber,
                                                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
         overlay.mouseDown(with: click)
-        #expect(reader.pageOverviewController?.selectedIndex == 2)
+        #expect(reader.overlays.pageOverviewController?.selectedIndex == 2)
         #expect(loader.images[2] == nil)
         reader.finishPageOverview()
         try await waitForTestCondition("The pending target is committed without waiting for its thumbnail") {
@@ -495,11 +495,11 @@ struct PageOverviewGalleryTests {
         window.orderFront(nil)
         defer { reader.cancelPageOverview(); window.contentView = nil; window.close() }
         #expect(reader.beginPageOverview())
-        let original = try #require(reader.pageOverviewController?.overlay)
+        let original = try #require(reader.overlays.pageOverviewController?.overlay)
         try await waitForTestCondition("Original gallery is presented") { original.alphaValue == 1 }
         reader.finishPageOverview()
         #expect(reader.beginPageOverview())
-        let replacement = try #require(reader.pageOverviewController?.overlay)
+        let replacement = try #require(reader.overlays.pageOverviewController?.overlay)
         #expect(original.superview == nil)
         await nextTestMainQueueTurn()
         try await waitForTestCondition("Replacement gallery is presented") { replacement.alphaValue == 1 }
@@ -513,7 +513,7 @@ struct PageOverviewGalleryTests {
 
         for resizes in [false, true] {
             #expect(reader.beginPageOverview())
-            let exiting = try #require(reader.pageOverviewController?.overlay)
+            let exiting = try #require(reader.overlays.pageOverviewController?.overlay)
             try await waitForTestCondition("Gallery is presented before interruption") { exiting.alphaValue == 1 }
             reader.finishPageOverview()
             try await waitForTestCondition("Gallery exit starts before interruption") { exiting.dismissed }

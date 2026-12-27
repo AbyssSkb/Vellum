@@ -1,120 +1,30 @@
 @preconcurrency import AppKit
 import PDFKit
-import SwiftUI
-
-
-enum PendingRestoreAction {
-    case initial(generation: Int)
-    case snapshot(snapshot: ReaderSnapshot, page: PDFPage, previousLayout: VellumPDFView.ViewportLayout? = nil, generation: Int)
-
-    var generation: Int {
-        switch self {
-        case .initial(let generation),
-             .snapshot(_, _, _, let generation):
-            return generation
-        }
-    }
-}
-
-struct MouseTextSelectionEndpoint {
-    let pageIndex: Int
-    let lowerOffset: Int
-    let upperOffset: Int
-
-    static func selectionRange(
-        anchor: MouseTextSelectionEndpoint,
-        extent: MouseTextSelectionEndpoint
-    ) -> (startPageIndex: Int, start: Int, endPageIndex: Int, end: Int)? {
-        let anchorStart = (anchor.pageIndex, anchor.lowerOffset)
-        let extentStart = (extent.pageIndex, extent.lowerOffset)
-        let anchorEnd = (anchor.pageIndex, anchor.upperOffset)
-        let extentEnd = (extent.pageIndex, extent.upperOffset)
-        let start = anchorStart < extentStart ? anchorStart : extentStart
-        let end = anchorEnd > extentEnd ? anchorEnd : extentEnd
-        guard end > start else { return nil }
-        return (start.0, start.1, end.0, end.1)
-    }
-}
-
-private final class MouseTextSelectionCachedLines {
-    weak var page: PDFPage?
-    let characterCount: Int
-    let value: [VisualLine]
-
-    init(page: PDFPage, characterCount: Int, value: [VisualLine]) {
-        self.page = page
-        self.characterCount = characterCount
-        self.value = value
-    }
-}
 
 final class VellumPDFView: PDFView {
     static let textSelectionNavigationKeys: Set<String> = ["h", "j", "k", "l", "w", "b", "e", "^", "$"]
 
     weak var appState: AppState?
     var saveBeforeDismantle: (() -> Void)?
-    let animationState = ReaderAnimationState()
-    var jumpBackStack: [ReaderSnapshot] = []
-    var jumpForwardStack: [ReaderSnapshot] = []
-    var viewportNavigationGeneration = 0
-    var parkedDocument: ParkedReaderDocument?
+    lazy var session = ReaderSession()
+    let viewport = ViewportController()
+    let overlays = OverlayCoordinator()
+    let annotations = AnnotationController()
+    lazy var selectionController = SelectionController(view: self)
+    var searchController: PDFSearchController?
+    weak var parkedDocument: PDFDocument?
     var explanationTrackingArea: NSTrackingArea?
-    let aiInteraction = AIInteractionState()
-    var dictionaryAccessTask: Task<Void, Never>?
-    var dictionaryAccessCompletion: (() -> Void)?
-    var dictionaryTrail: DictionaryLookupTrail?
-    var dictionaryOverlay: NSView?
-    var dictionaryPreferredHeight: CGFloat = 160
-    nonisolated(unsafe) var dictionaryDismissMonitor: Any?
-    nonisolated(unsafe) var dictionaryLifecycleObservers: [NSObjectProtocol] = []
     var isMouseSelectingText = false {
         didSet { updateSelectionEndpointOverlay() }
     }
-    var scrollBoundsObserver: NSObjectProtocol?
-    var nativeScrollStartObserver: NSObjectProtocol?
-    var nativeScrollEndObserver: NSObjectProtocol?
-    weak var observedScrollClipView: NSClipView?
     weak var configuredPDFScrollView: NSScrollView?
-    var readerStateSaveWorkItem: DispatchWorkItem?
-    var readingPositionReportWorkItem: DispatchWorkItem?
-    var pendingReadingNavigation = false
-    var observedReadingScrollOrigin: NSPoint?
-    var pendingDoubleClickTextSelectionPoint: NSPoint?
-    var pendingClickHorizontalOrigin: CGFloat?
-    var didHandleDoubleClickTextSelectionMouseDown = false
-    var didDragDuringCurrentMouseSequence = false
-    var didCompleteInitialPointerInteraction = false
-    var pendingRestoreAction: PendingRestoreAction?
-    var textSelectionNavigationState: VimTextSelectionNavigationState? {
-        didSet {
-            if textSelectionNavigationState != nil { rememberTextSelection() }
-            updateSelectionEndpointOverlay()
-        }
-    }
-    var savedTextSelection: SavedTextSelection?
     var selectionEndpointOverlay: SelectionEndpointOverlay?
     private var textSelectionObservers: [NSObjectProtocol] = []
-    let textSelectionCache = PDFTextSelectionCache()
-    private weak var mouseTextSelectionCacheDocument: PDFDocument?
-    private let mouseTextSelectionLineCache: NSCache<NSNumber, MouseTextSelectionCachedLines> = {
-        let cache = NSCache<NSNumber, MouseTextSelectionCachedLines>()
-        cache.countLimit = 12
-        cache.totalCostLimit = 8 * 1024 * 1024
-        return cache
-    }()
 
     func releaseTextLayoutCaches() {
-        textSelectionCache.clear()
-        mouseTextSelectionLineCache.removeAllObjects()
+        selectionController.cache.clear()
+        selectionController.mouse.clearCache()
     }
-    var pageOverviewController: PageOverviewController? {
-        didSet { updateSelectionEndpointOverlay() }
-    }
-    var finishingPageOverviewGeneration: Int?
-    var searchController: PDFSearchController?
-    var wordJumpController: PDFWordJumpController?
-    var referenceController: PDFReferenceController?
-    var highlightNavigationAnchor: (annotation: PDFAnnotation, generation: Int)?
 
     override var acceptsFirstResponder: Bool { true }
 
@@ -137,23 +47,7 @@ final class VellumPDFView: PDFView {
     }
 
     deinit {
-        dictionaryAccessTask?.cancel()
-        if let dictionaryDismissMonitor {
-            NSEvent.removeMonitor(dictionaryDismissMonitor)
-        }
-        dictionaryLifecycleObservers.forEach(NotificationCenter.default.removeObserver)
         textSelectionObservers.forEach(NotificationCenter.default.removeObserver)
-        if let scrollBoundsObserver {
-            NotificationCenter.default.removeObserver(scrollBoundsObserver)
-        }
-        if let nativeScrollStartObserver {
-            NotificationCenter.default.removeObserver(nativeScrollStartObserver)
-        }
-        if let nativeScrollEndObserver {
-            NotificationCenter.default.removeObserver(nativeScrollEndObserver)
-        }
-        readerStateSaveWorkItem?.cancel()
-        readingPositionReportWorkItem?.cancel()
     }
 
     private func observeTextSelection() {
@@ -165,19 +59,11 @@ final class VellumPDFView: PDFView {
                     if name == .PDFViewDocumentChanged {
                         self.dismissDictionaryPopover(restoreFocus: false)
                         self.clearPDFReferences()
-                        self.savedTextSelection = nil
-                        self.textSelectionNavigationState = nil
+                        self.selectionController.saved = nil
+                        self.selectionController.navigation = nil
                         self.releaseTextLayoutCaches()
                     } else if name == .PDFViewSelectionChanged {
-                        self.textSelectionNavigationState = nil
-                        if let document = self.document,
-                           let selection = self.currentSelection,
-                           selection.string?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false,
-                           selection.pages.allSatisfy({ $0.document === document }) {
-                            if self.textSelectionState(pageStarts: self.textPageStarts(in: document)) == nil {
-                                self.rememberTextSelection()
-                            }
-                        }
+                        self.selectionController.selectionDidChange()
                     }
                     self.updateSelectionEndpointOverlay()
                 }
@@ -186,7 +72,7 @@ final class VellumPDFView: PDFView {
     }
 
     var isAIInteractionActive: Bool {
-        aiInteraction.isActive
+        overlays.aiInteraction.isActive
     }
 
     var hasNavigableTextSelection: Bool {
@@ -209,7 +95,7 @@ final class VellumPDFView: PDFView {
     }
 
     var isPageOverviewActive: Bool {
-        pageOverviewController != nil
+        overlays.pageOverviewController != nil
     }
 
     var documentKey: String? {
@@ -238,7 +124,7 @@ final class VellumPDFView: PDFView {
             let canHandleSearchEscape = searchController?.canHandleEscape == true
             guard hasAnyTextSelection || canHandleSearchEscape else { return false }
             if eventType == .keyDown {
-                if dictionaryAccessTask != nil || dictionaryAccessCompletion != nil {
+                if overlays.dictionaryAccessTask != nil || overlays.dictionaryAccessCompletion != nil {
                     dismissDictionaryPopover(restoreFocus: false)
                 }
                 if hasAnyTextSelection {
@@ -270,7 +156,7 @@ final class VellumPDFView: PDFView {
 
     func clearTextSelectionForVimNavigation() {
         stopScrollAnimation()
-        textSelectionNavigationState = nil
+        selectionController.navigation = nil
         clearSelection()
         needsDisplay = true
         focus()
@@ -286,11 +172,7 @@ final class VellumPDFView: PDFView {
         window?.acceptsMouseMovedEvents = true
         configurePDFScrollers()
         updateExplanationTrackingArea()
-        didDragDuringCurrentMouseSequence = false
-        pendingClickHorizontalOrigin = nil
-        pendingDoubleClickTextSelectionPoint = nil
-        didHandleDoubleClickTextSelectionMouseDown = false
-        didCompleteInitialPointerInteraction = false
+        selectionController.mouse.resetGesture()
         if appState?.isOutlineVisible != true {
             focus()
         }
@@ -302,11 +184,11 @@ final class VellumPDFView: PDFView {
 
     override func layout() {
         super.layout()
-        wordJumpController?.cancelIfViewportChanged()
+        overlays.wordJumpController?.cancelIfViewportChanged()
         configurePDFScrollersIfNeeded()
         updateAIFloatingOverlayFrames()
         updateDictionaryOverlayFrame()
-        referenceController?.layoutPreview()
+        overlays.referenceController?.layoutPreview()
         updateSelectionEndpointOverlay()
         scheduleReadingPositionReport()
     }
@@ -376,12 +258,12 @@ final class VellumPDFView: PDFView {
         stopScrollAnimation()
         stopZoomState()
         isMouseSelectingText = true
-        pendingDoubleClickTextSelectionPoint = doubleClickTextSelectionPoint(for: event)
-        pendingClickHorizontalOrigin = clickHorizontalOriginToPreserve(for: event)
-        didHandleDoubleClickTextSelectionMouseDown = false
-        didDragDuringCurrentMouseSequence = false
+        selectionController.mouse.doubleClickPoint = doubleClickTextSelectionPoint(for: event)
+        selectionController.mouse.horizontalOrigin = clickHorizontalOriginToPreserve(for: event)
+        selectionController.mouse.handledDoubleClick = false
+        selectionController.mouse.didDrag = false
         searchController?.markReaderNavigated()
-        textSelectionNavigationState = nil
+        selectionController.navigation = nil
         endAIInteraction()
         let navigationLink = linkAnnotation(at: convert(event.locationInWindow, from: nil))
         let clickedInternalLink = recordJumpSourceIfNeededForLinkClick(with: event)
@@ -391,14 +273,14 @@ final class VellumPDFView: PDFView {
         if handleDoubleClickTextSelectionMouseDown(with: event) {
             return
         }
-        if trackMouseTextSelection(from: event) {
+        if selectionController.trackMouseTextSelection(from: event) {
             return
         }
         let previous = readingDestination()
         super.mouseDown(with: event)
-        restoreHorizontalOrigin(pendingClickHorizontalOrigin)
+        restoreHorizontalOrigin(selectionController.mouse.horizontalOrigin)
         if clickedInternalLink, let navigationLink {
-            let generation = viewportNavigationGeneration
+            let generation = viewport.generation
             DispatchQueue.main.async { [weak self, weak navigationLink] in
                 guard let self, let navigationLink else { return }
                 self.reportInternalLinkNavigation(navigationLink, from: previous, generation: generation)
@@ -407,14 +289,7 @@ final class VellumPDFView: PDFView {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        isMouseSelectingText = true
-        pendingDoubleClickTextSelectionPoint = nil
-        didHandleDoubleClickTextSelectionMouseDown = false
-        didDragDuringCurrentMouseSequence = true
-        pendingClickHorizontalOrigin = nil
-        invalidatePendingViewportNavigation()
-        searchController?.markReaderNavigated()
-        endAIInteraction()
+        selectionController.prepareMouseTextSelectionDrag()
         super.mouseDragged(with: event)
     }
 
@@ -492,52 +367,17 @@ final class VellumPDFView: PDFView {
     }
 
     override func mouseUp(with event: NSEvent) {
-        let didHandleDoubleClickTextSelectionMouseDown = didHandleDoubleClickTextSelectionMouseDown
-        self.didHandleDoubleClickTextSelectionMouseDown = false
-        if !didHandleDoubleClickTextSelectionMouseDown {
+        let handledDoubleClick = selectionController.mouse.handledDoubleClick
+        self.selectionController.mouse.handledDoubleClick = false
+        if !handledDoubleClick {
             super.mouseUp(with: event)
         }
         finishMouseSelectionSequence()
     }
 
-    private func finishMouseSelectionSequence() {
-        let doubleClickPoint = pendingDoubleClickTextSelectionPoint
-        let clickHorizontalOrigin = pendingClickHorizontalOrigin
-        let isInitialPointerInteraction = !didCompleteInitialPointerInteraction
-        pendingDoubleClickTextSelectionPoint = nil
-        pendingClickHorizontalOrigin = nil
-        let shouldClearTransientSelection = !didDragDuringCurrentMouseSequence
-            && doubleClickPoint == nil
-            && isInitialPointerInteraction
-            && currentSelection?.string?.trimmingCharacters(in: .whitespacesAndNewlines).count == 1
-        let shouldRestoreHorizontalOrigin = !didDragDuringCurrentMouseSequence
-        didDragDuringCurrentMouseSequence = false
-        didCompleteInitialPointerInteraction = true
-        if shouldRestoreHorizontalOrigin {
-            DispatchQueue.main.async { [weak self] in
-                self?.restoreHorizontalOrigin(clickHorizontalOrigin)
-                if shouldClearTransientSelection {
-                    self?.clearSelection()
-                }
-            }
-        }
-        let completeSelection: @MainActor @Sendable () -> Void = { [weak self] in
-            guard let self else { return }
-            self.isMouseSelectingText = false
-            guard NSApp.isActive, let window = self.window, window.isKeyWindow, window.isVisible,
-                  !window.isMiniaturized, window.attachedSheet == nil else { return }
-            self.performDoubleClickActionIfNeeded(at: doubleClickPoint)
-        }
-        if doubleClickPoint != nil, AppPreferences.doubleClickAction() == .dictionary {
-            DispatchQueue.main.async(execute: completeSelection)
-        } else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: completeSelection)
-        }
-    }
-
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
-        if aiInteraction.hoveredAnnotation != nil {
+        if overlays.aiInteraction.hoveredAnnotation != nil {
             scheduleHoverPopoverHide()
         }
     }
@@ -587,561 +427,18 @@ final class VellumPDFView: PDFView {
         scrollView.verticalScrollElasticity = .automatic
         scrollView.usesPredominantAxisScrolling = true
         configuredPDFScrollView = scrollView
-        configureReaderStatePersistence(for: scrollView)
+        viewport.persistence.observe(scrollView, in: self)
     }
 
     func configurePDFScrollersIfNeeded() {
         guard let scrollView = pdfScrollView else { return }
         guard configuredPDFScrollView !== scrollView else {
-            configureReaderStatePersistence(for: scrollView)
+            viewport.persistence.observe(scrollView, in: self)
             return
         }
         configurePDFScrollers()
     }
 
-    private func configureReaderStatePersistence(for scrollView: NSScrollView) {
-        let clipView = scrollView.contentView
-        PDFNativeScrollBoundsConstraint.install(on: scrollView, for: self)
-        guard observedScrollClipView !== clipView else { return }
-
-        if let scrollBoundsObserver {
-            NotificationCenter.default.removeObserver(scrollBoundsObserver)
-        }
-        if let nativeScrollStartObserver {
-            NotificationCenter.default.removeObserver(nativeScrollStartObserver)
-        }
-        if let nativeScrollEndObserver {
-            NotificationCenter.default.removeObserver(nativeScrollEndObserver)
-        }
-
-        observedScrollClipView = clipView
-        observedReadingScrollOrigin = clipView.bounds.origin
-        clipView.postsBoundsChangedNotifications = true
-        scrollBoundsObserver = NotificationCenter.default.addObserver(
-            forName: NSView.boundsDidChangeNotification,
-            object: clipView,
-            queue: .main
-        ) { [weak self, weak clipView, weak scrollView] _ in
-            MainActor.assumeIsolated {
-                guard let self, let clipView, let scrollView else { return }
-                PDFNativeScrollBoundsConstraint.boundsDidChange(in: scrollView)
-                let event = NSApp?.currentEvent
-                var scrollHit: NSView?
-                if let event, [.leftMouseDown, .leftMouseDragged].contains(event.type),
-                   let scrollView = self.pdfScrollView {
-                    let point = scrollView.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
-                    scrollHit = scrollView.hitTest(point)
-                    while let hit = scrollHit, !(hit is NSScroller) { scrollHit = hit.superview }
-                }
-                let draggingContent = event?.type == .leftMouseDragged
-                    && ((self.isMouseSelectingText && self.didDragDuringCurrentMouseSequence) || scrollHit is NSScroller)
-                if scrollHit is NSScroller { self.stopZoomState() }
-                self.correctZoomEdgeIfNeeded(in: scrollView)
-                let moved = self.observedReadingScrollOrigin != clipView.bounds.origin
-                if moved { self.cancelWordJump() }
-                self.observedReadingScrollOrigin = clipView.bounds.origin
-                let userScrolling = self.window?.inLiveResize != true && self.pendingRestoreAction == nil
-                    && self.animationState.zoomTargetScale == nil
-                    && (self.animationState.scrollTargetOrigin != nil
-                        || event?.type == .scrollWheel || draggingContent)
-                self.searchController?.scheduleVisibleMatchRefresh()
-                self.updateSelectionEndpointOverlay()
-                self.scheduleReaderStateSave()
-                self.scheduleReadingPositionReport(userNavigated: moved && userScrolling)
-            }
-        }
-        nativeScrollStartObserver = NotificationCenter.default.addObserver(
-            forName: NSScrollView.willStartLiveScrollNotification,
-            object: scrollView,
-            queue: .main
-        ) { [weak scrollView] _ in
-            MainActor.assumeIsolated {
-                guard let scrollView else { return }
-                PDFNativeScrollBoundsConstraint.beginLiveScroll(in: scrollView)
-            }
-        }
-        nativeScrollEndObserver = NotificationCenter.default.addObserver(
-            forName: NSScrollView.didEndLiveScrollNotification,
-            object: scrollView,
-            queue: .main
-        ) { [weak scrollView] _ in
-            MainActor.assumeIsolated {
-                guard let scrollView else { return }
-                PDFNativeScrollBoundsConstraint.endLiveScroll(in: scrollView)
-            }
-        }
-    }
-
-    private func trackMouseTextSelection(from mouseDownEvent: NSEvent) -> Bool {
-        guard mouseDownEvent.clickCount == 1,
-              mouseDownEvent.modifierFlags.intersection([.command, .control, .option]).isEmpty,
-              let window,
-              linkAnnotation(at: convert(mouseDownEvent.locationInWindow, from: nil)) == nil,
-              let anchor = mouseTextSelectionEndpoint(
-                atWindowPoint: mouseDownEvent.locationInWindow,
-                nearestPage: false,
-                requiresCharacterHit: true
-              ) else {
-            return false
-        }
-
-        var didApplySelection = false
-        var didBeginDragSelection = false
-        var latestMouseLocation = mouseDownEvent.locationInWindow
-        let eventMask: NSEvent.EventTypeMask = [.leftMouseDragged, .leftMouseUp, .scrollWheel]
-        let dragThreshold: CGFloat = 3
-
-        while true {
-            guard let event = window.nextEvent(
-                matching: eventMask,
-                until: .distantFuture,
-                inMode: .eventTracking,
-                dequeue: true
-            ) else {
-                continue
-            }
-
-            switch event.type {
-            case .leftMouseDragged:
-                latestMouseLocation = event.locationInWindow
-                didBeginDragSelection = didBeginDragSelection
-                    || abs(latestMouseLocation.x - mouseDownEvent.locationInWindow.x) >= dragThreshold
-                    || abs(latestMouseLocation.y - mouseDownEvent.locationInWindow.y) >= dragThreshold
-
-                guard didBeginDragSelection else { continue }
-                prepareMouseTextSelectionDrag()
-                didApplySelection = updateMouseTextSelection(
-                    anchor: anchor,
-                    windowPoint: latestMouseLocation
-                ) || didApplySelection
-
-            case .scrollWheel:
-                latestMouseLocation = event.locationInWindow
-                didBeginDragSelection = true
-                prepareMouseTextSelectionDrag(cancelNativeScroll: false)
-                scrollPDFViewDuringMouseTextSelection(with: event)
-                didApplySelection = updateMouseTextSelection(
-                    anchor: anchor,
-                    windowPoint: latestMouseLocation
-                ) || didApplySelection
-
-            case .leftMouseUp:
-                if !didApplySelection {
-                    clearSelection()
-                    needsDisplay = true
-                }
-                finishMouseSelectionSequence()
-                return true
-
-            default:
-                continue
-            }
-        }
-    }
-
-    private func prepareMouseTextSelectionDrag(cancelNativeScroll: Bool = true) {
-        isMouseSelectingText = true
-        pendingDoubleClickTextSelectionPoint = nil
-        didHandleDoubleClickTextSelectionMouseDown = false
-        didDragDuringCurrentMouseSequence = true
-        pendingClickHorizontalOrigin = nil
-        invalidatePendingViewportNavigation(cancelNativeScroll: cancelNativeScroll)
-        searchController?.markReaderNavigated()
-        endAIInteraction()
-    }
-
-    @discardableResult
-    private func updateMouseTextSelection(
-        anchor: MouseTextSelectionEndpoint,
-        windowPoint: NSPoint
-    ) -> Bool {
-        guard let extent = mouseTextSelectionEndpoint(
-            atWindowPoint: windowPoint,
-            nearestPage: true,
-            requiresCharacterHit: false
-        ) else {
-            return false
-        }
-
-        return applyMouseTextSelection(anchor: anchor, extent: extent)
-    }
-
-    @discardableResult
-    func applyMouseTextSelection(anchor: MouseTextSelectionEndpoint, extent: MouseTextSelectionEndpoint) -> Bool {
-        guard let document,
-              let range = MouseTextSelectionEndpoint.selectionRange(anchor: anchor, extent: extent) else {
-            return false
-        }
-
-        let selection = PDFSelection(document: document)
-        for pageIndex in range.startPageIndex...range.endPageIndex {
-            guard let page = document.page(at: pageIndex) else { continue }
-            let start = pageIndex == range.startPageIndex ? range.start : 0
-            let end = pageIndex == range.endPageIndex ? range.end : page.numberOfCharacters
-            addPageSelection(page: page, start: start, end: end, to: selection)
-        }
-
-        guard !selection.pages.isEmpty else { return false }
-        setCurrentSelection(selection, animate: false)
-        let reversed = (extent.pageIndex, extent.lowerOffset) < (anchor.pageIndex, anchor.lowerOffset)
-        if var state = textSelectionState(pageStarts: textPageStarts(in: document)),
-           reversed != (state.extentOffset < state.anchorOffset) {
-            swap(&state.anchorOffset, &state.extentOffset)
-            swap(&state.anchorCaret, &state.extentCaret)
-            textSelectionNavigationState = state
-        }
-        needsDisplay = true
-        return true
-    }
-
-    private func mouseTextSelectionEndpoint(
-        atWindowPoint windowPoint: NSPoint,
-        nearestPage: Bool,
-        requiresCharacterHit: Bool
-    ) -> MouseTextSelectionEndpoint? {
-        guard let document else { return nil }
-
-        let pointInView = convert(windowPoint, from: nil)
-        guard nearestPage || bounds.insetBy(dx: -4, dy: -4).contains(pointInView),
-              let page = page(for: pointInView, nearest: nearestPage) else {
-            return nil
-        }
-
-        let pageIndex = document.index(for: page)
-        guard pageIndex != NSNotFound else { return nil }
-
-        let pointOnPage = convert(pointInView, to: page)
-        return mouseTextSelectionEndpoint(
-            on: page,
-            pageIndex: pageIndex,
-            pointOnPage: pointOnPage,
-            requiresCharacterHit: requiresCharacterHit
-        )
-    }
-
-    func mouseTextSelectionEndpoint(
-        on page: PDFPage,
-        pageIndex: Int,
-        pointOnPage: NSPoint,
-        requiresCharacterHit: Bool
-    ) -> MouseTextSelectionEndpoint? {
-        let characterCount = page.numberOfCharacters
-        guard characterCount > 0 else { return nil }
-
-        let lines = mouseTextSelectionLines(on: page, pageIndex: pageIndex)
-        if let characterEndpoint = mouseTextSelectionCharacterEndpoint(
-            pointOnPage: pointOnPage,
-            requiresCharacterHit: requiresCharacterHit,
-            lines: lines,
-            characterCount: characterCount
-        ) {
-            return characterEndpoint
-        }
-
-        if let line = mouseTextSelectionLine(at: pointOnPage, in: lines) {
-            if requiresCharacterHit {
-                guard mouseTextSelectionLine(line, contains: pointOnPage) else { return nil }
-            }
-
-            if let caret = targetCaret(in: line, preferredX: pointOnPage.x) {
-                let offset = min(max(caret.offset, 0), characterCount)
-                return MouseTextSelectionEndpoint(pageIndex: pageIndex, lowerOffset: offset, upperOffset: offset)
-            }
-        }
-
-        return nil
-    }
-
-    private func mouseTextSelectionCharacterEndpoint(
-        pointOnPage: NSPoint,
-        requiresCharacterHit: Bool,
-        lines: [VisualLine],
-        characterCount: Int
-    ) -> MouseTextSelectionEndpoint? {
-        guard let line = mouseTextSelectionLine(at: pointOnPage, in: lines) else { return nil }
-        if requiresCharacterHit {
-            guard mouseTextSelectionLine(line, contains: pointOnPage) else { return nil }
-        }
-
-        guard let character = mouseTextSelectionCharacter(at: pointOnPage, in: line) else {
-            return nil
-        }
-
-        let lowerOffset = min(max(character.sourceIndex, 0), characterCount)
-        let upperOffset = min(max(lowerOffset + 1, 0), characterCount)
-        return MouseTextSelectionEndpoint(pageIndex: line.pageIndex, lowerOffset: lowerOffset, upperOffset: upperOffset)
-    }
-
-    private func mouseTextSelectionLines(
-        on page: PDFPage,
-        pageIndex: Int
-    ) -> [VisualLine] {
-        if mouseTextSelectionCacheDocument !== document {
-            mouseTextSelectionCacheDocument = document
-            mouseTextSelectionLineCache.removeAllObjects()
-        }
-        let cacheKey = NSNumber(value: pageIndex)
-        let characterCount = page.numberOfCharacters
-        if let cached = mouseTextSelectionLineCache.object(forKey: cacheKey),
-           cached.page === page,
-           cached.characterCount == characterCount {
-            return cached.value
-        }
-
-        let pageText = page.string as NSString?
-        var characters: [VisualLineCharacter] = []
-        for pageCharacterIndex in 0..<page.numberOfCharacters {
-            guard !isNewlineCharacter(at: pageCharacterIndex, in: pageText),
-                  let characterSelection = page.selection(for: NSRange(location: pageCharacterIndex, length: 1)),
-                  characterSelection.string?.isEmpty == false else {
-                continue
-            }
-
-            let bounds = characterSelection.bounds(for: page)
-            guard bounds.width > 0, bounds.height > 0 else { continue }
-
-            characters.append(
-                VisualLineCharacter(
-                    sourceIndex: pageCharacterIndex,
-                    minX: bounds.minX,
-                    centerX: bounds.midX,
-                    maxX: bounds.maxX,
-                    centerY: bounds.midY,
-                    height: bounds.height
-                )
-            )
-        }
-
-        let lines = VisualLineGeometry.lines(for: characters, onPageAt: pageIndex)
-        mouseTextSelectionLineCache.setObject(
-            MouseTextSelectionCachedLines(page: page, characterCount: characterCount, value: lines),
-            forKey: cacheKey,
-            cost: lines.reduce(0) { $0 + $1.characters.count * 64 }
-        )
-        return lines
-    }
-
-    private func mouseTextSelectionCharacter(
-        at point: NSPoint,
-        in line: VisualLine
-    ) -> VisualLineCharacter? {
-        let candidates = line.characters.filter { character in
-            let rect = NSRect(
-                x: character.minX,
-                y: character.centerY - character.height / 2,
-                width: max(1, character.maxX - character.minX),
-                height: max(1, character.height)
-            ).insetBy(dx: -1.5, dy: -4)
-            return rect.contains(point)
-        }
-
-        return candidates.min { lhs, rhs in
-            let lhsDistance = abs(lhs.centerX - point.x)
-            let rhsDistance = abs(rhs.centerX - point.x)
-            if abs(lhsDistance - rhsDistance) > 0.5 {
-                return lhsDistance < rhsDistance
-            }
-
-            return lhs.sourceIndex < rhs.sourceIndex
-        }
-    }
-
-    private func mouseTextSelectionLine(
-        at point: NSPoint,
-        in lines: [VisualLine]
-    ) -> VisualLine? {
-        lines.min { lhs, rhs in
-            let lhsVerticalDistance = abs(lhs.midY - point.y)
-            let rhsVerticalDistance = abs(rhs.midY - point.y)
-            let verticalTolerance = max(2, max(averageCharacterHeight(in: lhs), averageCharacterHeight(in: rhs)) * 0.35)
-
-            if abs(lhsVerticalDistance - rhsVerticalDistance) > verticalTolerance {
-                return lhsVerticalDistance < rhsVerticalDistance
-            }
-
-            let lhsHorizontalDistance = lineDistanceToX(point.x, lhs)
-            let rhsHorizontalDistance = lineDistanceToX(point.x, rhs)
-            if abs(lhsHorizontalDistance - rhsHorizontalDistance) > 0.5 {
-                return lhsHorizontalDistance < rhsHorizontalDistance
-            }
-
-            return lhs.startOffset < rhs.startOffset
-        }
-    }
-
-    private func mouseTextSelectionLine(
-        _ line: VisualLine,
-        contains point: NSPoint
-    ) -> Bool {
-        guard let first = line.characters.first,
-              let last = line.characters.last else {
-            return false
-        }
-
-        let minY = line.characters.map { $0.centerY - $0.height / 2 }.min() ?? line.midY
-        let maxY = line.characters.map { $0.centerY + $0.height / 2 }.max() ?? line.midY
-        let verticalSlop = max(8, averageCharacterHeight(in: line) * 0.35)
-        let lineBounds = NSRect(
-            x: first.minX,
-            y: minY,
-            width: max(1, last.maxX - first.minX),
-            height: max(1, maxY - minY)
-        ).insetBy(dx: -8, dy: -verticalSlop)
-
-        return lineBounds.contains(point)
-    }
-
-    private func scrollPDFViewDuringMouseTextSelection(with event: NSEvent) {
-        guard let scrollView = pdfScrollView else { return }
-
-        let clipView = scrollView.contentView
-        let originBeforeScroll = clipView.bounds.origin
-        scrollView.scrollWheel(with: event)
-        if clipView.bounds.origin != originBeforeScroll {
-            scheduleReaderStateSave()
-            scheduleReadingPositionReport(userNavigated: true)
-        }
-    }
-
-    func scheduleReaderStateSave(delay: TimeInterval = 0.35) {
-        guard window != nil else { return }
-        readerStateSaveWorkItem?.cancel()
-
-        let workItem = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.appState?.saveActiveReaderState()
-            }
-        }
-        readerStateSaveWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
-    }
-
-    private func doubleClickTextSelectionPoint(for event: NSEvent) -> NSPoint? {
-        guard event.clickCount == 2,
-              event.modifierFlags.intersection([.command, .control, .option]).isEmpty else {
-            return nil
-        }
-
-        return convert(event.locationInWindow, from: nil)
-    }
-
-    private func clickHorizontalOriginToPreserve(for event: NSEvent) -> CGFloat? {
-        guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else {
-            return nil
-        }
-        guard event.clickCount == 2 || !didCompleteInitialPointerInteraction else { return nil }
-
-        let pointInView = convert(event.locationInWindow, from: nil)
-        guard linkAnnotation(at: pointInView) == nil else { return nil }
-
-        return currentHorizontalOrigin()
-    }
-
-    private func handleDoubleClickTextSelectionMouseDown(with event: NSEvent) -> Bool {
-        guard let pointInView = pendingDoubleClickTextSelectionPoint,
-              event.clickCount == 2,
-              linkAnnotation(at: pointInView) == nil,
-              let page = page(for: pointInView, nearest: false) else {
-            return false
-        }
-
-        let pointOnPage = convert(pointInView, to: page)
-        guard let selection = smartWordSelection(at: pointOnPage, on: page),
-              selection.string?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else {
-            return false
-        }
-
-        invalidatePendingViewportNavigation()
-        didHandleDoubleClickTextSelectionMouseDown = true
-        setCurrentSelection(selection, animate: false)
-        needsDisplay = true
-        restoreHorizontalOrigin(pendingClickHorizontalOrigin)
-        return true
-    }
-
-    @discardableResult
-    private func recordJumpSourceIfNeededForLinkClick(with event: NSEvent) -> Bool {
-        guard event.clickCount == 1 else { return false }
-
-        let pointInView = convert(event.locationInWindow, from: nil)
-        guard PDFLinkNavigation.shouldRecordJumpSource(for: linkAnnotation(at: pointInView)) else { return false }
-
-        recordJumpSource()
-        return true
-    }
-
-    private func linkAnnotation(at pointInView: NSPoint) -> PDFAnnotation? {
-        guard let page = page(for: pointInView, nearest: false) else { return nil }
-
-        let pointOnPage = convert(pointInView, to: page)
-        let annotation = page.annotation(at: pointOnPage)
-        return annotation?.type == "Link" ? annotation : nil
-    }
-
-    func performDoubleClickActionIfNeeded(at point: NSPoint?) {
-        guard let point,
-              appState == nil || appState?.activeReaderController === self,
-              aiInteraction.isActive == false,
-              !isDictionaryInteractionActive,
-              let selection = currentSelection,
-              selectionCovers(point, selection: selection),
-              selection.string?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else {
-            return
-        }
-
-        switch AppPreferences.doubleClickAction() {
-        case .dictionary:
-            vimLookupDictionary()
-        case .ai:
-            explainSelection()
-        case .none:
-            break
-        }
-    }
-
-    private func explainSelectedTextIfNeededForMiddleClick(with event: NSEvent) -> Bool {
-        let pointInView = convert(event.locationInWindow, from: nil)
-        let selection = currentSelection
-        let selectedText = selection?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        guard AIExplanationMouseTrigger.shouldExplainSelection(
-            eventType: event.type,
-            buttonNumber: event.buttonNumber,
-            clickCount: event.clickCount,
-            modifierFlags: event.modifierFlags,
-            isAIInteractionActive: aiInteraction.isActive,
-            hasSelectedText: selectedText?.isEmpty == false,
-            pointIsInsideSelection: selection.map { selectionCovers(pointInView, selection: $0) } ?? false
-        ) else {
-            return false
-        }
-
-        focus()
-        explainSelection()
-        return true
-    }
-
-    @objc private func openAIConversationFromContextMenu() {
-        focus()
-        vimStartAIConversation()
-    }
-
-    private func selectionCovers(_ pointInView: NSPoint, selection: PDFSelection) -> Bool {
-        guard let page = page(for: pointInView, nearest: false),
-              selection.pages.contains(page) else {
-            return false
-        }
-
-        let pointOnPage = convert(pointInView, to: page)
-        let lineSelections = selection.selectionsByLine()
-        let selections = lineSelections.isEmpty ? [selection] : lineSelections
-
-        return selections.contains { lineSelection in
-            lineSelection.pages.contains(page)
-                && lineSelection.bounds(for: page).insetBy(dx: -2, dy: -2).contains(pointOnPage)
-        }
-    }
 }
 
 extension VellumPDFView: ReaderController {}

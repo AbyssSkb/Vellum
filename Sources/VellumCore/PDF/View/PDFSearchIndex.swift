@@ -28,7 +28,7 @@ struct PDFSearchIndex {
         }
     }
 
-    private let anchor: Int
+    let anchor: Int
     private var before = Run()
     private var after = Run()
 
@@ -76,6 +76,16 @@ enum PDFSearchScanner {
     // PDFKit retains extracted text and glyph geometry on the document, even if
     // PDFPage.copy() is used. Drop each independent document after a bounded batch.
     static let batchSize = 16
+
+    static func previewPageScanOrder(pageCount: Int, anchorPageIndex: Int) -> [Int] {
+        guard pageCount > 0 else { return [] }
+        let anchor = min(max(anchorPageIndex, 0), pageCount - 1)
+        var order = [Int]()
+        order.reserveCapacity(pageCount)
+        order.append(contentsOf: anchor..<pageCount)
+        order.append(contentsOf: 0..<anchor)
+        return order
+    }
 
     @concurrent
     static func scan(
