@@ -246,11 +246,10 @@ struct PDFWordJumpTests {
 
     @Test(arguments: [0, 90, 180, 270]) @MainActor
     func linkHintsRespectPageCropAndRotation(rotation: Int) async throws {
-        let (window, view) = try await makeReader(pages: [[]])
+        let crop = NSRect(x: 100, y: 100, width: 400, height: 600)
+        let (window, view) = try await makeReader(pages: [[]], firstPageGeometry: (crop, rotation))
         defer { window.close() }
         let page = try #require(view.document?.page(at: 0))
-        page.setBounds(NSRect(x: 100, y: 100, width: 400, height: 600), for: .cropBox)
-        page.rotation = rotation
         view.displayBox = .cropBox
         view.scaleFactor = 0.45
         view.layoutDocumentView()
@@ -622,14 +621,13 @@ struct PDFWordJumpTests {
 
     @Test(arguments: [0, 90, 180, 270]) @MainActor
     func rotatedCroppedTargetsUseTheDisplayedPageGeometry(rotation: Int) async throws {
+        let crop = NSRect(x: 20, y: 30, width: 500, height: 700)
         let (window, view) = try await makeReader(pages: [[
             ("alpha", NSPoint(x: 100, y: 650)),
             ("beta", NSPoint(x: 100, y: 200))
-        ]])
+        ]], firstPageGeometry: (crop, rotation))
         defer { window.close() }
         let page = try #require(view.document?.page(at: 0))
-        page.setBounds(NSRect(x: 20, y: 30, width: 500, height: 700), for: .cropBox)
-        page.rotation = rotation
         view.displayBox = .cropBox
         view.scaleFactor = 0.45
         view.layoutDocumentView()
@@ -755,9 +753,16 @@ struct PDFWordJumpTests {
     }
 
     @MainActor
-    private func makeReader(pages: [[(String, NSPoint)]]) async throws -> (NSWindow, VellumPDFView) {
+    private func makeReader(pages: [[(String, NSPoint)]],
+                            firstPageGeometry: (crop: NSRect, rotation: Int)? = nil) async throws -> (NSWindow, VellumPDFView) {
         _ = NSApplication.shared
         let document = try makeTextPDF(pages: pages)
+        // Rotating a mounted page queues a PDFKit relayout that can outlive the test window.
+        if let geometry = firstPageGeometry {
+            let page = try #require(document.page(at: 0))
+            page.setBounds(geometry.crop, for: .cropBox)
+            page.rotation = geometry.rotation
+        }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 420),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
