@@ -242,13 +242,21 @@ struct DictionaryPaintReadinessTests {
                 if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
             }
         }
+        let app = NSApplication.shared
+        if app.activationPolicy() == .prohibited { app.setActivationPolicy(.accessory) }
         let view = DictionaryPopoverView()
         view.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
         let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = view
+        window.center()
+        app.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         defer { view.stop(); window.contentView = nil; window.close() }
+        view.layoutSubtreeIfNeeded()
+        try await waitForTestCondition("WebKit has a visible dictionary window", dispatchAppKitEvents: true) {
+            window.occlusionState.contains(.visible) && view.webView.window === window && !view.webView.visibleRect.isEmpty
+        }
         var styleAtReveal: String?
         var readyStateAtReveal: String?
         var fontsAtReveal: String?

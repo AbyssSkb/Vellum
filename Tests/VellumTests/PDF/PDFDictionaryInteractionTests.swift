@@ -845,8 +845,9 @@ struct PDFDictionaryInteractionTests {
         let window = DictionaryReaderTestWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = PDFReaderContainer(reader: view)
-        NSApp.activate(ignoringOtherApps: true)
+        window.center()
         window.makeKeyAndOrderFront(nil)
+        if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
         defer {
             view.dismissDictionaryPopover(restoreFocus: false)
             view.stopViewportMovement()
@@ -857,12 +858,14 @@ struct PDFDictionaryInteractionTests {
         }
         view.document = document
         view.layoutDocumentView()
+        // Do not start a lookup while AppKit is still delivering the previous
+        // fixture's focus changes. Those events dismiss a live dictionary.
+        try await waitForTestCondition("The dictionary reader is active and visible", dispatchAppKitEvents: true) {
+            NSApp.isActive && window.isKeyWindow && NSApp.keyWindow === window && window.occlusionState.contains(.visible)
+        }
         let text = try #require(page.string as NSString?)
         let selection = try #require(page.selection(for: text.range(of: "hello")))
         view.setCurrentSelection(selection, animate: false)
-        try await waitForTestCondition("The dictionary reader is active", dispatchAppKitEvents: true) {
-            NSApp.isActive && window.isKeyWindow
-        }
         try await body(window, view, page)
     }
 
