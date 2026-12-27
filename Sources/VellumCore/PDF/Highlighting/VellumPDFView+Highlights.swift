@@ -68,6 +68,8 @@ extension VellumPDFView {
 
         needsDisplay = true
         self.annotations.persist(Set(annotations.lazy.compactMap(\.page)), in: self)
+        clearSelection()
+        selectionController.navigation = nil
         dismissAIInteractionAndReturnToReader()
     }
 }

@@ -102,7 +102,7 @@ struct TabSwitcherInteractionTests {
 
         #expect(fixture.state.selectedTabID == nextTab.id)
         #expect(fixture.state.presentedReaderList != .tabs)
-        #expect(fixture.state.responderBeforeSwitcher == nil)
+        #expect(fixture.state.readerListOrigin == nil)
         #expect(field.window == nil)
         let newReaderHasFocus = fixture.window.firstResponder === nextReader
         #expect(newReaderHasFocus)
@@ -127,7 +127,7 @@ struct TabSwitcherInteractionTests {
 
         #expect(!fixture.state.hasOpenTabs)
         #expect(fixture.state.presentedReaderList != .tabs)
-        #expect(fixture.state.responderBeforeSwitcher == nil)
+        #expect(fixture.state.readerListOrigin == nil)
         #expect(field.window == nil)
         let releasedFocus = fixture.window.firstResponder !== editor
         #expect(releasedFocus)

@@ -59,7 +59,7 @@ extension AppState {
         keyboardController.cancelInput()
         documentPool.selectionChanged(in: self)
         if let list = presentedReaderList {
-            if list == .tabs, keepingTabSwitcherOpen || tabBeforeSwitcher == selectedTabID { return }
+            if list == .tabs, keepingTabSwitcherOpen || readerListOrigin?.tabID == selectedTabID { return }
             dismissReaderList(list)
         } else {
             focusActiveReaderSoon()
@@ -96,15 +96,10 @@ extension AppState {
         !hasBlockingReaderPresentation && readerWindow?.isKeyWindow != false
     }
 
-    func focusActiveReaderSoon(restoring responder: NSResponder? = nil, from sourceTabID: PDFTab.ID? = nil) {
-        let tabID = selectedTabID
+    func focusActiveReaderSoon(restoring origin: ReaderFocusBookmark? = nil) {
         // Release the list's field editor before the next keyboard event is routed.
-        if canFocusReaderContent, sourceTabID == tabID, let view = responder as? NSView,
-           let window = readerWindow, view.window === window,
-           !(view is PDFOutlineKeyView) || isOutlineVisible, window.makeFirstResponder(view) {
-            return
-        }
-        let prefersOutline = isOutlineVisible && (responder ?? readerWindow?.firstResponder) is PDFOutlineKeyView
+        if origin?.restore(in: readerWindow, state: self) == true { return }
+        let prefersOutline = isOutlineVisible && (origin?.responder ?? readerWindow?.firstResponder) is PDFOutlineKeyView
         queueReaderFocus { state in
             if prefersOutline, state.isOutlineVisible {
                 state.focusOutlineSidebar()
@@ -133,24 +128,14 @@ extension AppState {
         in window: NSWindow? = nil, allowsInactiveWindow: Bool = false,
         _ apply: @escaping (AppState) -> Void
     ) {
-        let tabID = selectedTabID
-        let documentID = selectedTab?.document.map(ObjectIdentifier.init)
-        let generation = readingFocusGeneration
-        let sourceReaderWindow = readerWindow
-        let sourceWindow = window ?? sourceReaderWindow
-        let initiatingResponder = sourceWindow?.firstResponder
-        DispatchQueue.main.async { [weak self, weak sourceReaderWindow, weak sourceWindow, weak initiatingResponder] in
-            guard let self, self.selectedTabID == tabID,
-                  self.selectedTab?.document.map(ObjectIdentifier.init) == documentID,
-                  self.readerWindow === sourceReaderWindow,
-                  self.readingFocusGeneration == generation,
-                  self.canFocusReaderContent || (allowsInactiveWindow && !self.hasBlockingReaderPresentation),
-                  allowsInactiveWindow || sourceWindow?.isKeyWindow != false,
-                  sourceWindow?.attachedSheet == nil else { return }
-            if let current = sourceWindow?.firstResponder as? NSView,
-               current !== initiatingResponder, current.window === sourceWindow {
-                return
-            }
+        let sourceWindow = window ?? readerWindow
+        let request = ReaderFocusRequest(
+            state: self, window: sourceWindow, tabID: selectedTabID,
+            documentID: selectedTab?.document.map(ObjectIdentifier.init), generation: readingFocusGeneration
+        )
+        DispatchQueue.main.async { [weak self, weak sourceWindow] in
+            guard let self, request.applies(to: self, in: sourceWindow),
+                  allowsInactiveWindow || (self.canFocusReaderContent && sourceWindow?.isKeyWindow != false) else { return }
             apply(self)
         }
     }

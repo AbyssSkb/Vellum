@@ -297,11 +297,11 @@ struct KeyboardControllerTests {
         #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "k", keyCode: 40)))
         #expect(controller.handleKeyEvent(keyEvent(.keyUp, key: "k", keyCode: 40)))
         #expect(delegate.commands == (hasSelection ? [] : [.scrollUp]))
-        #expect(delegate.reader.textSelectionKeys.contains("k"))
+        #expect(delegate.reader.textSelectionKeys.contains("k") == hasSelection)
     }
 
     @Test
-    func dictionaryOwnsKeysBeforeTextEditingAIAndReaderNavigation() {
+    func nativeEditorsPrecedeDictionaryAndDictionaryPrecedesReaderCommands() {
         let window = makeWindow()
         defer { window.close() }
         let editor = NSTextView()
@@ -317,6 +317,10 @@ struct KeyboardControllerTests {
         delegate.reader.aiKeyResult = true
         let event = WindowKeyboardEvent()
         event.targetWindow = window
+        event.key = "j"
+        #expect(!controller.routeKeyEvent(event))
+        #expect(delegate.reader.actions.isEmpty)
+        #expect(window.makeFirstResponder(nil))
 
         for key in ["j", "k", "\u{1b}"] {
             event.key = key
@@ -688,7 +692,7 @@ struct KeyboardControllerTests {
         event.key = "q"
         #expect(!controller.routeKeyEvent(event))
         #expect(!originalReader.isWordJumpActive)
-        #expect(originalReader.actions == [.aiKey, .beginWordJump, .cancelWordJump])
+        #expect(originalReader.actions == [.beginWordJump, .cancelWordJump])
         #expect(delegate.commands == [.beginWordJump])
     }
 
@@ -723,7 +727,7 @@ struct KeyboardControllerTests {
         event.key = "g"
         #expect(controller.routeKeyEvent(event))
         #expect(delegate.reader.isWordJumpActive)
-        #expect(delegate.reader.actions == [.aiKey, .beginWordJump, .aiKey, .wordJumpKey("g")])
+        #expect(delegate.reader.actions == [.beginWordJump, .wordJumpKey("g")])
     }
 
     @Test(arguments: [false, true], [NSApplication.willResignActiveNotification, NSWindow.didResignKeyNotification])
@@ -1203,8 +1207,8 @@ struct KeyboardControllerTests {
     func changingFirstResponderStopsContinuousScrolling() async throws {
         let window = makeWindow()
         defer { window.close() }
-        let first = NSTextView()
-        let second = NSTextView()
+        let first = KeyboardFocusView()
+        let second = KeyboardFocusView()
         window.contentView?.addSubview(first)
         window.contentView?.addSubview(second)
         #expect(window.makeFirstResponder(first))
@@ -1227,8 +1231,8 @@ struct KeyboardControllerTests {
     func pendingInputBelongsToItsStartingResponderAndReader(firstKey: String, changesReader: Bool) {
         let window = makeWindow()
         defer { window.close() }
-        let first = NSTextView()
-        let second = NSTextView()
+        let first = KeyboardFocusView()
+        let second = KeyboardFocusView()
         window.contentView?.addSubview(first)
         window.contentView?.addSubview(second)
         #expect(window.makeFirstResponder(first))
@@ -1628,12 +1632,15 @@ struct KeyboardControllerTests {
     }
 
     @Test(arguments: ["j", "Z"])
-    func conversationInputKeepsTypingAndEscapeDismissal(key: String) {
+    func conversationInputKeepsTypingAndEscapeDismissal(key: String) throws {
         let window = makeWindow()
         defer { window.close() }
         let reader = VellumPDFView(frame: window.contentView!.bounds)
         window.contentView = reader
         let overlay = NSView(frame: reader.bounds)
+        reader.document = try makeTextPDF(pages: [[("selection", NSPoint(x: 50, y: 600))]])
+        let page = try #require(reader.document?.page(at: 0))
+        reader.setCurrentSelection(page.selection(for: NSRange(location: 0, length: 9)), animate: false)
         let editor = NSTextView(frame: overlay.bounds)
         overlay.addSubview(editor)
         reader.addSubview(overlay)
@@ -1659,6 +1666,72 @@ struct KeyboardControllerTests {
         event.flags = []
         #expect(controller.routeKeyEvent(event))
         #expect(!reader.isAIInteractionActive)
+        #expect(reader.currentSelection?.string == "selection")
+    }
+
+    @Test(arguments: ["window", "selection", "search", "reference", "dictionary", "ai"])
+    func tabAndHeldMotionCannotCrossAnInteractionBoundary(_ change: String) async throws {
+        let window = makeWindow()
+        let replacement = makeWindow()
+        defer { window.close(); replacement.close() }
+        for key in ["\t", "j"] {
+            let controller = KeyboardController(tabPageOverviewDelay: 0.001, installsKeyMonitor: false,
+                                                notificationCenter: notificationCenter)
+            let delegate = RecordingKeyboardDelegate()
+            delegate.readerWindow = window
+            controller.delegate = delegate
+            let event = WindowKeyboardEvent()
+            event.targetWindow = window
+            event.key = key
+            event.physicalKeyCode = key == "\t" ? 48 : 38
+            try #require(controller.routeKeyEvent(event))
+            let before = delegate.commands
+            switch change {
+            case "window": delegate.readerWindow = replacement
+            case "selection": delegate.reader.hasNavigableTextSelection = true
+            case "search": delegate.reader.hasSearchTextTarget = true
+            case "reference": delegate.reader.isReferencePreviewActive = true
+            case "dictionary": delegate.reader.isDictionaryInteractionActive = true
+            default: delegate.reader.isAIInteractionActive = true
+            }
+            try await observeHeldKeyTimerTurns()
+            #expect(delegate.commands == before)
+            #expect(delegate.reader.actions.isEmpty)
+            #expect(!delegate.reader.isPageOverviewActive)
+            if key == "j" {
+                event.repeats = true
+                _ = controller.routeKeyEvent(event)
+                #expect(delegate.commands == before)
+                #expect(delegate.reader.actions.isEmpty)
+            }
+            event.eventType = .keyUp
+            _ = controller.routeKeyEvent(event)
+            #expect(delegate.focusSwitches == 0)
+        }
+    }
+
+    @Test
+    func replacingTheDocumentOnTheSameReaderInvalidatesAnArmedTab() throws {
+        let window = makeWindow()
+        defer { window.close() }
+        let reader = VellumPDFView(frame: window.contentView!.bounds)
+        window.contentView = reader
+        reader.document = PDFDocument()
+        let controller = KeyboardController(tabPageOverviewDelay: 10, installsKeyMonitor: false, notificationCenter: notificationCenter)
+        let delegate = RecordingKeyboardDelegate()
+        delegate.readerWindow = window
+        delegate.overrideReader = reader
+        controller.delegate = delegate
+        let event = WindowKeyboardEvent()
+        event.targetWindow = window
+        event.key = "\t"
+        event.physicalKeyCode = 48
+        try #require(controller.routeKeyEvent(event))
+        reader.document = PDFDocument()
+        event.eventType = .keyUp
+        #expect(!controller.routeKeyEvent(event))
+        #expect(delegate.focusSwitches == 0)
+        #expect(!reader.isPageOverviewActive)
     }
 
     private func makeWindow() -> NSWindow {
@@ -1869,7 +1942,11 @@ private final class RecordingKeyboardReaderController: ReaderController {
         return dictionaryKeyResult
     }
 
-    func handleTextSelectionKeyEvent(_ event: NSEvent) -> Bool { false }
+    func dismissSearch() -> Bool {
+        let active = hasSearchTextTarget
+        hasSearchTextTarget = false
+        return active
+    }
 
     func handleTextSelectionKey(_ rawKey: String, eventType: NSEvent.EventType) -> Bool {
         textSelectionKeys.append(rawKey)

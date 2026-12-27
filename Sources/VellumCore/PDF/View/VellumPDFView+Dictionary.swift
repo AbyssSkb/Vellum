@@ -2,6 +2,10 @@
 import PDFKit
 
 extension VellumPDFView {
+    var isWaitingForDictionary: Bool {
+        overlays.dictionaryAccessTask != nil || overlays.dictionaryAccessCompletion != nil
+    }
+
     var isDictionaryInteractionActive: Bool {
         overlays.dictionaryOverlay?.superview != nil
     }
@@ -34,6 +38,7 @@ extension VellumPDFView {
         if overlays.dictionaryTrail != nil { dismissDictionaryPopover(restoreFocus: false) }
 
         let document = document
+        overlays.dictionaryOrigin = ReaderFocusBookmark(window: window, state: appState)
         installDictionaryLifecycleObservers(observeFocus: false)
         overlays.dictionaryAccessTask = Task { [weak self, weak window] in
             for location in locations {
@@ -107,16 +112,17 @@ extension VellumPDFView {
     }
 
     func handleDictionaryKeyEvent(_ event: NSEvent) -> Bool {
-        guard isDictionaryInteractionActive else { return false }
-        let handled = overlays.dictionaryTrail?.handleKeyEvent(event) ?? false
-        if handled, event.type == .keyDown, event.charactersIgnoringModifiers == "\u{1b}",
-           !isDictionaryInteractionActive {
-            clearTextSelectionForVimNavigation()
+        if isWaitingForDictionary, event.charactersIgnoringModifiers == "\u{1b}" {
+            if event.type == .keyDown { dismissDictionaryPopover(restoreFocus: false) }
+            return true
         }
-        return handled
+        guard isDictionaryInteractionActive else { return false }
+        return overlays.dictionaryTrail?.handleKeyEvent(event) ?? false
     }
 
     func dismissDictionaryPopover(restoreFocus: Bool = true) {
+        let origin = overlays.dictionaryOrigin
+        overlays.dictionaryOrigin = nil
         overlays.cancelDictionaryAccess()
         overlays.dictionaryLifecycleObservers.forEach(NotificationCenter.default.removeObserver)
         overlays.dictionaryLifecycleObservers = []
@@ -126,7 +132,7 @@ extension VellumPDFView {
         overlays.dictionaryTrail = nil
         if let overlay = overlays.dictionaryOverlay, let responder = window?.firstResponder as? NSView,
            responder === overlay || responder.isDescendant(of: overlay) {
-            window?.makeFirstResponder(restoreFocus ? self : nil)
+            window?.makeFirstResponder(nil)
         }
         overlays.dictionaryOverlay?.removeFromSuperview()
         overlays.dictionaryOverlay = nil
@@ -135,7 +141,7 @@ extension VellumPDFView {
             overlays.dictionaryDismissMonitor = nil
         }
         updateSelectionEndpointOverlay()
-        if restoreFocus { focus() }
+        if restoreFocus { ReaderFocusBookmark.returnFromOverlay(origin, to: self) }
     }
 
     func updateDictionaryOverlayFrame() {

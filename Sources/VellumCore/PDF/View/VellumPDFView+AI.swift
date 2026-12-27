@@ -657,10 +657,9 @@ extension VellumPDFView {
     }
 
     func dismissAIInteractionAndReturnToReader() {
-        clearSelection()
-        selectionController.navigation = nil
+        let origin = overlays.aiOrigin
         endAIInteraction()
-        focus()
+        ReaderFocusBookmark.returnFromOverlay(origin, to: self)
     }
 
     func aiExplanationHistoryItems() -> [AIExplanationHistoryItem] {

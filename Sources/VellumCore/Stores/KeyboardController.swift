@@ -1,5 +1,4 @@
 @preconcurrency import AppKit
-import PDFKit
 
 @MainActor
 protocol KeyboardControllerDelegate: AnyObject {
@@ -30,31 +29,25 @@ final class KeyboardController {
         }
     }
 
-    private let tabPageOverviewDelay: TimeInterval
+    private let gallery: TabOverviewGesture
+    private var context: ReaderInputContext?
+    private var labelOrigin: ReaderFocusBookmark?
     private let installsKeyMonitor: Bool
     private let notificationCenter: NotificationCenter
     nonisolated(unsafe) private var keyMonitor: Any?
     private var vimInput = VimInputController()
     private var completedSequenceKeyCode: UInt16?
     private var readerPress: (code: UInt16, mapping: String?)?
+    private var cancelledRepeat: UInt16?
     nonisolated(unsafe) private var heldKeyTimer: Timer?
-    nonisolated(unsafe) private var tabPageOverviewTimer: Timer?
     nonisolated(unsafe) private var lifecycleObservers: [NSObjectProtocol] = []
-    private weak var inputWindow: NSWindow?
-    private weak var inputResponder: NSResponder?
-    private weak var inputReader: ReaderController?
-    private var tabPageOverviewArmed = false
-    private var tabPageOverviewActive = false
-    private weak var tabPageOverviewEntryResponder: NSResponder?
-    private var cancelledTabPageOverviewRelease = false
-    private weak var cancelledTabPageOverviewWindow: NSWindow?
 
     init(
         tabPageOverviewDelay: TimeInterval = 0.35,
         installsKeyMonitor: Bool = true,
         notificationCenter: NotificationCenter = .default
     ) {
-        self.tabPageOverviewDelay = tabPageOverviewDelay
+        gallery = TabOverviewGesture(delay: tabPageOverviewDelay)
         self.installsKeyMonitor = installsKeyMonitor
         self.notificationCenter = notificationCenter
         installLifecycleObservers()
@@ -68,166 +61,7 @@ final class KeyboardController {
             NSEvent.removeMonitor(keyMonitor)
         }
         heldKeyTimer?.invalidate()
-        tabPageOverviewTimer?.invalidate()
         lifecycleObservers.forEach(notificationCenter.removeObserver)
-    }
-
-    func handleKeyEvent(_ event: NSEvent) -> Bool {
-        if let reader = delegate?.activeReaderController, reader.isDictionaryInteractionActive {
-            cancelInput()
-            return reader.handleDictionaryKeyEvent(event)
-        }
-        if hasInputSequence, (!inputContextIsValid || event.window !== inputWindow) {
-            cancelInput()
-        }
-        if PDFReferenceController.focusDirection(for: event) != nil,
-           delegate?.activeReaderController?.handleReferencePreviewKey(event) == true {
-            stopHeldKeyTimer()
-            vimInput.clearPendingInput()
-            return true
-        }
-        if event.type == .keyDown, handleControlJump(event) {
-            return true
-        }
-
-        guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else {
-            cancelInput()
-            return false
-        }
-
-        guard var key = event.charactersIgnoringModifiers, !key.isEmpty else { return false }
-        if key == "\t", event.modifierFlags.contains(.shift) {
-            cancelInput()
-            return false
-        }
-        if event.type == .keyDown, !hasInputSequence {
-            inputWindow = event.window
-            inputResponder = event.window?.firstResponder
-            inputReader = delegate?.activeReaderController
-        }
-
-        defer {
-            if event.type == .keyUp, readerPress?.code == event.keyCode { readerPress = nil }
-        }
-        if completedSequenceKeyCode == event.keyCode {
-            if event.type == .keyUp {
-                self.completedSequenceKeyCode = nil
-                return true
-            }
-            if event.isARepeat { return true }
-        }
-        if event.type == .keyDown, !event.isARepeat {
-            completedSequenceKeyCode = nil
-        }
-
-        if inputReader?.isWordJumpActive == true {
-            if key == "\t", event.type == .keyDown {
-                inputReader?.cancelWordJump()
-            } else if key == "\u{1b}", event.type == .keyDown {
-                cancelInput()
-                return true
-            } else {
-                if event.type == .keyDown, !event.isARepeat {
-                    _ = inputReader?.handleWordJumpKey(event)
-                }
-                return true
-            }
-        }
-
-        if delegate?.activeReaderController?.handleReferencePreviewKey(event) == true {
-            stopHeldKeyTimer()
-            vimInput.clearPendingInput()
-            if event.type == .keyDown, !event.isARepeat, ["p", "x", "\u{1b}", "\r", "\n"].contains(key) {
-                completedSequenceKeyCode = event.keyCode
-            }
-            return true
-        }
-
-        if handleTabPageOverviewKey(key, event: event) {
-            return true
-        }
-
-        if tabPageOverviewActive {
-            return true
-        }
-
-        // Bind only reader input, after modal interactions have seen the original event.
-        // Keep the mapping from key-down even if Shift changes before the release.
-        if event.type == .keyDown, !event.isARepeat || readerPress?.code != event.keyCode {
-            readerPress = (event.keyCode, keyBindings.mappings[key])
-        }
-        if let press = readerPress, press.code == event.keyCode, let target = press.mapping {
-            if target == ReaderKeyBindings.disabled {
-                if event.type == .keyDown, !event.isARepeat {
-                    stopHeldKeyTimer()
-                    vimInput.clearPendingInput()
-                }
-                return true
-            }
-            if let command = ReaderKeyBindings.sequenceCommand(for: target) {
-                if event.type == .keyDown, !event.isARepeat {
-                    _ = applyVimInputAction(vimInput.handleGCommand(command))
-                    completedSequenceKeyCode = event.keyCode
-                }
-                return true
-            }
-            key = target
-        }
-
-        if key == "K" {
-            stopHeldKeyTimer()
-            vimInput.clearPendingInput()
-            if event.type == .keyDown, !event.isARepeat {
-                _ = applyVimInputAction(.command(.lookupDictionary))
-                completedSequenceKeyCode = event.keyCode
-            }
-            return true
-        }
-
-        if key == "\u{1b}", event.type == .keyDown,
-           vimInput.state.pendingKey != nil || !vimInput.state.numericPrefix.isEmpty {
-            stopHeldKeyTimer()
-            vimInput.clearPendingInput()
-            return true
-        }
-
-        if key == "o", let reader = delegate?.activeReaderController, reader.hasNavigableTextSelection {
-            if event.type == .keyDown, !event.isARepeat {
-                stopHeldKeyTimer()
-                vimInput.clearPendingInput()
-                _ = reader.vimSwapTextSelectionEndpoint()
-                completedSequenceKeyCode = event.keyCode
-            }
-            return true
-        }
-
-        if event.type == .keyDown, !vimInput.state.numericPrefix.isEmpty,
-           key != "H", key != "L", ["h", "j", "k", "l", "w", "b", "e", "^", "$"].contains(key.lowercased()),
-           let reader = delegate?.activeReaderController, reader.hasNavigableTextSelection {
-            let count = vimInput.consumeRepeatCount()
-            if reader.handleTextSelectionKey(key, eventType: event.type, count: count) {
-                stopHeldKeyTimer()
-                completedSequenceKeyCode = event.keyCode
-                return true
-            }
-        }
-
-        if key != "H", key != "L",
-           delegate?.activeReaderController?.handleTextSelectionKey(key, eventType: event.type) == true {
-            stopHeldKeyTimer()
-            vimInput.clearPendingInput()
-            return true
-        }
-
-        switch event.type {
-        case .keyDown:
-            return handleKeyDown(key, event: event)
-        case .keyUp:
-            guard readerPress?.code == event.keyCode else { return false }
-            return handleKeyUp(key)
-        default:
-            return false
-        }
     }
 
     // MARK: - Monitor Installation
@@ -271,83 +105,205 @@ final class KeyboardController {
               window.isVisible,
               window.attachedSheet == nil,
               !(window is NSPanel) else {
-            cancelInput()
+            abandonSequence()
             return false
         }
+        return handleKeyEvent(event, allowsOutlineGlobalCommands: allowsOutlineGlobalCommands)
+    }
 
-        if delegate?.activeReaderController?.isDictionaryInteractionActive == true {
-            return handleKeyEvent(event)
+    func handleKeyEvent(_ event: NSEvent, allowsOutlineGlobalCommands: Bool = false) -> Bool {
+        let reader = delegate?.activeReaderController
+        var stack = ReaderInteractionStack(reader: reader, responder: event.window?.firstResponder)
+        if hasInputSequence, context?.window !== event.window || context?.matches(delegate, current: stack) != true {
+            abandonSequence()
+            if event.type == .keyDown, event.isARepeat { return !stack.contains(.nativeInput) }
+            stack = ReaderInteractionStack(reader: reader, responder: event.window?.firstResponder)
+        }
+        if event.type == .keyDown, cancelledRepeat == event.keyCode {
+            if event.isARepeat { return !stack.contains(.nativeInput) }
+            cancelledRepeat = nil
+        }
+        var key = event.charactersIgnoringModifiers ?? ""
+        let plainTab = key == "\t" && event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
+        if event.type == .keyDown, !hasInputSequence {
+            context = ReaderInputContext(window: event.window, delegate: delegate, stack: stack)
+        }
+        if gallery.inProgress || plainTab { stack.include(.gallery) }
+        if vimInput.state.pendingKey != nil || !vimInput.state.numericPrefix.isEmpty { stack.include(.prefix) }
+        defer {
+            if event.type == .keyUp, readerPress?.code == event.keyCode { readerPress = nil }
+            if event.type == .keyUp, cancelledRepeat == event.keyCode { cancelledRepeat = nil }
         }
 
-        if let responder = window.firstResponder,
-           (responder is NSTextView || responder is NSTextField) && !responderIsInsideAIOverlay(responder) {
-            cancelInput()
-            return false
+        for mode in stack {
+            switch mode {
+            case .nativeInput:
+                abandonSequence()
+                return false
+            case .dictionary, .ai:
+                abandonSequence()
+                if key == "\u{1b}", event.type == .keyDown, event.isARepeat { return true }
+                return mode == .dictionary ? reader?.handleDictionaryKeyEvent(event) == true
+                    : reader?.handleAIKeyEvent(event) == true
+            case .shortcuts:
+                if stack.contains(.reference), PDFReferenceController.focusDirection(for: event) != nil,
+                   reader?.handleReferencePreviewKey(event) == true {
+                    clearMotion()
+                    return true
+                }
+                if event.type == .keyDown, handleControlJump(event) { return true }
+                guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+                      key != "\t" || plainTab else { cancelInput(); return false }
+                guard !key.isEmpty else { return false }
+                if consumesCompletedPress(event) { return true }
+                // The outline owns its own prefix. Handling its repeat here
+                // would clear that prefix before the outline could ignore it.
+                if key == "\u{1b}", event.type == .keyDown, event.isARepeat {
+                    return gallery.inProgress || !stack.contains(.outline)
+                }
+            case .labels:
+                if plainTab, event.type == .keyDown {
+                    reader?.cancelWordJump()
+                    labelOrigin = nil
+                    context?.acceptTransition()
+                    continue
+                }
+                if event.type == .keyDown, !event.isARepeat {
+                    if key == "\u{1b}" {
+                        reader?.cancelWordJump()
+                        labelOrigin?.restore(in: event.window, state: delegate as? AppState)
+                    } else {
+                        _ = reader?.handleWordJumpKey(event)
+                    }
+                    if reader?.isWordJumpActive != true { labelOrigin = nil }
+                    context?.acceptTransition()
+                }
+                return true
+            case .reference:
+                if reader?.handleReferencePreviewKey(event) == true {
+                    clearMotion()
+                    if event.type == .keyDown, !event.isARepeat, ["p", "x", "\u{1b}", "\r", "\n"].contains(key) {
+                        completedSequenceKeyCode = event.keyCode
+                        context?.acceptTransition()
+                    }
+                    return true
+                }
+            case .gallery:
+                clearMotion()
+                return gallery.handle(key, event: event, delegate: delegate) { [weak self] in
+                    guard let self else { return }
+                    guard self.context?.matches(self.delegate) == true else { self.abandonSequence(); return }
+                    if self.gallery.begin() { self.context?.acceptTransition() }
+                }
+            case .outline:
+                clearMotion()
+                return allowsOutlineGlobalCommands && handleOutlineCommand(key, event: event)
+            case .bindings:
+                if resolveBinding(&key, event: event) { return true }
+            case .prefix:
+                if key == "\u{1b}", event.type == .keyDown { clearMotion(); return true }
+            case .dictionaryLookup:
+                if key == "\u{1b}" { return reader?.handleDictionaryKeyEvent(event) == true }
+            case .selection:
+                if handleVisualKey(key, event: event) { return true }
+            case .search:
+                if key == "\u{1b}" { return event.type == .keyUp || reader?.dismissSearch() == true }
+            case .normal:
+                switch event.type {
+                case .keyDown: return handleKeyDown(key, event: event)
+                case .keyUp: return readerPress?.code == event.keyCode && handleKeyUp(key)
+                default: return false
+                }
+            }
+        }
+        return false
+    }
+
+    private func consumesCompletedPress(_ event: NSEvent) -> Bool {
+        if completedSequenceKeyCode == event.keyCode {
+            if event.type == .keyUp {
+                completedSequenceKeyCode = nil
+                return true
+            }
+            if event.isARepeat { return true }
+        }
+        if event.type == .keyDown, !event.isARepeat { completedSequenceKeyCode = nil }
+        return false
+    }
+
+    private func handleOutlineCommand(_ key: String, event: NSEvent) -> Bool {
+        guard event.type == .keyDown,
+              ["o", "O", "T", "Z", "K", "H", "L", "x", "X", "/", "A", "I", "M", "[", "]", "n", "N"].contains(key)
+        else { return false }
+        return applyVimInputAction(vimInput.handleKeyDown(
+            key, isRepeat: event.isARepeat, hasNavigableTextSelection: false, hasTextActionTarget: false
+        ))
+    }
+
+    private func resolveBinding(_ key: inout String, event: NSEvent) -> Bool {
+        // Bind only reader input, after modal interactions have seen the original event.
+        // Keep the mapping from key-down even if Shift changes before the release.
+        if event.type == .keyDown, !event.isARepeat || readerPress?.code != event.keyCode {
+            readerPress = (event.keyCode, keyBindings.mappings[key])
+        }
+        if let press = readerPress, press.code == event.keyCode, let target = press.mapping {
+            if target == ReaderKeyBindings.disabled {
+                if event.type == .keyDown, !event.isARepeat {
+                    stopHeldKeyTimer()
+                    vimInput.clearPendingInput()
+                }
+                return true
+            }
+            if let command = ReaderKeyBindings.sequenceCommand(for: target) {
+                if event.type == .keyDown, !event.isARepeat {
+                    _ = applyVimInputAction(vimInput.handleGCommand(command))
+                    completedSequenceKeyCode = event.keyCode
+                }
+                return true
+            }
+            key = target
         }
 
-        if hasInputSequence, (!inputContextIsValid || window !== inputWindow) {
-            cancelInput()
+        if key == "K" {
+            stopHeldKeyTimer()
+            vimInput.clearPendingInput()
+            if event.type == .keyDown, !event.isARepeat {
+                _ = applyVimInputAction(.command(.lookupDictionary))
+                completedSequenceKeyCode = event.keyCode
+            }
+            return true
         }
+        return false
+    }
 
-        if event.charactersIgnoringModifiers == "\t", event.modifierFlags.contains(.shift) {
-            cancelInput()
-            return false
-        }
-
-        let isPlainTab = event.charactersIgnoringModifiers == "\t"
-            && event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
-        if tabPageOverviewArmed || tabPageOverviewActive
-            || (isPlainTab && delegate?.activeReaderController?.isAIInteractionActive != true
-                && !responderIsInsideAIExplanation(window.firstResponder)) {
-            return handleKeyEvent(event)
-        }
-
-        if window.firstResponder is PDFOutlineKeyView {
-            cancelInput()
-            if event.type == .keyDown, handleControlJump(event) { return true }
-            guard allowsOutlineGlobalCommands,
-                  event.type == .keyDown,
-                  event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
-                  let key = event.charactersIgnoringModifiers,
-                  ["o", "O", "T", "Z", "K", "H", "L", "x", "X", "/", "A", "I", "M", "[", "]", "n", "N"].contains(key) else { return false }
-            return applyVimInputAction(vimInput.handleKeyDown(
-                key, isRepeat: event.isARepeat, hasNavigableTextSelection: false, hasTextActionTarget: false
-            ))
-        }
-
-        if delegate?.activeReaderController?.handleAIKeyEvent(event) == true {
-            cancelInput()
+    private func handleVisualKey(_ key: String, event: NSEvent) -> Bool {
+        if key == "o", let reader = delegate?.activeReaderController, reader.hasNavigableTextSelection {
+            if event.type == .keyDown, !event.isARepeat {
+                stopHeldKeyTimer()
+                vimInput.clearPendingInput()
+                _ = reader.vimSwapTextSelectionEndpoint()
+                completedSequenceKeyCode = event.keyCode
+            }
             return true
         }
 
-        guard delegate?.activeReaderController?.isAIInteractionActive != true,
-              !responderIsInsideAIExplanation(window.firstResponder) else {
-            cancelInput()
-            return false
-        }
-
-        return handleKeyEvent(event)
-    }
-
-    private func responderIsInsideAIOverlay(_ responder: NSResponder) -> Bool {
-        guard let reader = delegate?.activeReaderController as? VellumPDFView,
-              let view = responder as? NSView else { return false }
-        return [reader.overlays.aiInteraction.conversationOverlay, reader.overlays.aiInteraction.explanationOverlay]
-            .compactMap { $0 }
-            .contains { view === $0 || view.isDescendant(of: $0) }
-    }
-
-    private func responderIsInsideAIExplanation(_ responder: NSResponder?) -> Bool {
-        guard let view = responder as? NSView else { return false }
-
-        var current: NSView? = view
-        while let candidate = current {
-            if candidate is AIExplanationWebView {
+        if event.type == .keyDown, !vimInput.state.numericPrefix.isEmpty,
+           key != "H", key != "L", ["h", "j", "k", "l", "w", "b", "e", "^", "$"].contains(key.lowercased()),
+           let reader = delegate?.activeReaderController, reader.hasNavigableTextSelection {
+            let count = vimInput.consumeRepeatCount()
+            if reader.handleTextSelectionKey(key, eventType: event.type, count: count) {
+                stopHeldKeyTimer()
+                completedSequenceKeyCode = event.keyCode
                 return true
             }
-            current = candidate.superview
         }
 
+        if key != "H", key != "L",
+           delegate?.activeReaderController?.handleTextSelectionKey(key, eventType: event.type) == true {
+            stopHeldKeyTimer()
+            vimInput.clearPendingInput()
+            return true
+        }
         return false
     }
 
@@ -414,129 +370,6 @@ final class KeyboardController {
         applyVimInputAction(vimInput.handleKeyUp(key))
     }
 
-    // MARK: - Tab Page Overview
-
-    private func handleTabPageOverviewKey(_ key: String, event: NSEvent) -> Bool {
-        if key == "\u{1b}", event.type == .keyDown,
-           tabPageOverviewArmed || tabPageOverviewActive {
-            let window = inputWindow
-            let responder = tabPageOverviewEntryResponder
-            let canRestoreFocus = inputContextIsValid
-            cancelInput()
-            cancelledTabPageOverviewRelease = true
-            cancelledTabPageOverviewWindow = window
-            if canRestoreFocus, let responder,
-               (responder as? NSView)?.window === window {
-                window?.makeFirstResponder(responder)
-            }
-            return true
-        }
-        if key == "\t" {
-            switch event.type {
-            case .keyDown:
-                if !event.isARepeat {
-                    cancelledTabPageOverviewRelease = false
-                    cancelledTabPageOverviewWindow = nil
-                }
-                return handleTabPageOverviewKeyDown(isRepeat: event.isARepeat)
-            case .keyUp:
-                if cancelledTabPageOverviewRelease {
-                    cancelledTabPageOverviewRelease = false
-                    let ownsRelease = event.window === cancelledTabPageOverviewWindow
-                    cancelledTabPageOverviewWindow = nil
-                    return ownsRelease
-                }
-                return handleTabPageOverviewKeyUp()
-            default:
-                return false
-            }
-        }
-
-        guard tabPageOverviewArmed || tabPageOverviewActive else { return false }
-        guard let navigation = tabPageOverviewNavigation(for: key) else { return true }
-
-        if event.type == .keyDown {
-            if !tabPageOverviewActive { activateTabPageOverview() }
-            if tabPageOverviewActive { _ = inputReader?.movePageOverview(navigation) }
-        }
-        return event.type == .keyDown || event.type == .keyUp
-    }
-
-    private func handleTabPageOverviewKeyDown(isRepeat: Bool) -> Bool {
-        guard !isRepeat else { return true }
-
-        stopHeldKeyTimer()
-        vimInput.clearPendingInput()
-
-        guard !tabPageOverviewArmed, !tabPageOverviewActive else { return true }
-        tabPageOverviewArmed = true
-        tabPageOverviewEntryResponder = inputResponder
-
-        let timer = Timer(timeInterval: tabPageOverviewDelay, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.activateTabPageOverview()
-            }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        tabPageOverviewTimer = timer
-        return true
-    }
-
-    private func handleTabPageOverviewKeyUp() -> Bool {
-        tabPageOverviewTimer?.invalidate()
-        tabPageOverviewTimer = nil
-
-        if tabPageOverviewActive {
-            tabPageOverviewActive = false
-            tabPageOverviewArmed = false
-            inputReader?.finishPageOverview()
-            delegate?.focusReaderContent()
-            tabPageOverviewEntryResponder = nil
-            return true
-        }
-
-        if tabPageOverviewArmed {
-            tabPageOverviewArmed = false
-            delegate?.switchReadingFocus()
-            tabPageOverviewEntryResponder = nil
-            return true
-        }
-
-        return false
-    }
-
-    private func activateTabPageOverview() {
-        tabPageOverviewTimer?.invalidate()
-        tabPageOverviewTimer = nil
-        guard tabPageOverviewArmed else { return }
-        guard inputContextIsValid else {
-            cancelInput()
-            return
-        }
-        guard inputReader?.beginPageOverview() == true else {
-            tabPageOverviewArmed = false
-            tabPageOverviewEntryResponder = nil
-            return
-        }
-        tabPageOverviewActive = true
-        inputResponder = inputWindow?.firstResponder
-    }
-
-    private func tabPageOverviewNavigation(for key: String) -> PageOverviewNavigation? {
-        switch key.lowercased() {
-        case "h":
-            return .previous
-        case "l":
-            return .next
-        case "k":
-            return .previousRow
-        case "j":
-            return .nextRow
-        default:
-            return nil
-        }
-    }
-
     // MARK: - Held Key Timer
 
     private func ensureHeldKeyTimer() {
@@ -549,8 +382,8 @@ final class KeyboardController {
             }
 
             MainActor.assumeIsolated {
-                guard self.vimInput.heldKey != nil, self.inputContextIsValid else {
-                    self.cancelInput()
+                guard self.vimInput.heldKey != nil, self.context?.matches(self.delegate) == true else {
+                    self.abandonSequence()
                     return
                 }
                 self.performContinuousKey(self.vimInput.heldKey)
@@ -566,44 +399,34 @@ final class KeyboardController {
         vimInput.clearHeldKey()
     }
 
-    private var inputContextIsValid: Bool {
-        NSApp?.modalWindow == nil
-            && delegate?.hasBlockingReaderPresentation != true
-            && delegate?.activeReaderController?.isAIInteractionActive != true
-            && delegate?.activeReaderController?.isDictionaryInteractionActive != true
-            && delegate?.activeReaderController === inputReader
-            && inputWindow?.attachedSheet == nil
-            && (inputWindow == nil || inputWindow?.isVisible == true)
-            && (inputWindow == nil || inputWindow?.firstResponder === inputResponder)
+    private var hasInputSequence: Bool {
+        vimInput.state.pendingKey != nil || !vimInput.state.numericPrefix.isEmpty || vimInput.heldKey != nil
+            || completedSequenceKeyCode != nil || gallery.inProgress || context?.stack.contains(.labels) == true
     }
 
-    private var hasInputSequence: Bool {
-        vimInput.state.pendingKey != nil || !vimInput.state.numericPrefix.isEmpty
-            || vimInput.heldKey != nil || completedSequenceKeyCode != nil || tabPageOverviewArmed || tabPageOverviewActive
-            || inputReader?.isWordJumpActive == true
+    private func clearMotion() {
+        stopHeldKeyTimer()
+        vimInput.clearPendingInput()
+    }
+
+    // Stale input may only cancel UI that belonged to the captured reader.
+    private func abandonSequence() {
+        let previous = context
+        context = nil
+        labelOrigin = nil
+        clearMotion()
+        completedSequenceKeyCode = nil
+        if let readerPress { cancelledRepeat = readerPress.code }
+        readerPress = nil
+        gallery.cancel()
+        if previous?.stack.contains(.labels) == true { previous?.reader?.cancelWordJump() }
+        if previous?.stack.contains(.reference) == true { previous?.reader?.cancelLinkPreview() }
     }
 
     func cancelInput() {
-        inputReader?.cancelWordJump()
-        inputReader?.cancelLinkPreview()
-        if delegate?.activeReaderController !== inputReader {
-            delegate?.activeReaderController?.cancelLinkPreview()
-        }
-        stopHeldKeyTimer()
-        vimInput.clearPendingInput()
-        completedSequenceKeyCode = nil
-        readerPress = nil
-        tabPageOverviewTimer?.invalidate()
-        tabPageOverviewTimer = nil
-        tabPageOverviewArmed = false
-        if tabPageOverviewActive {
-            tabPageOverviewActive = false
-            inputReader?.cancelPageOverview()
-        }
-        inputWindow = nil
-        inputResponder = nil
-        inputReader = nil
-        tabPageOverviewEntryResponder = nil
+        abandonSequence()
+        delegate?.activeReaderController?.cancelWordJump()
+        delegate?.activeReaderController?.cancelLinkPreview()
     }
 
     // MARK: - Vim Input Dispatch
@@ -611,7 +434,8 @@ final class KeyboardController {
     private func performContinuousKey(_ key: String?) {
         guard let key else { return }
 
-        if delegate?.activeReaderController?.handleTextSelectionKey(key, eventType: .keyDown) == true {
+        if context?.stack.contains(.selection) == true,
+           delegate?.activeReaderController?.handleTextSelectionKey(key, eventType: .keyDown) == true {
             return
         }
 
@@ -628,13 +452,15 @@ final class KeyboardController {
             return true
         case .command(let command):
             stopHeldKeyTimer()
-            if command == .lookupDictionary {
-                inputWindow = delegate?.readerWindow ?? inputWindow
-                inputReader = delegate?.activeReaderController
+            let entersLabels = command == .beginWordJump || command == .beginLinkJump
+                || command == .beginLinkPreview || command == .lookupDictionary
+            if entersLabels {
+                labelOrigin = ReaderFocusBookmark(window: context?.window, state: delegate as? AppState)
             }
             delegate?.handleVimCommand(command)
-            if command == .beginWordJump || command == .beginLinkJump || command == .beginLinkPreview || command == .lookupDictionary {
-                inputResponder = inputWindow?.firstResponder
+            if entersLabels {
+                context?.acceptTransition()
+                if context?.reader?.isWordJumpActive != true { labelOrigin = nil }
             }
             return true
         case .continuousKey(let key):

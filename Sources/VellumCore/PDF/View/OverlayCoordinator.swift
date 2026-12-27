@@ -4,6 +4,8 @@ import PDFKit
 @MainActor
 final class OverlayCoordinator {
     let aiInteraction = AIInteractionState()
+    var aiOrigin: ReaderFocusBookmark?
+    var dictionaryOrigin: ReaderFocusBookmark?
     var pageOverviewController: PageOverviewController? {
         didSet {
             let reader = (pageOverviewController ?? oldValue)?.overlay.superview as? VellumPDFView
@@ -62,9 +64,11 @@ final class OverlayCoordinator {
     }
 
     func prepareForAI(in reader: VellumPDFView) -> Bool {
-        guard reader.window != nil else { return false }
+        guard let window = reader.window else { return false }
+        let origin = aiOrigin ?? ReaderFocusBookmark(window: window, state: reader.appState)
         reader.endAIInteraction()
         reader.dismissDictionaryPopover(restoreFocus: false)
+        aiOrigin = origin
         return true
     }
 
@@ -104,7 +108,6 @@ final class OverlayCoordinator {
         reader.cancelLinkPreview()
         reader.beginInteractionAtReadingPosition()
         prepareForReadingOverlay(in: reader)
-        _ = reader.searchController?.handleEscape()
         reader.focus()
         if wordJumpController == nil { wordJumpController = PDFWordJumpController(pdfView: reader) }
         wordJumpController?.begin(mode: mode, document: document)

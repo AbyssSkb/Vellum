@@ -108,16 +108,6 @@ final class VellumPDFView: PDFView {
         document?.documentURL?.standardizedFileURL.path
     }
 
-    func handleTextSelectionKeyEvent(_ event: NSEvent) -> Bool {
-        guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
-              let rawKey = event.charactersIgnoringModifiers,
-              !rawKey.isEmpty else {
-            return false
-        }
-
-        return handleTextSelectionKey(rawKey, eventType: event.type)
-    }
-
     func handleTextSelectionKey(_ rawKey: String, eventType: NSEvent.EventType) -> Bool {
         handleTextSelectionKey(rawKey, eventType: eventType, count: 1)
     }
@@ -127,21 +117,10 @@ final class VellumPDFView: PDFView {
         let key = rawKey.lowercased()
 
         if key == "\u{1b}" {
-            let canHandleSearchEscape = searchController?.canHandleEscape == true
-            guard hasAnyTextSelection || canHandleSearchEscape else { return false }
-            if eventType == .keyDown {
-                if overlays.dictionaryAccessTask != nil || overlays.dictionaryAccessCompletion != nil {
-                    dismissDictionaryPopover(restoreFocus: false)
-                }
-                if hasAnyTextSelection {
-                    clearTextSelectionForVimNavigation()
-                } else if searchController?.handleEscape() == true {
-                    focus()
-                }
-            }
+            guard hasAnyTextSelection else { return false }
+            if eventType == .keyDown { clearTextSelectionForVimNavigation() }
             return true
         }
-
         guard Self.textSelectionNavigationKeys.contains(key), hasNavigableTextSelection else { return false }
 
         switch eventType {

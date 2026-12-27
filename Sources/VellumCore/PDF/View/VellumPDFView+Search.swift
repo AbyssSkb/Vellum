@@ -2,6 +2,10 @@
 @preconcurrency import PDFKit
 
 extension VellumPDFView {
+    var isSearchInteractionActive: Bool { searchController?.canHandleEscape == true }
+
+    func dismissSearch() -> Bool { searchController?.handleEscape() == true }
+
     func beginSearchCommand() {
         guard document != nil else { return }
 
@@ -64,7 +68,7 @@ final class PDFSearchController {
 
     private let engine: PDFSearchEngine
     private weak var pdfView: VellumPDFView?
-    private weak var returnFocusView: NSView?
+    private var returnFocus: ReaderFocusBookmark?
     private var overlay: SearchCommandOverlayView?
     // Page and range stay stable when a later batch inserts hits before the anchor.
     private var materializedSelections: [SearchTextMatch: PDFSelection] = [:]
@@ -168,7 +172,7 @@ final class PDFSearchController {
         pdfView.appState?.recordReadingFocusIntent(outline: false)
         let focusGeneration = pdfView.appState?.readingFocusGeneration
 
-        returnFocusView = pdfView.window?.firstResponder as? NSView
+        returnFocus = ReaderFocusBookmark(window: pdfView.window, state: pdfView.appState)
 
         pdfView.overlays.prepareForReadingOverlay(in: pdfView)
 
@@ -332,25 +336,13 @@ final class PDFSearchController {
         if returnFocus && shouldRestoreFocus {
             restoreFocus()
         }
-        returnFocusView = nil
+        self.returnFocus = nil
     }
 
     private func restoreFocus() {
-        guard let pdfView, let window = pdfView.window,
-              pdfView.appState?.canFocusReaderContent != false,
-              pdfView.appState == nil || pdfView.appState?.activeReaderController === pdfView,
-              NSApp.modalWindow == nil, window.attachedSheet == nil,
-              NSApp.keyWindow == nil || window.isKeyWindow else { return }
-        if let returnFocusView, returnFocusView.window === window,
-           !returnFocusView.isHiddenOrHasHiddenAncestor,
-           returnFocusView === pdfView || (returnFocusView is PDFOutlineKeyView && pdfView.appState?.isOutlineVisible != false) {
-            window.makeFirstResponder(returnFocusView)
-        } else if let appState = pdfView.appState {
-            appState.focusActiveReaderSoon()
-        } else {
-            pdfView.focus()
-        }
-        returnFocusView = nil
+        guard let pdfView else { return }
+        ReaderFocusBookmark.returnFromOverlay(returnFocus, to: pdfView)
+        returnFocus = nil
     }
 
     private func jumpToSelectedMatch(recordJump: Bool) {

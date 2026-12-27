@@ -8,6 +8,7 @@ extension VellumPDFView {
         overlays.aiInteraction.activeWebView?.stopPronunciation()
         overlays.aiInteraction.cancelRequest()
         overlays.aiInteraction.clearPopoverState()
+        overlays.aiOrigin = nil
         updateSelectionEndpointOverlay()
     }
 

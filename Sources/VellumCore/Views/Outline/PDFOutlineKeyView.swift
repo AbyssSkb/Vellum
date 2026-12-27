@@ -10,8 +10,7 @@ final class PDFOutlineKeyView: NSOutlineView {
     private var foldCursorItem: PDFOutlineItem?
     private var isFoldingCommand = false
     private var isApplyingFoldState = false
-    private var pendingFocus: (tabID: PDFTab.ID, documentID: ObjectIdentifier, generation: Int)?
-    private weak var pendingFocusResponder: NSResponder?
+    private var pendingFocus: ReaderFocusRequest?
     private(set) var expandedIDs = Set<String>()
     private(set) var foldLevel = 1
 
@@ -161,8 +160,9 @@ final class PDFOutlineKeyView: NSOutlineView {
     }
 
     func requestFocus(tabID: PDFTab.ID, documentID: ObjectIdentifier, generation: Int) {
-        pendingFocus = (tabID, documentID, generation)
-        pendingFocusResponder = window?.firstResponder ?? appState?.readerWindow?.firstResponder
+        guard let appState else { return }
+        pendingFocus = ReaderFocusRequest(state: appState, window: window ?? appState.readerWindow,
+                                          tabID: tabID, documentID: documentID, generation: generation)
         DispatchQueue.main.async { [weak self] in
             self?.applyPendingFocus()
         }
@@ -170,7 +170,6 @@ final class PDFOutlineKeyView: NSOutlineView {
 
     func cancelPendingFocus() {
         pendingFocus = nil
-        pendingFocusResponder = nil
     }
 
     override func viewDidMoveToWindow() {
@@ -187,21 +186,12 @@ final class PDFOutlineKeyView: NSOutlineView {
 
     private func applyPendingFocus() {
         guard let request = pendingFocus, let appState else { return }
-        guard appState.isOutlineVisible,
-              appState.selectedTabID == request.tabID,
-              appState.selectedTab?.document.map(ObjectIdentifier.init) == request.documentID,
-              appState.readingFocusGeneration == request.generation,
-              !appState.hasBlockingReaderPresentation else {
+        guard appState.isOutlineVisible, request.applies(to: appState, in: window) else {
             cancelPendingFocus()
             return
         }
         guard let window else { return }
         guard appState.readerWindow == nil || appState.readerWindow === window else {
-            cancelPendingFocus()
-            return
-        }
-        if let current = window.firstResponder as? NSView,
-           current !== pendingFocusResponder, current.window === window {
             cancelPendingFocus()
             return
         }

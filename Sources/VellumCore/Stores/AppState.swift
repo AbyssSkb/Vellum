@@ -83,8 +83,7 @@ public final class AppState: ObservableObject {
     var fileFailureRequestedThrough: UUID?
     var fileFailureDetailsSheet: NSWindow?
     var fileFailureWindowObservers: [NSObjectProtocol] = []
-    weak var responderBeforeSwitcher: NSResponder?
-    var tabBeforeSwitcher: PDFTab.ID?
+    private(set) var readerListOrigin: ReaderFocusBookmark?
 
     public convenience init() {
         self.init(sessionDefaults: .standard, openURLRelay: .shared, configuration: .shared)
@@ -264,14 +263,7 @@ public final class AppState: ObservableObject {
         guard presentedReaderList != list else { return }
         keyboardController.cancelInput()
         if presentedReaderList == nil {
-            let responder = readerWindow?.firstResponder
-            if let editor = responder as? NSTextView, editor.isFieldEditor,
-               let field = editor.delegate as? NSTextField {
-                responderBeforeSwitcher = field
-            } else {
-                responderBeforeSwitcher = responder
-            }
-            tabBeforeSwitcher = selectedTabID
+            readerListOrigin = ReaderFocusBookmark(window: readerWindow, state: self)
         }
         readerListGeneration &+= 1
         setPresentedReaderList(list)
@@ -279,13 +271,11 @@ public final class AppState: ObservableObject {
 
     func dismissReaderList(_ list: ReaderList, restoreFocus: Bool = true, action: () -> Void = {}) {
         guard presentedReaderList == list else { return }
-        let responder = responderBeforeSwitcher
-        let tab = tabBeforeSwitcher
-        responderBeforeSwitcher = nil
-        tabBeforeSwitcher = nil
+        let origin = readerListOrigin
+        readerListOrigin = nil
         setPresentedReaderList(nil)
         action()
-        if restoreFocus { focusActiveReaderSoon(restoring: responder, from: tab) }
+        if restoreFocus { focusActiveReaderSoon(restoring: origin) }
     }
 
     private func setPresentedReaderList(_ list: ReaderList?) {

@@ -5,6 +5,10 @@ import PDFKit
 protocol ReaderController: AnyObject {
     var isAIInteractionActive: Bool { get }
     var isDictionaryInteractionActive: Bool { get }
+    var isWaitingForDictionary: Bool { get }
+    var isReferencePreviewActive: Bool { get }
+    var isSearchInteractionActive: Bool { get }
+    var hasAnyTextSelection: Bool { get }
     var hasNavigableTextSelection: Bool { get }
     var hasSearchTextTarget: Bool { get }
     var isPageOverviewActive: Bool { get }
@@ -27,7 +31,7 @@ protocol ReaderController: AnyObject {
     func cancelLinkPreview()
     func handleAIKeyEvent(_ event: NSEvent) -> Bool
     func handleDictionaryKeyEvent(_ event: NSEvent) -> Bool
-    func handleTextSelectionKeyEvent(_ event: NSEvent) -> Bool
+    func dismissSearch() -> Bool
     func handleTextSelectionKey(_ rawKey: String, eventType: NSEvent.EventType) -> Bool
     func handleTextSelectionKey(_ rawKey: String, eventType: NSEvent.EventType, count: Int) -> Bool
     func vimDeleteHighlightsForSelection() -> Bool
@@ -64,6 +68,10 @@ protocol ReaderController: AnyObject {
 }
 
 extension ReaderController {
+    var hasAnyTextSelection: Bool { hasNavigableTextSelection }
+    var isReferencePreviewActive: Bool { false }
+    var isSearchInteractionActive: Bool { hasSearchTextTarget }
+    var isWaitingForDictionary: Bool { false }
     var isDictionaryInteractionActive: Bool { false }
     func handleDictionaryKeyEvent(_ event: NSEvent) -> Bool { false }
     func vimLookupDictionary() {}

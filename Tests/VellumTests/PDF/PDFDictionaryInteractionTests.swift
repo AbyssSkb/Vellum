@@ -353,7 +353,7 @@ struct PDFDictionaryInteractionTests {
     }
 
     @Test
-    func doubleClickLookupFitsTheCanvasAndEscapeClearsTheReaderSelection() async throws {
+    func doubleClickLookupFitsTheCanvasAndEscapePreservesTheSelection() async throws {
         try await withReader { window, view, page in
             let bounds = try #require(view.currentSelection?.bounds(for: page))
             let point = view.convert(NSPoint(x: bounds.midX, y: bounds.midY), from: page)
@@ -370,10 +370,40 @@ struct PDFDictionaryInteractionTests {
             ))
             #expect(view.handleDictionaryKeyEvent(escape))
             #expect(!view.isDictionaryInteractionActive)
-            let retainedSelection = view.currentSelection != nil
-            #expect(!retainedSelection)
-            #expect(view.selectionController.navigation == nil)
+            #expect(view.currentSelection?.string == "hello")
             #expect(window.firstResponder === view)
+        }
+    }
+
+    @Test
+    func escapeUnwindsDictionarySelectionAndSearchOnePressAtATime() async throws {
+        try await withReader { window, view, _ in
+            let selection = try #require(view.currentSelection)
+            let search = PDFSearchController(pdfView: view)
+            view.searchController = search
+            search.searchSelectedText("hello")
+            try await waitForTestCondition("Search results are visible") { !search.isSearchPending && search.hasVisibleHighlights }
+            view.setCurrentSelection(selection, animate: false)
+            view.vimLookupDictionary()
+            try await waitForDictionary(in: view)
+            let keyboard = KeyboardController(installsKeyMonitor: false)
+            let delegate = DictionaryKeyboardDelegate(reader: view)
+            keyboard.delegate = delegate
+            let escape = try keyEvent("\u{1b}", in: window)
+            #expect(keyboard.routeKeyEvent(escape))
+            #expect(!view.isDictionaryInteractionActive)
+            #expect(view.currentSelection?.string == "hello")
+            #expect(window.firstResponder === view)
+            let repeated = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",
+                charactersIgnoringModifiers: "\u{1b}", isARepeat: true, keyCode: 53))
+            #expect(keyboard.routeKeyEvent(repeated))
+            #expect(view.currentSelection?.string == "hello")
+            #expect(keyboard.routeKeyEvent(escape))
+            #expect(view.currentSelection == nil)
+            #expect(search.hasVisibleHighlights)
+            #expect(keyboard.routeKeyEvent(escape))
+            #expect(!search.hasVisibleHighlights)
         }
     }
 
@@ -696,7 +726,11 @@ struct PDFDictionaryInteractionTests {
             defer { otherWindow?.close() }
             switch action {
             case "escape":
-                #expect(view.handleTextSelectionKey("\u{1b}", eventType: .keyDown))
+                let keyboard = KeyboardController(installsKeyMonitor: false)
+                let delegate = DictionaryKeyboardDelegate(reader: view)
+                keyboard.delegate = delegate
+                #expect(try keyboard.routeKeyEvent(keyEvent("\u{1b}", in: window)))
+                #expect(view.currentSelection?.string == "hello")
             case "dismiss":
                 view.dismissDictionaryPopover()
             case "document":

@@ -44,6 +44,8 @@ extension VellumPDFView {
         overlays.showReference(content, sourceRect: sourceRect, in: self)
     }
 
+    var isReferencePreviewActive: Bool { overlays.referenceController?.isPreviewActive == true }
+
     func handleReferencePreviewKey(_ event: NSEvent) -> Bool {
         overlays.referenceController?.handleKey(event) ?? false
     }

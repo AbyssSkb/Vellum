@@ -362,9 +362,7 @@ struct AppStateReaderControllerTests {
             appState.showAIExplanationHistory()
         }
         #expect(appState.hasBlockingReaderPresentation)
-        #expect(appState.tabBeforeSwitcher == tab.id)
-        let originalResponder = NSView()
-        appState.responderBeforeSwitcher = originalResponder
+        #expect(appState.readerListOrigin?.tabID == tab.id)
 
         if closesLastFile {
             appState.closeSelectedTab()
@@ -374,8 +372,7 @@ struct AppStateReaderControllerTests {
 
         #expect(appState.presentedReaderList == nil)
         #expect(!appState.hasBlockingReaderPresentation)
-        #expect(appState.responderBeforeSwitcher == nil)
-        #expect(appState.tabBeforeSwitcher == nil)
+        #expect(appState.readerListOrigin == nil)
         #expect(appState.selectedTabID == (closesLastFile ? nil : nextTab.id))
     }
 
@@ -390,8 +387,6 @@ struct AppStateReaderControllerTests {
         _ = appState.tabStore.openInNewTabs([tab, nextTab])
         _ = appState.tabStore.selectTab(tab.id)
         appState.showTabSwitcher()
-        let originalResponder = NSView()
-        appState.responderBeforeSwitcher = originalResponder
 
         if commitsSelection {
             appState.selectTab(nextTab.id, keepingTabSwitcherOpen: true)
@@ -401,9 +396,7 @@ struct AppStateReaderControllerTests {
         }
 
         #expect(appState.presentedReaderList == .tabs)
-        let retainedOriginalResponder = appState.responderBeforeSwitcher === originalResponder
-        #expect(retainedOriginalResponder)
-        #expect(appState.tabBeforeSwitcher == tab.id)
+        #expect(appState.readerListOrigin?.tabID == tab.id)
     }
 
     @Test
@@ -525,8 +518,10 @@ private final class RecordingReaderController: ReaderController {
         false
     }
 
-    func handleTextSelectionKeyEvent(_ event: NSEvent) -> Bool {
-        false
+    func dismissSearch() -> Bool {
+        let active = hasSearchTextTarget
+        hasSearchTextTarget = false
+        return active
     }
 
     func handleTextSelectionKey(_ rawKey: String, eventType: NSEvent.EventType) -> Bool {
