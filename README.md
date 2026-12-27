@@ -38,7 +38,7 @@ Hold `Tab` to enter the immersive gallery, with a large current-page preview bet
 
 Search with `/`, or press `*` to search selected text immediately. Move through matches with `n` and `N`, and press `v` to select a match. Copy with `y` or highlight with `m`; five highlight colors are available. Annotations save back to the PDF automatically, with recovery options if the file cannot be saved or has changed on disk.
 
-Revisit highlights with `gn` / `gN`, or use `M` to search highlighted text and page numbers. Press `Enter` to return to a passage, ready to copy, explain, or delete its highlight.
+Revisit highlights with `gn` / `gN`. Press `M` to search passages, page numbers, notes and saved explanations, filter by color, or export the results as Markdown. Preview the passage on the page before pressing `Enter` to jump. Undo or redo annotation edits with `Command-Z` / `Shift-Command-Z`.
 
 ![Search matches with a compact query field and result counter](docs/images/vellum-search.png)
 
@@ -79,6 +79,8 @@ AI assistance is optional and experimental. See the [user guide](docs/USER_GUIDE
 | `o` with text selected | Switch the endpoint adjusted by selection motions |
 | `^` / `$` with text selected | First text / end of visual line |
 | `gv` | Restore the last text selection |
+| `viw` / `vip` | Select the current word / paragraph |
+| `{` / `}` | Move to the previous / next paragraph |
 | `F` | Label and follow visible PDF links |
 | `p` | Label and preview visible internal PDF links; press again to jump |
 | `m`, `c`, `y` | Highlight, change highlight color, copy |

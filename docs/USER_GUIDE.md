@@ -27,7 +27,9 @@ Each file has one tab. Opening an already open file selects its existing tab. If
 | `Command-[` / `Command-]` | Previous / next tab |
 | `T` | Open the searchable tab switcher |
 
-In the tab switcher, type part of a filename or folder path to filter the list. Use `↑` / `↓` or click a row to preview that document's last-read page. Press `Enter`, click the selected page preview, or double-click a row to switch files. `Esc` returns to your original document and focus. Letters are search input while this overlay is open.
+The tab switcher (`T`), Quick Open (`Z`), highlights (`M`), explanations (`A`) and conversations (`I`) share the same search controls. Type to filter. Use `↑` / `↓`, `Control-K` / `Control-J` or `Control-P` / `Control-N` to move without opening a result. Press `Enter` to confirm or `Esc` to return to your previous focus. Plain letters go into the search field.
+
+In the tab switcher, search by filename or folder path. Click a row to preview that document’s last-read page. Double-click the row or click the page preview to switch files. The highlight list uses the same preview controls; in lists without previews, click a result to open it.
 
 Long titles scroll once on opening, selection or hover. Enable session restoration in Settings to reopen your tabs and reading positions at launch. It is off by default. Vellum loads the selected document first and opens the other readers as you visit them.
 
@@ -45,7 +47,7 @@ Quick Open requires [fzf](https://github.com/junegunn/fzf) installed on your Mac
 
 On the first Quick Open after launch, Vellum checks folder access, then gathers the Spotlight file list in the background. The overlay shows a loading state while keeping the search field usable. Subsequent searches use the list cached in memory, which Spotlight updates as its index changes. Newly downloaded or moved PDFs may take time to appear, and files excluded from Spotlight may be absent. Use `Command-O` to open a file directly when needed.
 
-The access check covers Documents, Downloads, and Desktop. Allow access if macOS asks; Vellum starts collecting the file list after all three checks finish. macOS remembers your choices. If access was denied, enable it in **System Settings → Privacy & Security → Files & Folders**, then relaunch Vellum. macOS also protects locations such as iCloud Drive, network volumes, and removable drives. These checks cover the three common home folders; Quick Open remains limited to your home folder and cannot guarantee access to every PDF there.
+The access check covers Documents, Downloads, and Desktop. If you close Quick Open while a system dialog is pending, the remaining checks wait until you reopen it. Vellum starts collecting the file list after all three checks finish. macOS remembers your choices. If access was denied, enable it in **System Settings → Privacy & Security → Files & Folders**, then relaunch Vellum. macOS also protects locations such as iCloud Drive, network volumes, and removable drives. These checks cover the three common home folders; Quick Open remains limited to your home folder and cannot guarantee access to every PDF there.
 
 ## Navigate and zoom
 
@@ -189,11 +191,17 @@ Press `/`, type a query, and press `Enter`. The search field expands while you t
 | `o` with text selected | Switch the endpoint adjusted by selection motions |
 | `^` / `$` with text selected | Move the endpoint to the first nonblank character / end of the visual line |
 | `gv` | Restore the last text selection and its active endpoint |
+| `viw` / `vip` | Select the word / paragraph at the active endpoint |
+| `{` / `}` | Select the first word of the previous / next paragraph; accepts a count |
 | `Esc` | Leave search or clear its visible state |
 
 Select text with the pointer, or use `v` on a search result. With text selected, `h` / `l` adjusts the selection endpoint horizontally, `j` / `k` moves it by visual line, and `w` / `b` / `e` moves it by word. A thin caret marks the active endpoint. Press `o` to switch to adjusting the other end without changing the selected range. Use `^` for the first nonblank character of that visual line and `$` for its end; these two motions ignore counts. `0` continues to fit the whole page. Press `Esc` to clear the selection and resume normal page movement.
 
 Press `gv` to restore the last nonempty text selection after clearing it, highlighting it, or searching it with `*`. The original range and active endpoint return, ready for further adjustment. Each open document remembers its own selection; closing or reloading the document clears this memory.
+
+With no selection, `viw` and `vip` start at the active search result, or the first readable word in view. Paragraph navigation follows column and page order, skipping blank pages. For example, `3}` moves forward three paragraphs. Use `Control-O` to return. Paragraph boundaries are inferred from spacing, indentation and type size within a page. Unusual layouts and scanned pages without a text layer can limit detection.
+
+`y` copies in reading order. When a word wraps across lines or adjacent pages, Vellum joins the parts and removes a soft hyphen or a likely English line-break hyphen. Ambiguous hyphens are kept.
 
 Press `*` to search a selected word or phrase without opening the search field. Search ignores case and treats punctuation literally. Matches stay within a single PDF page, so a phrase spanning pages will not match. The source selection clears so page motions resume; use `n` / `N` to move through matches and `v` to select the current one. With no selected text, a brief notification explains why search cannot start.
 
@@ -258,8 +266,13 @@ Choose a color from the circular swatches in the tab bar, or press `c` to cycle 
 | `d` | Delete highlights intersecting the text selection |
 | `M` | Search highlights in the current PDF |
 | `gn` / `gN` | Select the next / previous highlight in document order |
+| `Command-Z` / `Shift-Command-Z` | Undo / redo an annotation edit while the reader has focus |
 
-The highlight list includes ordinary highlights and highlights with saved AI answers. Type original text or a page number to filter it, use `↑` / `↓` to select a row, and press `Enter` to jump to the passage. `Esc` returns to your previous focus. A selected passage supports the existing `y`, `a`, `i`, and `d` actions. Highlights without extractable text can still be located, but text actions require a text layer.
+Press `M` and search by highlighted text, page number, note or saved explanation. Click a color or press `Command-1` through `Command-5` in swatch order. `Command-0` shows all colors. The preview shows the passage on its page, with any note and saved explanation below. Browse without moving the reader. Press `Enter` to jump to the passage, ready for `y`, `a`, `i` or `d`. Highlights without extractable text can still be located.
+
+Click the export button or press `Shift-Command-E` to save **only the matching highlights** as Markdown, including page numbers, recognized colors, quoted text, notes and saved explanations. Clear the search and show all colors to export everything. Export requires permission to copy text from the PDF.
+
+The reader keeps up to 50 edits per loaded PDF, including additions, deletions, color changes, saved explanations and edits to a highlight’s note. Undo and redo also save to the PDF. Closing, reloading or releasing a background PDF clears its undo history. Undo does not rewrite a separate Markdown draft or reading notebook.
 
 `d` removes all parts of an explicitly grouped highlight on the same page. For ungrouped highlights, it removes only the marks touching the selection, even if neighboring marks share a color or an AI answer.
 
@@ -335,7 +348,7 @@ map Z none
 
 `editor system` uses the macOS file association, then the plain-text editor or TextEdit. Other choices are `textedit`, `code` (Visual Studio Code), `zed` and `nvim`. Neovim requires an installed terminal: `kitty` (default), `ghostty` or `wezterm`. Vellum looks for `nvim` on its PATH, in Homebrew and MacPorts locations, and in `~/.local/bin`. If an editor fails to launch, choose **Open in TextEdit** to repair the configuration.
 
-`map` binds one case-sensitive, visible non-digit character to a built-in reader key, `gg`, `gt`, `gT`, `gv`, `gn`, `gN` or `none`. The examples close a tab with `q`, go to the first page with `W` and disable `Z`. Each source appears once; mappings apply once, not recursively. They affect the reader and selections, not modifier shortcuts, the outline, gallery, hints, popovers or text input.
+`map` binds one case-sensitive, visible non-digit character to a built-in reader key, `gg`, `gt`, `gT`, `gv`, `gn`, `gN`, `viw`, `vip` or `none`. The examples close a tab with `q`, go to the first page with `W` and disable `Z`. Each source appears once; mappings apply once, not recursively. They affect the reader and selections, not modifier shortcuts, the outline, gallery, hints, popovers or text input.
 
 With the built-in theme selected, **Advanced** opens `themes/custom.conf` for editing. Set `theme custom` to activate it or `theme default` to return to the built-in palette. `theme night` loads `themes/night.conf`. Names use up to 64 ASCII letters, digits, hyphens or underscores. Set one color per line, e.g. `background #141820`. The generated file lists the available colors. Missing entries inherit built-in colors; PDF highlights keep their own colors.
 
