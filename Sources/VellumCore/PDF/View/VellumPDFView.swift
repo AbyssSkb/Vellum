@@ -51,6 +51,12 @@ final class VellumPDFView: PDFView {
     }
 
     private func observeTextSelection() {
+        if #available(macOS 26, *) {
+            // PDFKit's own visible-page observer starts Vision form recognition
+            // and retains closed readers until that work drains. This is a reader:
+            // keep native PDF widgets and our own observers, skip inferred forms.
+            NotificationCenter.default.removeObserver(self, name: .PDFViewVisiblePagesChanged, object: self)
+        }
         textSelectionObservers = [Notification.Name.PDFViewSelectionChanged, .PDFViewDocumentChanged,
                                   .PDFViewScaleChanged, .PDFViewVisiblePagesChanged].map { name in
             NotificationCenter.default.addObserver(forName: name, object: self, queue: .main) { [weak self] _ in

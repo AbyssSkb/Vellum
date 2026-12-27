@@ -401,12 +401,15 @@ struct PDFSearchGeometryTests {
     }
 
     @Test(arguments: [0, 90, 180, 270]) @MainActor
-    func selectionLinesUseDisplayedTextRangeBounds(rotation: Int) throws {
+    func selectionLinesUseDisplayedTextRangeBounds(rotation: Int) async throws {
         let (window, view) = try makeReader(pageCount: 1, wordPage: 0)
         defer { window.close() }
         let page = try #require(view.document?.page(at: 0))
         page.setBounds(NSRect(x: 20, y: 30, width: 500, height: 700), for: .cropBox)
         page.rotation = rotation
+        // PDFKit queues a document-view layout for rotation. Keep its window
+        // alive for that turn, even when no background analysis retains it.
+        await nextTestMainQueueTurn()
         let lines = view.textLines(onPageAt: 0, pageStarts: [0, page.numberOfCharacters])
         let characters = lines.flatMap(\.characters)
         let geometry = PDFPageDisplayGeometry(page: page, box: view.displayBox)
@@ -445,11 +448,12 @@ struct PDFSearchGeometryTests {
     }
 
     @Test @MainActor
-    func rotatedSelectionCaretsUseLogicalCharacterEdges() throws {
+    func rotatedSelectionCaretsUseLogicalCharacterEdges() async throws {
         let (window, view) = try makeReader(pageCount: 1, wordPage: 0)
         defer { window.close() }
         let page = try #require(view.document?.page(at: 0))
         page.rotation = 180
+        await nextTestMainQueueTurn()
         let range = (try #require(page.string) as NSString).range(of: "alpha")
         let pageStarts = [0, page.numberOfCharacters]
         let start = try #require(view.textCaret(atInsertionOffset: range.location, preferTrailingEdge: false, pageStarts: pageStarts))
