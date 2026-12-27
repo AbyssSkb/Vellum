@@ -7,6 +7,29 @@ enum AIExplanationAnnotation {
     private static let answerKey = PDFAnnotationKey(rawValue: "VellumAIAnswer")
     private static let literalNoteKey = PDFAnnotationKey(rawValue: "VellumLiteralNote")
 
+    // A legacy envelope can have no private answer, or a different one. Undo
+    // and native popup writes must preserve these raw fields independently.
+    struct Fields: Equatable {
+        private let contents: NSString?
+        private let answer: NSString?
+        private let literal: Bool
+
+        init(_ annotation: PDFAnnotation) {
+            contents = annotation.contents as NSString?
+            answer = annotation.value(forAnnotationKey: answerKey) as? NSString
+            literal = hasLiteralNote(annotation)
+        }
+
+        func apply(to annotation: PDFAnnotation) {
+            if (annotation.contents as NSString?) != contents { annotation.contents = contents as String? }
+            if (annotation.value(forAnnotationKey: answerKey) as? NSString) != answer {
+                if let answer { annotation.setValue(answer, forAnnotationKey: answerKey) }
+                else { annotation.removeValue(forAnnotationKey: answerKey) }
+            }
+            setLiteralNote(literal, in: annotation)
+        }
+    }
+
     static func answer(in annotation: PDFAnnotation) -> String? {
         // Older saves updated only the private answer, leaving stale text in /Contents.
         if let answer = annotation.value(forAnnotationKey: answerKey) as? String { return answer }

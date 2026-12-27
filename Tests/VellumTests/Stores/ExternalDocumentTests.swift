@@ -110,6 +110,40 @@ struct ExternalDocumentTests {
     }
 
     @Test
+    func undoRestoresTheLegacyAnswerAndNeverOverwritesANewerDraft() throws {
+        let f = try Fixture(root: root)
+        defer { f.cleanup() }
+        let view = VellumPDFView()
+        view.document = f.document
+        let manager = try #require(view.annotationUndoManager)
+        let before = try #require(view.highlightListItems().first)
+        let draft = try f.prepare()
+        f.state.externalDocuments.observe(draft, in: f.state)
+        try draft.file.write("My review", replacing: "")
+        f.state.externalDocuments.flush(for: f.document, in: f.state)
+        #expect(view.highlightListItems().first?.note == "My review")
+        #expect(view.highlightListItems().first?.id == before.id)
+        f.persistence.flush()
+        manager.undo()
+        f.persistence.flush()
+        #expect(f.mark.contents == AIExplanationAnnotation.encode("Original answer"))
+        #expect(AIExplanationAnnotation.note(in: f.mark).isEmpty)
+        #expect(view.highlightListItems().first?.explanation == "Original answer")
+        #expect(try draft.file.read() == "My review")
+        let persisted = try #require(PDFDocument(url: f.url)?.page(at: 0)?.annotations.first)
+        #expect(persisted.contents == AIExplanationAnnotation.encode("Original answer"))
+        #expect(AIExplanationAnnotation.answer(in: persisted) == "Original answer")
+
+        try draft.file.write("Still editing", replacing: "My review")
+        f.state.externalDocuments.flush(for: f.document, in: f.state)
+        #expect(AIExplanationAnnotation.note(in: f.mark).isEmpty)
+        manager.redo()
+        f.persistence.flush()
+        #expect(PDFDocument(url: f.url)?.page(at: 0)?.annotations.first?.contents == "My review")
+        #expect(try draft.file.read() == "Still editing")
+    }
+
+    @Test
     func divergentDraftAndConcurrentPDFEditsRequireFreshConsentAndANewSave() throws {
         let f = try Fixture(root: root)
         defer { f.cleanup() }

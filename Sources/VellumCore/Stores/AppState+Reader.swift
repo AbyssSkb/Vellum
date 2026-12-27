@@ -28,11 +28,15 @@ extension AppState {
         if !isOutlineVisible { outlineCache.clear() }
         let reader = activeReaderController as? VellumPDFView
         reader?.releaseTextLayoutCaches()
+        if !isLoadingAnnotations { reader?.releaseAnnotationIndex() }
         DictionaryPopoverView.reusable = nil
         if reader?.isDictionaryInteractionActive != true {
             Task { await DictionaryStore.shared.discardCachedArchives() }
         }
         documentPool.memoryPressure(in: self)
+        for tab in tabs where tab.id != selectedTabID {
+            if let document = tab.document { AnnotationEngine.existing(for: document)?.releaseIndex() }
+        }
     }
 
     func prepareForSelectedReaderChange(keepingTabSwitcherOpen: Bool = false) {

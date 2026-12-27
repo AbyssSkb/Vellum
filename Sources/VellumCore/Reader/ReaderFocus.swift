@@ -48,6 +48,7 @@ struct ReaderFocusRequest {
     let documentID: ObjectIdentifier?
     let generation: Int
     private let readerWindowID: ObjectIdentifier?
+    private let listGeneration: Int
     private weak var initiatingResponder: NSResponder?
 
     init(state: AppState, window: NSWindow?, tabID: PDFTab.ID?, documentID: ObjectIdentifier?, generation: Int) {
@@ -55,13 +56,15 @@ struct ReaderFocusRequest {
         self.documentID = documentID
         self.generation = generation
         readerWindowID = state.readerWindow.map(ObjectIdentifier.init)
+        listGeneration = state.readerListGeneration
         initiatingResponder = window?.firstResponder
     }
 
     func applies(to state: AppState, in window: NSWindow?) -> Bool {
         guard state.selectedTabID == tabID, state.selectedTab?.document.map(ObjectIdentifier.init) == documentID,
               state.readingFocusGeneration == generation, state.readerWindow.map(ObjectIdentifier.init) == readerWindowID,
-              !state.hasBlockingReaderPresentation, window?.attachedSheet == nil else { return false }
+              state.readerListGeneration == listGeneration, !state.hasBlockingReaderPresentation,
+              window?.attachedSheet == nil else { return false }
         if let current = window?.firstResponder as? NSView, current !== initiatingResponder,
            current.window === window { return false }
         return true

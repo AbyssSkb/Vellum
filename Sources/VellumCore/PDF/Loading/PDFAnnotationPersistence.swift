@@ -122,8 +122,9 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
     }
 
     // PDFKit cannot recreate a linked /Popup and /Parent pair on a reopened page.
-    // Vellum never creates or moves these; retain the native pair on the writer.
-    private struct PopupOwner: Hashable {
+    // Keep the native pair on the writer. Undo of a persisted deletion is the
+    // one case where only the live document still has that native relationship.
+    private struct PopupOwner: Hashable, Sendable {
         private var name: String?
         let bounds: CGRect
         let popupBounds: CGRect
@@ -186,14 +187,9 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
                 guard let original = linked.removeValue(forKey: owner) ?? linked.removeValue(forKey: owner.unnamed) else {
                     throw SaveError.unreadable
                 }
-                AIExplanationAnnotation.setLiteralNote(AIExplanationAnnotation.hasLiteralNote(value), in: original)
-                if (original.contents as NSString?) != (value.contents as NSString?) { original.contents = value.contents }
+                AIExplanationAnnotation.Fields(value).apply(to: original)
                 if original.userName != snapshot.popupAuthor { original.userName = snapshot.popupAuthor }
                 if original.color != value.color { original.color = value.color }
-                if let answer = AIExplanationAnnotation.answer(in: value),
-                   AIExplanationAnnotation.answer(in: original) != answer {
-                    AIExplanationAnnotation.save(answer, in: original)
-                }
             }
             for annotation in linked.values {
                 // Removing the parent first can leave an orphan in the serialized /Annots.
@@ -210,7 +206,7 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
         let batch: Int
         let revision: Int
         let pageCount: Int
-        let encrypted: Bool
+        let needsLiveSnapshot: Bool
         let incomplete: Bool
         let onFailure: FailureHandler?
     }
@@ -242,14 +238,15 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
     private let lock = NSLock()
     private var revision = 0
     private var savedRevision = 0
+    private var popupRestorationRevision = 0
     private var copiedRevision = 0
     private var lastError: SaveError?
     // Protected by lock. New edits replace only their pages, even while an earlier write is running.
     private var pending: Request?
     private var pendingPages: PageChanges = [:]
-    private var serializingEncrypted = false
+    private var serializingLiveDocument = false
     @MainActor private var missingPages = IndexSet()
-    @MainActor private weak var encryptedDocument: PDFDocument?
+    @MainActor private weak var liveDocument: PDFDocument?
     @MainActor var onPrepareToClose: (@MainActor () -> Void)?
     @MainActor var isPresentingRecovery = false
     // Accessed only by queue.
@@ -296,21 +293,24 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
     func save(
         _ document: PDFDocument,
         changedPages: IndexSet? = nil,
+        restoringPopup: Bool = false,
         onFailure: @escaping @MainActor @Sendable () -> Void
     ) {
         guard changedPages?.isEmpty != true else { return }
-        enqueue(document, changedPages: changedPages, onFailure: onFailure)
+        enqueue(document, changedPages: changedPages, restoringPopup: restoringPopup, onFailure: onFailure)
     }
 
     @MainActor
-    private func enqueue(_ document: PDFDocument, changedPages: IndexSet?, onFailure: FailureHandler?) {
+    private func enqueue(
+        _ document: PDFDocument, changedPages: IndexSet?, restoringPopup: Bool = false, onFailure: FailureHandler?
+    ) {
         let encrypted = document.isEncrypted
         let count = document.pageCount
         var changes: PageChanges = [:]
-        if encrypted {
-            // Only the unlocked live document can preserve its encryption and permissions.
-            encryptedDocument = document
-        } else {
+        // Only the live document can preserve encryption or restore a native
+        // /Popup pair which has already been removed from the file on disk.
+        liveDocument = document
+        if !encrypted {
             // An empty array is a real change: the last highlight on this page was deleted.
             let indexes = (changedPages ?? IndexSet(integersIn: 0..<count)).union(missingPages)
             missingPages.removeAll()
@@ -328,6 +328,7 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
         let batch = lock.withLock { () -> Int? in
             // A synchronous retry neither creates an edit nor requests another recovery alert.
             if onFailure != nil { revision += 1 }
+            if restoringPopup { popupRestorationRevision = revision }
             let first = pending == nil
             let batch = pending?.batch ?? revision
             if pendingPages.isEmpty {
@@ -336,7 +337,8 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
                 pendingPages.merge(changes) { _, newer in newer }
             }
             pending = Request(
-                batch: batch, revision: revision, pageCount: count, encrypted: encrypted,
+                batch: batch, revision: revision, pageCount: count,
+                needsLiveSnapshot: encrypted || popupRestorationRevision > savedRevision,
                 incomplete: !missingPages.isEmpty, onFailure: onFailure
             )
             return first ? batch : nil
@@ -344,21 +346,18 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
         guard let batch, onFailure != nil else { return }
 
         // One bounded coalescing window per burst. Running this on the writer also ensures
-        // the previous encrypted buffer has been released before we serialize another one.
-        queue.asyncAfter(deadline: .now() + .milliseconds(150)) { [self] in
-            if encrypted {
-                DispatchQueue.main.async { [weak self] in self?.submitEncrypted(batch: batch) }
-            } else {
-                // The independent delta can outlive its reader without keeping the PDF alive.
-                writePendingPages(batch: batch)
-            }
-        }
+        // the previous full buffer has been released before we serialize another one.
+        queue.asyncAfter(deadline: .now() + .milliseconds(150)) { [self] in writePendingPages(batch: batch) }
     }
 
     // Called on the writer. Take the entire delta atomically, leaving room for new edits.
     private func writePendingPages(batch: Int? = nil) {
         let next = lock.withLock { () -> (Request, PageChanges)? in
-            guard let pending, !pending.encrypted, batch == nil || batch == pending.batch else { return nil }
+            guard let pending, batch == nil || batch == pending.batch else { return nil }
+            if pending.needsLiveSnapshot {
+                DispatchQueue.main.async { [weak self] in self?.submitLiveSnapshot(batch: pending.batch) }
+                return nil
+            }
             self.pending = nil
             defer { pendingPages = [:] }
             return (pending, pendingPages)
@@ -368,39 +367,40 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
     }
 
     @MainActor
-    private func submitEncrypted(batch: Int? = nil) {
+    private func submitLiveSnapshot(batch: Int? = nil) {
         let request = lock.withLock { () -> Request? in
-            guard let pending, pending.encrypted, batch == nil || batch == pending.batch else { return nil }
+            guard let pending, pending.needsLiveSnapshot, batch == nil || batch == pending.batch else { return nil }
             self.pending = nil
-            serializingEncrypted = true
+            serializingLiveDocument = true
             return pending
         }
         guard let request else { return }
         if batch == nil { queue.sync {} }
         let data: Data? = autoreleasepool {
-            guard let encryptedDocument, !encryptedDocument.isLocked else { return nil }
-            return encryptedDocument.dataRepresentation()
+            guard let liveDocument, !liveDocument.isLocked else { return nil }
+            return liveDocument.dataRepresentation()
         }
         // PDFKit write notifications can deliver another edit during serialization. A newer
-        // encrypted snapshot is self-contained, so never queue the now-obsolete full buffer.
+        // live snapshot is self-contained, so never queue the now-obsolete full buffer.
         if lock.withLock({ revision == request.revision }) {
-            queue.async { [self] in autoreleasepool { write(request, encryptedData: data) } }
+            let owners = lock.withLock { pendingPages.mapValues { $0.compactMap(\.popupOwner) } }
+            queue.async { [self] in autoreleasepool { write(request, liveData: data, popups: owners) } }
         }
-        lock.withLock { serializingEncrypted = false }
+        lock.withLock { serializingLiveDocument = false }
     }
 
     @MainActor
-    private func flushEncrypted() {
-        while lock.withLock({ pending?.encrypted == true }) { submitEncrypted() }
+    private func flushLiveSnapshots() {
+        while lock.withLock({ pending?.needsLiveSnapshot == true }) { submitLiveSnapshot() }
     }
 
     func flush() {
         // An off-main flush can race the gap between taking the request and submitting its data.
-        if lock.withLock({ pending?.encrypted == true || serializingEncrypted }) {
+        if lock.withLock({ pending?.needsLiveSnapshot == true || serializingLiveDocument }) {
             if Thread.isMainThread {
-                MainActor.assumeIsolated { flushEncrypted() }
+                MainActor.assumeIsolated { flushLiveSnapshots() }
             } else {
-                DispatchQueue.main.sync { flushEncrypted() }
+                DispatchQueue.main.sync { flushLiveSnapshots() }
             }
         }
         queue.sync { writePendingPages() }
@@ -428,14 +428,17 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
         lock.withLock { copiedRevision = currentRevision }
     }
 
-    private func write(_ request: Request, pages: PageChanges = [:], encryptedData: Data? = nil) {
+    private func write(
+        _ request: Request, pages: PageChanges = [:], liveData: Data? = nil, popups: [Int: [PopupOwner]] = [:]
+    ) {
         do {
             guard !request.incomplete, let diskSignature else { throw SaveError.unreadable }
             guard diskSignature.verified(at: url, for: .preflight) != nil else { throw SaveError.fileChanged }
             self.diskSignature = try Self.writeAtomically(to: url, replacing: diskSignature) { temporary in
-                if request.encrypted {
-                    guard let encryptedData else { throw SaveError.unreadable }
-                    try encryptedData.write(to: temporary)
+                if request.needsLiveSnapshot {
+                    guard let liveData else { throw SaveError.unreadable }
+                    try liveData.write(to: temporary)
+                    try Self.validatePopups(popups, at: temporary)
                     return
                 }
                 guard let document = PDFDocument(url: url), !document.isLocked,
@@ -448,6 +451,7 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
             }
             lock.withLock {
                 savedRevision = request.revision
+                if request.needsLiveSnapshot, request.revision == revision { pendingPages.removeAll() }
                 lastError = nil
             }
         } catch {
@@ -473,11 +477,16 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
     private static func stage(_ document: PDFDocument, pages: PageChanges, at url: URL) throws {
         guard document.write(to: url) else { throw SaveError.writeFailed("") }
         guard !document.isEncrypted, pages.values.contains(where: { $0.contains { $0.popupOwner != nil } }) else { return }
+        try validatePopups(pages.mapValues { $0.compactMap(\.popupOwner) }, at: url)
+    }
+
+    private static func validatePopups(_ popups: [Int: [PopupOwner]], at url: URL) throws {
+        guard popups.values.contains(where: { !$0.isEmpty }) else { return }
         func intact() -> Bool {
             autoreleasepool {
                 guard let saved = PDFDocument(url: url) else { return false }
-                for (index, highlights) in pages {
-                    let expected = highlights.compactMap { $0.popupOwner?.unnamed }
+                for (index, owners) in popups {
+                    let expected = owners.map(\.unnamed)
                     guard !expected.isEmpty else { continue }
                     guard let page = saved.page(at: index) else { return false }
                     let actual = page.annotations.compactMap { $0.type == "Highlight" ? PopupOwner($0)?.unnamed : nil }

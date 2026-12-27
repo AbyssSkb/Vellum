@@ -13,6 +13,7 @@ extension AppState {
         guard let document else { return }
         externalDocuments.close(for: document)
         PDFAnnotationPersistence.existing(for: document)?.onPrepareToClose?()
+        AnnotationEngine.detach(from: document)
     }
 
     public func finishClosingReaders() {

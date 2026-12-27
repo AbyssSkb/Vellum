@@ -3,82 +3,69 @@ import PDFKit
 
 @MainActor
 final class AnnotationController {
-    var navigationAnchor: (annotation: PDFAnnotation, generation: Int)?
+    struct Anchor {
+        weak var annotation: PDFAnnotation?
+        let generation: Int
+    }
+
+    var navigationAnchor: Anchor?
+    var pendingNavigation: Task<Void, Never>?
 
     @discardableResult
-    func addHighlightAnnotations(for selection: PDFSelection, color: NSColor) -> [PDFAnnotation] {
-        let lineSelections = selection.selectionsByLine()
-        let selections = lineSelections.isEmpty ? [selection] : lineSelections
+    func addHighlightAnnotations(
+        for selection: PDFSelection, color: NSColor, explanation: String? = nil, in reader: VellumPDFView? = nil
+    ) -> [PDFAnnotation] {
+        let pages = selection.pages
+        guard let document = pages.first?.document, reader == nil || reader?.document === document else { return [] }
         var annotations: [PDFAnnotation] = []
-        var seen = Set<ObjectIdentifier>()
-        let groupID = UUID().uuidString
+        AnnotationEngine.shared(for: document, reader: reader).edit(on: pages) { edit in
+            var seen = Set<ObjectIdentifier>()
+            let groupID = UUID().uuidString
+            for target in highlightSelectionBoundsByPage(for: selection) {
+                for bounds in target.bounds {
+                    let existing = highlightAnnotations(on: target.page, intersecting: [bounds])
+                    for annotation in existing where seen.insert(ObjectIdentifier(annotation)).inserted {
+                        edit.update(annotation) {
+                            if annotation.color != color { annotation.color = color }
+                            if let explanation { AIExplanationAnnotation.save(explanation, in: annotation) }
+                        }
+                        annotations.append(annotation)
+                    }
 
-        for lineSelection in selections {
-            for page in lineSelection.pages {
-                guard let bounds = HighlightGeometry.tightBounds(for: lineSelection, on: page) else { continue }
-
-                let existing = highlightAnnotations(on: page, intersecting: [bounds])
-                for annotation in existing {
-                    annotation.color = color
-                    if seen.insert(ObjectIdentifier(annotation)).inserted {
+                    // Reuse foreign marks and metadata, adding only uncovered portions.
+                    let uncovered = HighlightGeometry.uncoveredRegions(
+                        in: bounds, coveredBy: existing.flatMap(HighlightGeometry.regions)
+                    )
+                    for region in uncovered {
+                        let annotation = PDFAnnotation(bounds: region, forType: .highlight, withProperties: nil)
+                        annotation.color = color
+                        annotation.quadrilateralPoints = HighlightGeometry.quadrilateralPoints(for: region)
+                        HighlightAnnotationMetadata.setGroupID(groupID, for: annotation)
+                        annotation.shouldDisplay = true
+                        annotation.shouldPrint = true
+                        if let explanation { AIExplanationAnnotation.save(explanation, in: annotation) }
+                        edit.add(annotation, to: target.page)
+                        seen.insert(ObjectIdentifier(annotation))
                         annotations.append(annotation)
                     }
                 }
-
-                // Keep existing annotation objects and their notes, authors, and custom metadata.
-                let uncovered = HighlightGeometry.uncoveredRegions(
-                    in: bounds,
-                    coveredBy: existing.flatMap(HighlightGeometry.regions)
-                )
-                for region in uncovered {
-                    let annotation = PDFAnnotation(bounds: region, forType: .highlight, withProperties: nil)
-                    annotation.color = color
-                    annotation.quadrilateralPoints = HighlightGeometry.quadrilateralPoints(for: region)
-                    HighlightAnnotationMetadata.setGroupID(groupID, for: annotation)
-                    annotation.shouldDisplay = true
-                    annotation.shouldPrint = true
-                    page.addAnnotation(annotation)
-                    annotations.append(annotation)
-                }
             }
         }
-
         return annotations
     }
 
-    func removeHighlights(for selection: PDFSelection) -> Set<PDFPage> {
-        var changedPages = Set<PDFPage>()
-        for pageSelection in highlightSelectionBoundsByPage(for: selection) {
-            if removeHighlightAnnotations(on: pageSelection.page, intersecting: pageSelection.bounds) {
-                changedPages.insert(pageSelection.page)
+    func removeHighlights(for selection: PDFSelection, in reader: VellumPDFView) -> Bool {
+        guard let document = reader.document else { return false }
+        var removed = false
+        AnnotationEngine.shared(for: document, reader: reader).edit(on: selection.pages) { edit in
+            for target in highlightSelectionBoundsByPage(for: selection) {
+                for annotation in highlightAnnotationsToRemove(on: target.page, intersecting: target.bounds) {
+                    edit.remove(annotation, from: target.page)
+                    removed = true
+                }
             }
         }
-        return changedPages
-    }
-
-    func persist(_ pages: Set<PDFPage>, in reader: VellumPDFView) {
-        guard let document = reader.document, let persistence = PDFAnnotationPersistence.state(for: document) else { return }
-        var changedPages = IndexSet()
-        for page in pages where page.document === document {
-            changedPages.insert(document.index(for: page))
-        }
-        guard !changedPages.isEmpty else { return }
-        persistence.save(document, changedPages: changedPages) { [weak appState = reader.appState, weak document] in
-            guard let document else { return }
-            appState?.resolveAnnotationFailure(for: document)
-        }
-    }
-
-    @discardableResult
-    func removeHighlightAnnotations(on page: PDFPage, intersecting selectionBounds: [NSRect]) -> Bool {
-        let highlights = highlightAnnotationsToRemove(on: page, intersecting: selectionBounds)
-
-        for annotation in highlights {
-            if let popup = annotation.popup { page.removeAnnotation(popup) }
-            page.removeAnnotation(annotation)
-        }
-
-        return !highlights.isEmpty
+        return removed
     }
 
     private func highlightAnnotationsToRemove(on page: PDFPage, intersecting selectionBounds: [NSRect]) -> [PDFAnnotation] {
@@ -93,47 +80,6 @@ final class AnnotationController {
             guard let group = HighlightAnnotationMetadata.groupID(for: annotation) else { return false }
             return groups.contains(group)
         }
-    }
-
-    func highlightGroupAnnotations(for seed: PDFAnnotation, on page: PDFPage) -> [PDFAnnotation] {
-        if let groupID = HighlightAnnotationMetadata.groupID(for: seed) {
-            return page.annotations.filter { annotation in
-                annotation.type == "Highlight"
-                    && HighlightAnnotationMetadata.groupID(for: annotation) == groupID
-            }
-        }
-
-        if let explanation = AIExplanationAnnotation.answer(in: seed) {
-            return explanationAnnotations(matching: explanation, on: page)
-        }
-
-        return legacyConnectedHighlightGroup(for: seed, on: page)
-    }
-
-    private func legacyConnectedHighlightGroup(for seed: PDFAnnotation, on page: PDFPage) -> [PDFAnnotation] {
-        let candidates = page.annotations.filter { annotation in
-            annotation.type == "Highlight"
-                && HighlightAnnotationMetadata.groupID(for: annotation) == nil
-                && AIExplanationAnnotation.answer(in: annotation) == nil
-                && HighlightGeometry.colorsMatch(annotation.color, seed.color)
-        }
-        var result: [PDFAnnotation] = []
-        var queue: [PDFAnnotation] = [seed]
-        var seen = Set<ObjectIdentifier>()
-
-        while let annotation = queue.popLast() {
-            let identifier = ObjectIdentifier(annotation)
-            guard seen.insert(identifier).inserted else { continue }
-            result.append(annotation)
-
-            for candidate in candidates where !seen.contains(ObjectIdentifier(candidate)) {
-                if HighlightGeometry.annotationsAreConnected(annotation, candidate) {
-                    queue.append(candidate)
-                }
-            }
-        }
-
-        return result
     }
 
     func highlightedAnnotations(intersecting selection: PDFSelection) -> [PDFAnnotation] {

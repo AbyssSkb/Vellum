@@ -56,13 +56,13 @@ protocol ReaderController: AnyObject {
     func vimMoveByParagraph(_ delta: Int)
     func vimCopySelection()
     func vimHighlightSelection(color: NSColor)
-    func highlightListItems() -> [HighlightListItem]
+    func loadHighlightItems() async -> [HighlightListItem]
     func vimSelectHighlight(_ item: HighlightListItem)
     func vimNavigateHighlight(_ direction: Int)
     func explainSelection()
     func vimStartAIConversation()
     func vimLookupDictionary()
-    func aiExplanationHistoryItems() -> [AIExplanationHistoryItem]
+    func aiExplanationHistoryItems() async -> [AIExplanationHistoryItem]
     func restoreAIExplanation(_ item: AIExplanationHistoryItem)
     func restoreAIConversation(_ item: AIConversationHistoryItem)
     func vimZoom(by factor: CGFloat)
@@ -98,7 +98,7 @@ extension ReaderController {
         }
     }
 
-    func highlightListItems() -> [HighlightListItem] { [] }
+    func loadHighlightItems() async -> [HighlightListItem] { [] }
     func vimSelectHighlight(_ item: HighlightListItem) {}
     func vimNavigateHighlight(_ direction: Int) {}
 
@@ -116,7 +116,7 @@ extension ReaderController {
         nil
     }
 
-    func aiExplanationHistoryItems() -> [AIExplanationHistoryItem] {
+    func aiExplanationHistoryItems() async -> [AIExplanationHistoryItem] {
         []
     }
 

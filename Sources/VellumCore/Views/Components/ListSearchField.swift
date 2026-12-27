@@ -63,7 +63,7 @@ struct ListSearchField: NSViewRepresentable {
             doCommandBy commandSelector: Selector
         ) -> Bool {
             guard !textView.hasMarkedText(), let textField = control as? ListSearchTextField else { return false }
-            return textField.performCommand(commandSelector)
+            return textField.performPickerNavigation(with: NSApp.currentEvent) || textField.performCommand(commandSelector)
         }
     }
 }
@@ -74,6 +74,7 @@ final class ListSearchTextField: NSTextField {
     var onCommit: (() -> Void)?
     var onCancel: (() -> Void)?
     var canFocus: (() -> Bool)?
+    var usesPickerNavigation = false
     private var needsInitialFocus = true
 
     override var acceptsFirstResponder: Bool { true }
@@ -133,7 +134,20 @@ final class ListSearchTextField: NSTextField {
         )
     }
 
+    fileprivate func performPickerNavigation(with event: NSEvent?) -> Bool {
+        guard usesPickerNavigation, let event, event.type == .keyDown,
+              event.modifierFlags.intersection([.control, .command, .shift, .option]) == .control else { return false }
+        switch event.charactersIgnoringModifiers {
+        case "j", "n", "\u{a}", "\u{e}": onMoveDown?()
+        case "k", "p", "\u{b}", "\u{10}": onMoveUp?()
+        default: return false
+        }
+        return true
+    }
+
     override func keyDown(with event: NSEvent) {
+        if (currentEditor() as? NSTextView)?.hasMarkedText() == true { return super.keyDown(with: event) }
+        if performPickerNavigation(with: event) { return }
         if event.keyCode == 53 || event.charactersIgnoringModifiers == "\u{1b}" {
             onCancel?()
             return

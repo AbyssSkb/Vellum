@@ -28,6 +28,13 @@ struct ReaderWorkloadTests {
                 [("Reader workload page \(page + 1)", NSPoint(x: 60, y: 690)), ("needle", NSPoint(x: 60, y: 560))]
             }
             let pdf = try makeTextPDF(pages: pages)
+            for index in stride(from: 0, to: pages.count, by: 4) {
+                let page = try #require(pdf.page(at: index))
+                let word = try #require(page.selection(for: CGRect(x: 54, y: 545, width: 140, height: 48)))
+                let mark = PDFAnnotation(bounds: word.bounds(for: page), forType: .highlight, withProperties: nil)
+                mark.color = HighlightColor.yellow.annotationColor
+                page.addAnnotation(mark)
+            }
             try #require(pdf.write(to: book))
         }
         let preferences = try TestPreferences()
@@ -64,7 +71,7 @@ struct ReaderWorkloadTests {
             }
             try #require(status == KERN_SUCCESS && info.phys_footprint > 0)
             let documents = state.tabs.count { $0.document != nil }
-            print(String(format: "READER %@ %.1f ms %.1f MiB %d documents", label, ms,
+            print(String(format: "READER %@ %.3f ms %.1f MiB %d documents", label, ms,
                          Double(info.phys_footprint) / 1_048_576, documents))
         }
         func closeAll() async throws {
@@ -77,6 +84,28 @@ struct ReaderWorkloadTests {
             try await ready()
             #expect(state.selectedTab?.document?.pageCount == 160)
         }
+        for phase in ["cold", "warm"] {
+            try await measure("highlights-\(phase)") {
+                let reader = try #require(state.activeReaderController)
+                let items = await reader.loadHighlightItems()
+                #expect(items.count == 40 && items.last?.pageNumbers == [157])
+                #expect(items.first?.text == "needle")
+            }
+        }
+        for phase in ["cold", "warm"] {
+            try await measure("layout-8-\(phase)") {
+                let view = try #require(state.activeReaderController as? VellumPDFView)
+                let document = try #require(view.document)
+                var readable = 0
+                for index in 12..<20 {
+                    let page = try #require(document.page(at: index))
+                    let layout = view.selectionController.cache.layout(on: page)
+                    readable += layout.paragraphs.count
+                }
+                #expect(readable == 16)
+            }
+        }
+
         try await measure("search") {
             let view = try #require(state.activeReaderController as? VellumPDFView)
             let search = PDFSearchController(pdfView: view)

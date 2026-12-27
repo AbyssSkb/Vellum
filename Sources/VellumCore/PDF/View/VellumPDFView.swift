@@ -27,6 +27,16 @@ final class VellumPDFView: PDFView {
 
     override var acceptsFirstResponder: Bool { true }
 
+    override func supplementalTarget(forAction action: Selector, sender: Any?) -> Any? {
+        if action == #selector(AnnotationUndoManager.undoEdit(_:)) || action == #selector(AnnotationUndoManager.redoEdit(_:)),
+           window?.firstResponder === self, appState?.canFocusReaderContent != false,
+           !isPageOverviewActive, !isWordJumpActive, !isAIInteractionActive, !isDictionaryInteractionActive,
+           !isReferencePreviewActive, let manager = annotationUndoManager {
+            return manager
+        }
+        return super.supplementalTarget(forAction: action, sender: sender)
+    }
+
     override init(frame: NSRect) {
         super.init(frame: frame)
         observeTextSelection()

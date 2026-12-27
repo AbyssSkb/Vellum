@@ -294,6 +294,7 @@ public enum AppText {
     case noteReadFailed
     case selectOneHighlight
     case highlightNoteConflict
+    case annotationUndoConflict
     case highlightDraftDiffers
     case openNoteDraft
     case configConflict
@@ -450,6 +451,23 @@ public enum AppText {
     case referencePage(Int)
     case highlights
     case searchHighlights
+    case allHighlightColors
+    case highlightNote
+    case exportHighlights
+    case highlightsExported(Int)
+    case highlightExportFailed(String)
+    case highlightExportRestricted
+    case selectInnerWord
+    case selectInnerParagraph
+    case previousParagraph
+    case nextParagraph
+    case pickerCommands
+    case pickerMove
+    case pickerConfirm
+    case pickerCancel
+    case pickerColor
+    case undoAnnotation
+    case redoAnnotation
     case noMatchingHighlights
     case noHighlightsInFile
     case noTextToHighlight
@@ -785,6 +803,7 @@ public extension AppText {
         case .noteReadFailed: return "Could not read the note. Save a UTF-8 file up to 1 MiB."
         case .selectOneHighlight: return "Select text in one highlight first."
         case .highlightNoteConflict: return "The highlight changed or was removed. Your Markdown draft is still on disk."
+        case .annotationUndoConflict: return "This annotation changed. Undo history has been cleared."
         case .highlightDraftDiffers: return "The draft differs from the PDF note. Open the draft? Only new edits you save will replace the PDF note."
         case .openNoteDraft: return "Open Draft"
         case .configConflict: return "The file changed on disk. Reload before trying again."
@@ -958,7 +977,24 @@ public extension AppText {
         case .referenceUnavailable: return "Reference target unavailable"
         case .referencePage(let number): return "PDF page \(number)"
         case .highlights: return "Highlights"
-        case .searchHighlights: return "Search highlighted text or page…"
+        case .searchHighlights: return "Search text, notes, explanations or pages"
+        case .allHighlightColors: return "All colors"
+        case .highlightNote: return "Note"
+        case .exportHighlights: return "Export matching highlights as Markdown"
+        case .highlightsExported(let count): return "Exported \(count) " + (count == 1 ? "highlight" : "highlights")
+        case .highlightExportFailed(let reason): return "Could not export highlights: \(reason)"
+        case .highlightExportRestricted: return "This PDF does not allow copying text."
+        case .selectInnerWord: return "Select the current word"
+        case .selectInnerParagraph: return "Select the current paragraph"
+        case .previousParagraph: return "Move to the previous paragraph"
+        case .nextParagraph: return "Move to the next paragraph"
+        case .pickerCommands: return "Search Lists"
+        case .pickerMove: return "Move through tabs, PDFs, highlights or AI history without opening a result"
+        case .pickerConfirm: return "Open the selected result"
+        case .pickerCancel: return "Close the list and restore focus"
+        case .pickerColor: return "Filter highlights by color (0 shows all colors)"
+        case .undoAnnotation: return "Undo an annotation edit"
+        case .redoAnnotation: return "Redo an annotation edit"
         case .noMatchingHighlights: return "No matching highlights"
         case .noHighlightsInFile: return "No highlights in this PDF"
         case .noTextToHighlight: return "Select text to highlight"
@@ -1297,6 +1333,7 @@ public extension AppText {
         case .noteReadFailed: return "无法读取笔记。请保存为不超过 1 MiB 的 UTF-8 文件。"
         case .selectOneHighlight: return "请先选中一处高亮中的文字。"
         case .highlightNoteConflict: return "高亮已更改或删除，Markdown 草稿仍保存在磁盘上。"
+        case .annotationUndoConflict: return "批注已发生变化，已清除撤销记录。"
         case .highlightDraftDiffers: return "草稿与 PDF 批注不同。要打开草稿吗？只有新保存的更改才会替换 PDF 批注。"
         case .openNoteDraft: return "打开草稿"
         case .configConflict: return "磁盘文件已更改，请重新载入后再试。"
@@ -1470,7 +1507,24 @@ public extension AppText {
         case .referenceUnavailable: return "参考目标已失效"
         case .referencePage(let number): return "PDF 第 \(number) 页"
         case .highlights: return "高亮"
-        case .searchHighlights: return "搜索高亮原文或页码…"
+        case .searchHighlights: return "搜索高亮原文、批注、解释或页码"
+        case .allHighlightColors: return "全部颜色"
+        case .highlightNote: return "批注"
+        case .exportHighlights: return "将筛选出的高亮导出为 Markdown"
+        case .highlightsExported(let count): return "已导出 \(count) 条高亮"
+        case .highlightExportFailed(let reason): return "高亮导出失败：\(reason)"
+        case .highlightExportRestricted: return "此 PDF 不允许复制文字。"
+        case .selectInnerWord: return "选中当前单词"
+        case .selectInnerParagraph: return "选中当前段落"
+        case .previousParagraph: return "移到上一段"
+        case .nextParagraph: return "移到下一段"
+        case .pickerCommands: return "搜索列表"
+        case .pickerMove: return "在标签页、PDF、高亮和 AI 历史列表中移动，不打开结果"
+        case .pickerConfirm: return "打开选中项"
+        case .pickerCancel: return "关闭列表并恢复原焦点"
+        case .pickerColor: return "按颜色筛选高亮（0 显示全部颜色）"
+        case .undoAnnotation: return "撤销批注编辑"
+        case .redoAnnotation: return "重做批注编辑"
         case .noMatchingHighlights: return "没有匹配的高亮"
         case .noHighlightsInFile: return "当前 PDF 没有高亮"
         case .noTextToHighlight: return "请先选择要高亮的文字"

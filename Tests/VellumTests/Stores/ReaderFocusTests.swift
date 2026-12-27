@@ -22,7 +22,7 @@ struct ReaderFocusTests {
     }
 
     enum FocusInterruption: CaseIterable {
-        case field, editor, switcher, conversationHistory, explanationHistory, document, tab
+        case field, editor, switcher, conversationHistory, explanationHistory, highlights, document, tab
     }
 
     @Test(arguments: FocusInterruption.allCases, [false, true])
@@ -50,7 +50,10 @@ struct ReaderFocusTests {
             fixture.state.presentReaderList(.conversationHistory)
             expected = outline
         case .explanationHistory:
-            fixture.state.presentReaderList(.explanationHistory)
+            fixture.state.showAIExplanationHistory()
+            expected = outline
+        case .highlights:
+            fixture.state.showHighlights()
             expected = outline
         case .document:
             fixture.state.tabStore.replaceDocument(for: fixture.tab.id, with: Fixture.document())
@@ -61,6 +64,20 @@ struct ReaderFocusTests {
         }
         try await fixture.drainQueuedFocus()
         fixture.expectFocus(expected)
+    }
+
+    @Test(arguments: [ReaderList.highlights, .explanationHistory])
+    func emptyIndexDoesNotReturnFocusFromANewerEditor(list: ReaderList) async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        try await fixture.ready()
+        try #require(fixture.window.makeFirstResponder(fixture.reader))
+        fixture.state.presentReaderList(list)
+        try #require(fixture.window.makeFirstResponder(fixture.field))
+        let editor = try #require(fixture.field.currentEditor())
+        try await waitForTestCondition("The empty picker closed") { fixture.state.presentedReaderList == nil }
+        try await fixture.drainQueuedFocus()
+        fixture.expectFocus(editor)
     }
 
     @Test(arguments: [false, true])

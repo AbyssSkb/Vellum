@@ -5,13 +5,6 @@ import SwiftUI
 
 enum ReaderList {
     case tabs, quickOpen, highlights, conversationHistory, explanationHistory
-
-    var blocksBackgroundInteraction: Bool {
-        switch self {
-        case .tabs, .quickOpen, .highlights: true
-        case .conversationHistory, .explanationHistory: false
-        }
-    }
 }
 
 @MainActor
@@ -22,7 +15,10 @@ public final class AppState: ObservableObject {
     private(set) var readerListGeneration = 0
     let aiConversationUpdates = PassthroughSubject<AIConversationHistoryItem, Never>()
     @Published var aiExplanationHistory: [AIExplanationHistoryItem] = []
-    @Published var highlightItems: [HighlightListItem] = []
+    @Published private(set) var highlightItems: [HighlightListItem] = []
+    @Published private(set) var isLoadingAnnotations = false
+    private var annotationLoad: Task<Void, Never>?
+    private var annotationChanges: AnyCancellable?
     @Published var readingFocusGeneration = 0
     var outlineReadingDestination: PDFDestination?
     @Published var outlineReadingItemID: String?
@@ -139,6 +135,7 @@ public final class AppState: ObservableObject {
     }
 
     deinit {
+        annotationLoad?.cancel()
         fileFailureWindowObservers.forEach { NotificationCenter.default.removeObserver($0) }
         if let highlightColorPreferenceObserver {
             NotificationCenter.default.removeObserver(highlightColorPreferenceObserver)
@@ -279,10 +276,60 @@ public final class AppState: ObservableObject {
     }
 
     private func setPresentedReaderList(_ list: ReaderList?) {
-        if presentedReaderList == .quickOpen { pdfQuickOpenSearch.endSearching() }
-        if presentedReaderList == .highlights { highlightItems = [] }
+        switch presentedReaderList {
+        case .quickOpen:
+            pdfQuickOpenSearch.endSearching()
+        case .highlights, .explanationHistory:
+            annotationChanges = nil
+            annotationLoad?.cancel()
+            annotationLoad = nil
+            isLoadingAnnotations = false
+            if presentedReaderList == .highlights { highlightItems = [] } else { aiExplanationHistory = [] }
+        default: break
+        }
         presentedReaderList = list
-        if list == .quickOpen { pdfQuickOpenSearch.beginSearching() }
+        switch list {
+        case .quickOpen:
+            pdfQuickOpenSearch.beginSearching()
+        case .highlights, .explanationHistory:
+            if let document = selectedTab?.document {
+                annotationChanges = NotificationCenter.default.publisher(for: .vellumAnnotationsDidChange, object: document)
+                    .sink { [weak self] _ in self?.reloadAnnotationList() }
+            }
+            reloadAnnotationList()
+        default: break
+        }
+    }
+
+    /// Keep the visible rows (and their cursor) until a replacement snapshot is complete.
+    private func reloadAnnotationList() {
+        guard let list = presentedReaderList, list == .highlights || list == .explanationHistory,
+              let reader = activeReaderController else { return }
+        annotationLoad?.cancel()
+        isLoadingAnnotations = true
+        let generation = readerListGeneration
+        annotationLoad = Task { [weak self, weak reader, weak document = selectedTab?.document] in
+            guard let reader, !Task.isCancelled else { return }
+            let highlights = list == .highlights ? await reader.loadHighlightItems() : []
+            let explanations = list == .explanationHistory ? await reader.aiExplanationHistoryItems() : []
+            guard let self, !Task.isCancelled, generation == readerListGeneration,
+                  presentedReaderList == list, activeReaderController === reader, selectedTab?.document === document else { return }
+            annotationLoad = nil
+            isLoadingAnnotations = false
+            if list == .highlights {
+                highlightItems = highlights
+                guard highlights.isEmpty else { return }
+            } else {
+                aiExplanationHistory = explanationHistory(merging: explanations)
+                guard aiExplanationHistory.isEmpty else { return }
+            }
+            // A cold search can finish before the field mounts, or after a
+            // new editor takes focus. Only return focus that the picker took.
+            let field = ReaderFocusBookmark(window: readerWindow, state: self).responder as? ListSearchTextField
+            dismissReaderList(list, restoreFocus: field?.usesPickerNavigation == true)
+            showNotification(AppUILanguage.saved().text(list == .highlights ? .noHighlightsInFile : .noAIExplanationsInFile),
+                             kind: .warning)
+        }
     }
 
     func showTabSwitcher() {
@@ -342,15 +389,12 @@ public final class AppState: ObservableObject {
     }
 
     func showAIExplanationHistory() {
-        aiExplanationHistory = aiExplanationHistoryItemsForActiveDocument()
-        guard !aiExplanationHistory.isEmpty else {
-            showNotification(AppUILanguage.saved().text(.noAIExplanationsInFile), kind: .warning)
-            return
-        }
+        guard activeReaderController != nil else { return }
         presentReaderList(.explanationHistory)
     }
 
-    func restoreAIExplanation(_ item: AIExplanationHistoryItem) {
+    func restoreAIExplanation(_ candidate: AIExplanationHistoryItem) {
+        guard !isLoadingAnnotations, let item = aiExplanationHistory.first(where: { $0.id == candidate.id }) else { return }
         dismissReaderList(.explanationHistory, restoreFocus: false) {
             activeReaderController?.focus()
             activeReaderController?.restoreAIExplanation(item)
@@ -363,27 +407,24 @@ public final class AppState: ObservableObject {
         } else {
             allAIExplanationHistory.insert(item, at: 0)
         }
-        allAIExplanationHistory.sort { $0.updatedAt > $1.updatedAt }
-        aiExplanationHistory = aiExplanationHistoryItemsForActiveDocument()
+        if presentedReaderList == .explanationHistory, item.documentKey == activeReaderController?.documentKey {
+            reloadAnnotationList()
+        }
     }
 
-    private func aiExplanationHistoryItemsForActiveDocument() -> [AIExplanationHistoryItem] {
+    private func explanationHistory(merging saved: [AIExplanationHistoryItem]) -> [AIExplanationHistoryItem] {
+        struct Entry: Hashable {
+            let text: String
+            let explanation: String
+            let pages: [Int]
+        }
         let key = activeReaderController?.documentKey
-        let transientItems = allAIExplanationHistory.filter { $0.documentKey == key }
-        let annotationItems = activeReaderController?.aiExplanationHistoryItems() ?? []
-        var seen = Set<String>()
-
-        return (transientItems + annotationItems)
-            .filter { item in
-                let dedupeKey = [
-                    item.documentKey ?? "",
-                    item.selectedText,
-                    item.explanation,
-                    item.pageNumbers.map(String.init).joined(separator: ",")
-                ].joined(separator: "\u{1f}")
-                return seen.insert(dedupeKey).inserted
-            }
-            .sorted { $0.updatedAt > $1.updatedAt }
+        var seen = Set<Entry>()
+        var items = allAIExplanationHistory.filter { $0.documentKey == key }
+        items.append(contentsOf: saved)
+        items.removeAll { !seen.insert(Entry(text: $0.selectedText, explanation: $0.explanation, pages: $0.pageNumbers)).inserted }
+        items.sort { $0.updatedAt > $1.updatedAt }
+        return items
     }
 }
 

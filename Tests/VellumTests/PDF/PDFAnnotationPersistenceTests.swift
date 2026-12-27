@@ -274,11 +274,72 @@ struct PDFAnnotationPersistenceTests {
 
         let reader = VellumPDFView()
         reader.document = document
-        try #require(reader.annotations.removeHighlightAnnotations(on: page, intersecting: [highlight.bounds]))
-        persistence.save(document, changedPages: [0]) {}
+        let engine = AnnotationEngine.shared(for: document, reader: reader)
+        engine.edit(on: [page]) { $0.remove(highlight, from: page) }
         persistence.flush()
         let reopened = try #require(PDFDocument(url: url))
         #expect(reopened.page(at: 0)?.annotations.isEmpty == true)
+
+        engine.undoManager.undo()
+        persistence.flush()
+        #expect(!persistence.hasUnsavedChanges)
+        #expect(page.annotations.contains { $0 === highlight })
+        let restored = try #require(PDFDocument(url: url))
+        let restoredPage = try #require(restored.page(at: 0))
+        try checkPopupReferences(in: restoredPage)
+        let parent = try #require(restoredPage.annotations.first { $0.type == "Highlight" })
+        #expect(parent.contents == "Edited note")
+        #expect(parent.popup?.bounds == bounds)
+        #expect((parent.popup?.value(forAnnotationKey: .open) as? NSNumber)?.boolValue == true)
+        #expect(HighlightGeometry.colorsMatch(parent.popup?.color, .magenta))
+        engine.undoManager.redo()
+        persistence.flush()
+        #expect(PDFDocument(url: url)?.page(at: 0)?.annotations.isEmpty == true)
+    }
+
+    @Test
+    func indexReusesUnaffectedPagesAcrossEditsHistoryAndUndo() async throws {
+        let fixture = try makeTrackedFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let document = fixture.document
+        let reader = VellumPDFView()
+        reader.document = document
+        let original = await reader.loadHighlightItems()
+        try #require(original.count == 3)
+        let page = try #require(document.page(at: 1))
+        let mark = try #require(page.annotations.first)
+        document.pageReads.removeAll()
+        let cached = await reader.loadHighlightItems()
+        #expect(cached.map(\.id) == original.map(\.id))
+        #expect(document.pageReads.isEmpty)
+        let engine = AnnotationEngine.shared(for: document, reader: reader)
+        engine.edit(on: [page]) { edit in
+            edit.update(mark) {
+                mark.color = HighlightColor.pink.annotationColor
+                AIExplanationAnnotation.save("New answer", in: mark)
+            }
+        }
+        let updated = await reader.loadHighlightItems()
+        #expect(updated.map(\.id) == original.map(\.id))
+        #expect(updated[1].note == "Original 1")
+        #expect(updated[1].colors == [.pink])
+        #expect(updated[1].explanation == "New answer")
+        #expect(updated[1].searchableText.contains("New answer"))
+        #expect(Set(document.pageReads) == [1])
+        document.pageReads.removeAll()
+        let history = await reader.aiExplanationHistoryItems()
+        #expect(history.map(\.explanation) == ["New answer"])
+        #expect(document.pageReads.isEmpty)
+
+        engine.undoManager.undo()
+        let restored = await reader.loadHighlightItems()
+        #expect(restored.map(\.id) == original.map(\.id))
+        #expect(restored[1].explanation.isEmpty)
+        #expect(restored[1].note == "Original 1")
+        #expect(Set(document.pageReads) == [1])
+        let empty = await reader.aiExplanationHistoryItems()
+        #expect(empty.isEmpty)
+        fixture.persistence.flush()
     }
 
     @Test

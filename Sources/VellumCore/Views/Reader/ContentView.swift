@@ -45,8 +45,8 @@ public struct ContentView: View {
                     }
                     .clipped()
                 }
-                .allowsHitTesting(appState.presentedReaderList?.blocksBackgroundInteraction != true)
-                .accessibilityHidden(appState.presentedReaderList?.blocksBackgroundInteraction == true)
+                .allowsHitTesting(appState.presentedReaderList == nil)
+                .accessibilityHidden(appState.presentedReaderList != nil)
 
                 ReaderListOverlay()
             }
@@ -68,7 +68,6 @@ public struct ContentView: View {
         }
         .onAppear {
             appState.restorePreviousTabsIfNeeded()
-            appState.pdfQuickOpenSearch.startIndexing()
         }
     }
 }

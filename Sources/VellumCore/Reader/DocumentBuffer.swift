@@ -42,6 +42,7 @@ final class DocumentBuffer: Equatable {
               !editors.uses(document), let writer = PDFAnnotationPersistence.existing(for: document),
               let source = writer.coldSource(at: url, pageCount: document.pageCount) else { return false }
         if let renderer = readingSession?.renderer, !renderer.detachForEviction(of: document) { return false }
+        AnnotationEngine.detach(from: document)
         writer.onPrepareToClose = nil
         storage = .cold(source)
         return true

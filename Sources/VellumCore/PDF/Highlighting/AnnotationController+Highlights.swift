@@ -1,63 +1,56 @@
 @preconcurrency import AppKit
 import PDFKit
 
-@MainActor
 struct HighlightListItem: Identifiable {
-    let id = UUID()
-    let annotations: [PDFAnnotation]
-    let pageNumbers: [Int]
-    let text: String
+    struct Member {
+        let id: UUID
+        let bounds: CGRect
+    }
 
-    var searchableText: String {
-        ([text] + pageNumbers.map(String.init)).joined(separator: " ")
+    struct Location {
+        let pageIndex: Int
+        let members: [Member]
+    }
+
+    let id: UUID
+    let text: String
+    let pageNumbers: [Int]
+    let note: String
+    let explanation: String
+    let colors: Set<HighlightColor>
+    let bounds: CGRect
+    let searchableText: String
+    let locations: [Location]
+
+    @MainActor
+    func resolve(in document: PDFDocument) -> [PDFAnnotation]? {
+        var resolved: [PDFAnnotation] = []
+        for location in locations {
+            guard location.pageIndex < document.pageCount, let page = document.page(at: location.pageIndex) else { return nil }
+            if location.members.count == 1 {
+                let member = location.members[0]
+                guard let annotation = page.annotations.first(where: {
+                    $0.type == "Highlight" && $0.shouldDisplay && $0.bounds == member.bounds
+                        && $0.page === page && AnnotationIdentity.id(of: $0) == member.id
+                }) else { return nil }
+                resolved.append(annotation)
+                continue
+            }
+            var highlights: [UUID: PDFAnnotation] = [:]
+            for annotation in page.annotations where annotation.type == "Highlight" && annotation.shouldDisplay {
+                highlights[AnnotationIdentity.id(of: annotation)] = annotation
+            }
+            for member in location.members {
+                guard let annotation = highlights[member.id], annotation.page === page,
+                      annotation.bounds == member.bounds else { return nil }
+                resolved.append(annotation)
+            }
+        }
+        return resolved
     }
 }
 
 extension AnnotationController {
-    func highlights(in document: PDFDocument, displayBox: PDFDisplayBox) -> [HighlightListItem] {
-        var groups: [[PDFAnnotation]] = []
-        var groupIndexes: [String: Int] = [:]
-        var seen = Set<ObjectIdentifier>()
-
-        for pageIndex in 0..<document.pageCount {
-            guard let page = document.page(at: pageIndex) else { continue }
-            let highlights = page.annotations.filter { $0.type == "Highlight" && $0.shouldDisplay }
-            var tagged: [String: [PDFAnnotation]] = [:]
-            for annotation in highlights {
-                if let id = HighlightAnnotationMetadata.groupID(for: annotation) {
-                    tagged[id, default: []].append(annotation)
-                }
-            }
-            for annotation in highlights {
-                guard seen.insert(ObjectIdentifier(annotation)).inserted else { continue }
-                if let groupID = HighlightAnnotationMetadata.groupID(for: annotation),
-                   let group = tagged.removeValue(forKey: groupID) {
-                    for member in group { seen.insert(ObjectIdentifier(member)) }
-                    if let index = groupIndexes[groupID] {
-                        groups[index].append(contentsOf: group)
-                    } else {
-                        groupIndexes[groupID] = groups.count
-                        groups.append(group)
-                    }
-                } else {
-                    let group = highlightGroupAnnotations(for: annotation, on: page).filter(\.shouldDisplay)
-                    for member in group { seen.insert(ObjectIdentifier(member)) }
-                    groups.append(group)
-                }
-            }
-        }
-
-        return groups.map { annotations in
-            let ordered = annotations.sorted { highlightPrecedes($0, $1, in: document, displayBox: displayBox) }
-            let pageNumbers = Set(ordered.compactMap { $0.page }.map { document.index(for: $0) + 1 }).sorted()
-            let text = selectionForHighlights(ordered)?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return HighlightListItem(annotations: ordered, pageNumbers: pageNumbers, text: text)
-        }.sorted {
-            guard let lhs = $0.annotations.first, let rhs = $1.annotations.first else { return false }
-            return highlightPrecedes(lhs, rhs, in: document, displayBox: displayBox)
-        }
-    }
-
     func noteTarget(for currentSelection: PDFSelection, in document: PDFDocument, displayBox: PDFDisplayBox) -> PDFAnnotation? {
         let hits = highlightedAnnotations(intersecting: currentSelection).filter(\.shouldDisplay)
         guard let first = hits.first, first.page?.document === document else { return nil }

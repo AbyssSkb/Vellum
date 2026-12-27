@@ -83,16 +83,6 @@ enum HighlightGeometry {
         return smallerArea > 0 && intersectionArea / smallerArea >= 0.42
     }
 
-    static func annotationsAreConnected(_ lhs: PDFAnnotation, _ rhs: PDFAnnotation) -> Bool {
-        if lhs === rhs { return true }
-
-        return regions(for: lhs).contains { lhsRegion in
-            regions(for: rhs).contains { rhsRegion in
-                rectsAreConnected(lhsRegion, rhsRegion)
-            }
-        }
-    }
-
     static func rectsAreConnected(_ lhs: NSRect, _ rhs: NSRect) -> Bool {
         guard lhs.width > 0, lhs.height > 0, rhs.width > 0, rhs.height > 0 else {
             return false

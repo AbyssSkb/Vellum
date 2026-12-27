@@ -662,42 +662,11 @@ extension VellumPDFView {
         ReaderFocusBookmark.returnFromOverlay(origin, to: self)
     }
 
-    func aiExplanationHistoryItems() -> [AIExplanationHistoryItem] {
-        guard let document else { return [] }
-
-        var items: [AIExplanationHistoryItem] = []
-        var seen = Set<String>()
-
-        for pageIndex in 0..<document.pageCount {
-            guard let page = document.page(at: pageIndex) else { continue }
-
-            for annotation in page.annotations where annotation.type == "Highlight" {
-                guard let explanation = AIExplanationAnnotation.answer(in: annotation) else { continue }
-
-                let groupID = HighlightAnnotationMetadata.groupID(for: annotation)
-                let key = groupID ?? "\(pageIndex):\(annotation.bounds.integral.debugDescription):\(explanation)"
-                guard seen.insert(key).inserted else { continue }
-
-                let selectedText = page.selection(for: annotation.bounds)?.string?
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                    .nilIfEmpty
-                    ?? explanation.aiPopoverTitle
-
-                items.append(
-                    AIExplanationHistoryItem(
-                        id: UUID(),
-                        selectedText: selectedText,
-                        explanation: explanation,
-                        fileName: document.documentURL?.lastPathComponent ?? AppUILanguage.saved().text(.untitled),
-                        documentKey: document.documentURL?.standardizedFileURL.path,
-                        pageNumbers: [pageIndex + 1],
-                        updatedAt: annotation.modificationDate ?? Date.distantPast
-                    )
-                )
-            }
-        }
-
-        return items.sorted { $0.updatedAt > $1.updatedAt }
+    func aiExplanationHistoryItems() async -> [AIExplanationHistoryItem] {
+        guard let index = highlightIndex else { return [] }
+        _ = await loadHighlightItems()
+        guard !Task.isCancelled, highlightIndex === index else { return [] }
+        return index.history()
     }
 
     func restoreAIExplanation(_ item: AIExplanationHistoryItem) {

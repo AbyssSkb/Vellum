@@ -27,10 +27,9 @@ struct PDFHighlightNavigationTests {
         }
         let originX = clip.bounds.origin.x
         let item = try #require(view.highlightListItems().first)
-        let annotation = try #require(item.annotations.first)
-        let page = try #require(annotation.page)
+        let page = try #require(view.document?.page(at: 1))
         let targetBounds = textless
-            ? annotation.bounds
+            ? item.bounds
             : try #require(page.selection(for: NSRange(location: 0, length: 4))).bounds(for: page)
         let documentView = try #require(scrollView.documentView)
         let target = view.convert(view.convert(targetBounds, from: page), to: documentView)
@@ -59,18 +58,22 @@ struct PDFHighlightNavigationTests {
         selection.add(try #require(document.page(at: 1)?.selection(for: NSRect(x: 50, y: 600, width: 500, height: 100))))
         let annotations = view.annotations.addHighlightAnnotations(for: selection, color: .yellow)
         try #require(annotations.count == 3)
-        annotations.forEach { $0.contents = AIExplanationAnnotation.encode("An AI answer") }
+        annotations.forEach { AIExplanationAnnotation.save("An AI answer", in: $0) }
+        AIExplanationAnnotation.saveNote("Reviewer’s note", in: annotations[1])
 
         let items = view.highlightListItems()
         #expect(items.count == 1)
         let item = try #require(items.first)
-        #expect(item.annotations.count == 3)
+        #expect(item.bounds == annotations[0].bounds.union(annotations[1].bounds))
         #expect(item.pageNumbers == [1, 2])
         #expect(item.text.contains("First highlighted line"))
         #expect(item.text.contains("Second highlighted line"))
         #expect(item.text.contains("Third highlighted line"))
         #expect(item.searchableText.contains("2"))
-        #expect(!item.searchableText.contains("An AI answer"))
+        #expect(item.note == "Reviewer’s note")
+        #expect(item.explanation == "An AI answer")
+        #expect(item.searchableText.contains("Reviewer’s note"))
+        #expect(item.searchableText.contains("An AI answer"))
     }
 
     @Test
@@ -105,7 +108,8 @@ struct PDFHighlightNavigationTests {
         }
         let item = try #require(view.highlightListItems().first)
         #expect(view.highlightListItems().count == 1)
-        #expect(item.annotations.count == 2)
+        view.vimSelectHighlight(item)
+        #expect(view.currentSelection?.string?.contains("second") == true)
         #expect(item.text.contains("first"))
         #expect(item.text.contains("second"))
     }
@@ -240,8 +244,7 @@ struct PDFHighlightNavigationTests {
             return annotation
         }
         for annotation in annotations.reversed() { page.addAnnotation(annotation) }
-        #expect(view.highlightListItems().compactMap { $0.annotations.first }.map(ObjectIdentifier.init)
-            == annotations.map(ObjectIdentifier.init))
+        #expect(view.highlightListItems().map(\.bounds) == annotations.map(\.bounds))
     }
 
     @Test(arguments: [false, true])

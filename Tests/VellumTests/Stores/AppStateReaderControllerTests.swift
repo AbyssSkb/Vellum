@@ -295,7 +295,7 @@ struct AppStateReaderControllerTests {
     }
 
     @Test
-    func explanationHistoryIncludesCurrentDocumentTransientAndAnnotationItems() throws {
+    func explanationHistoryIncludesCurrentDocumentTransientAndAnnotationItems() async throws {
         let preferences = try TestPreferences()
         defer { preferences.cleanup() }
         let appState = makeTestAppState(defaults: preferences.defaults)
@@ -337,7 +337,7 @@ struct AppStateReaderControllerTests {
         ))
 
         appState.handleVimCommand(.showAIExplanationHistory)
-
+        try await waitForTestCondition("Saved explanations finish loading") { !appState.isLoadingAnnotations }
         #expect(appState.presentedReaderList == .explanationHistory)
         #expect(appState.aiExplanationHistory.map(\.selectedText) == ["transient", "saved"])
     }
@@ -405,7 +405,7 @@ struct AppStateReaderControllerTests {
     }
 
     @Test
-    func emptyAIHistoryShowsReaderNotification() throws {
+    func emptyAIHistoryShowsReaderNotification() async throws {
         let preferences = try TestPreferences()
         defer { preferences.cleanup() }
         let appState = makeTestAppState(defaults: preferences.defaults)
@@ -416,6 +416,7 @@ struct AppStateReaderControllerTests {
         appState.setActiveReaderController(reader, for: tab.id)
 
         appState.showAIExplanationHistory()
+        try await waitForTestCondition("The empty explanation list closes") { !appState.isLoadingAnnotations }
         #expect(appState.presentedReaderList != .explanationHistory)
         #expect(appState.pendingNotification?.text == AppUILanguage.saved().text(.noAIExplanationsInFile))
         #expect(appState.pendingNotification?.kind == .warning)

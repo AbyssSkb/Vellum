@@ -9,6 +9,9 @@ final class ExternalDocuments {
         let file: SettingsFile
         weak var document: PDFDocument?
         weak var annotation: PDFAnnotation?
+        private weak var page: PDFPage?
+        private let bounds: CGRect
+        private let group: String?
         let pageIndex: Int
         var expectedNote: String
         var lastText: String
@@ -17,9 +20,21 @@ final class ExternalDocuments {
             self.file = file
             self.document = document
             self.annotation = annotation
+            page = annotation.page
+            bounds = annotation.bounds
+            group = HighlightAnnotationMetadata.groupID(for: annotation)
             self.pageIndex = pageIndex
             expectedNote = note
             lastText = text
+        }
+
+        func matches(_ candidate: PDFAnnotation) -> Bool {
+            guard let page, let document else { return false }
+            return annotation === candidate && candidate.type == "Highlight" && candidate.page === page
+                && page.document === document && document.index(for: page) == pageIndex
+                && candidate.bounds == bounds && HighlightAnnotationMetadata.groupID(for: candidate) == group
+                && page.annotations.contains { $0 === candidate }
+                && AIExplanationAnnotation.note(in: candidate).utf8.elementsEqual(expectedNote.utf8)
         }
     }
 
@@ -87,7 +102,8 @@ final class ExternalDocuments {
     }
 
     func prepareDraft(for annotation: PDFAnnotation, at url: URL, confirm: () -> Bool) throws -> Draft? {
-        guard let page = annotation.page, let document = page.document else { return nil }
+        guard annotation.type == "Highlight", let page = annotation.page, let document = page.document,
+              page.annotations.contains(where: { $0 === annotation }) else { return nil }
         let index = document.index(for: page)
         let name = annotation.value(forAnnotationKey: PDFAnnotationKey(rawValue: "NM")) as? String ?? ""
         let group = HighlightAnnotationMetadata.groupID(for: annotation) ?? ""
@@ -101,7 +117,7 @@ final class ExternalDocuments {
         let note = AIExplanationAnnotation.note(in: annotation)
         let text: String
         if let saved = try file.read() {
-            if let active = drafts[path], active.annotation === annotation, active.expectedNote.utf8.elementsEqual(note.utf8) {
+            if let active = drafts[path], active.matches(annotation) {
                 return active
             }
             if saved.utf8.elementsEqual(note.utf8) {
@@ -109,7 +125,10 @@ final class ExternalDocuments {
             } else {
                 // The confirmation runs a nested event loop. Do not import changes
                 // made before the user agreed to start a new editing session.
-                guard confirm(), let current = try file.read() else { return nil }
+                guard confirm(), let current = try file.read(), annotation.page === page,
+                      page.document === document, document.index(for: page) == index, annotation.bounds == bounds,
+                      (HighlightAnnotationMetadata.groupID(for: annotation) ?? "") == group,
+                      AIExplanationAnnotation.note(in: annotation).utf8.elementsEqual(note.utf8) else { return nil }
                 text = current
             }
         } else {
@@ -141,21 +160,16 @@ final class ExternalDocuments {
             return
         }
         guard let document = draft.document, state.tabs.contains(where: { $0.document === document }),
-              let annotation = draft.annotation, let page = annotation.page, page.document === document,
-              document.index(for: page) == draft.pageIndex, page.annotations.contains(where: { $0 === annotation }),
-              AIExplanationAnnotation.note(in: annotation).utf8.elementsEqual(draft.expectedNote.utf8),
-              let persistence = PDFAnnotationPersistence.existing(for: document) else {
+              let annotation = draft.annotation, draft.matches(annotation), !document.isLocked,
+              document.allowsCommenting, PDFAnnotationPersistence.existing(for: document) != nil else {
             stop(draft)
             state.showNotification(AppUILanguage.saved().text(.highlightNoteConflict), kind: .warning)
             return
         }
         draft.lastText = text
         guard !text.utf8.elementsEqual(draft.expectedNote.utf8) else { return }
-        AIExplanationAnnotation.saveNote(text, in: annotation)
+        AnnotationEngine.shared(for: document).replaceNote(text, in: annotation, state: state)
         draft.expectedNote = text
-        persistence.save(document, changedPages: IndexSet(integer: draft.pageIndex)) { [weak state, weak document] in
-            if let document { state?.resolveAnnotationFailure(for: document) }
-        }
     }
 
     func flush(for document: PDFDocument, in state: AppState) {
