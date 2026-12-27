@@ -173,7 +173,9 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
                     page.addAnnotation(value)
                     continue
                 }
-                guard let original = linked.removeValue(forKey: owner) else { throw SaveError.unreadable }
+                guard let original = linked.removeValue(forKey: owner), let popup = original.popup else {
+                    throw SaveError.unreadable
+                }
                 AIExplanationAnnotation.setLiteralNote(AIExplanationAnnotation.hasLiteralNote(value), in: original)
                 if (original.contents as NSString?) != (value.contents as NSString?) { original.contents = value.contents }
                 if original.userName != value.userName { original.userName = value.userName }
@@ -182,6 +184,9 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
                    AIExplanationAnnotation.answer(in: original) != answer {
                     AIExplanationAnnotation.save(answer, in: original)
                 }
+                // Older PDFKit writers can omit /Popup when serializing a modified
+                // highlight. Reassert the native link without adding a second popup.
+                original.popup = popup
             }
             for annotation in linked.values {
                 // Removing the parent first can leave an orphan in the serialized /Annots.

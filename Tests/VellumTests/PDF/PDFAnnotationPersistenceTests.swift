@@ -259,11 +259,14 @@ struct PDFAnnotationPersistenceTests {
             persistence.flush()
             #expect(!persistence.hasUnsavedChanges)
             let saved = try #require(PDFDocument(url: url))
-            let annotations = try #require(saved.page(at: 0)?.annotations)
+            let savedPage = try #require(saved.page(at: 0))
+            let annotations = savedPage.annotations
             #expect(annotations.filter { $0.type == "Popup" }.count == 1)
+            try checkPopupReferences(in: savedPage)
             let parent = try #require(annotations.first(where: { $0.type == "Highlight" }))
             #expect(parent.contents == text)
             let savedPopup = try #require(parent.popup)
+            #expect(savedPopup === annotations.first(where: { $0.type == "Popup" }))
             #expect(savedPopup.bounds == bounds)
             #expect((savedPopup.value(forAnnotationKey: .open) as? NSNumber)?.boolValue == true)
             #expect(HighlightGeometry.colorsMatch(savedPopup.color, .magenta))
@@ -276,6 +279,39 @@ struct PDFAnnotationPersistenceTests {
         persistence.flush()
         let reopened = try #require(PDFDocument(url: url))
         #expect(reopened.page(at: 0)?.annotations.isEmpty == true)
+    }
+
+    // Check the file itself: a reader can synthesize a popup even if the writer
+    // left a different, orphaned popup in the page's annotation array.
+    private func checkPopupReferences(in page: PDFPage) throws {
+        let ref = try #require(page.pageRef)
+        defer { withExtendedLifetime(ref) {} }
+        let dictionary = try #require(ref.dictionary)
+        var array: CGPDFArrayRef?
+        try #require(CGPDFDictionaryGetArray(dictionary, "Annots", &array))
+        let objects = try #require(array)
+        var highlight: CGPDFDictionaryRef?
+        var popup: CGPDFDictionaryRef?
+        for index in 0..<CGPDFArrayGetCount(objects) {
+            var object: CGPDFDictionaryRef?
+            try #require(CGPDFArrayGetDictionary(objects, index, &object))
+            let annotation = try #require(object)
+            var subtype: UnsafePointer<CChar>?
+            try #require(CGPDFDictionaryGetName(annotation, "Subtype", &subtype))
+            switch String(cString: try #require(subtype)) {
+            case "Highlight": highlight = annotation
+            case "Popup": popup = annotation
+            default: break
+            }
+        }
+        let owner = try #require(highlight)
+        let note = try #require(popup)
+        var forward: CGPDFDictionaryRef?
+        var reverse: CGPDFDictionaryRef?
+        #expect(CGPDFDictionaryGetDictionary(owner, "Popup", &forward))
+        #expect(CGPDFDictionaryGetDictionary(note, "Parent", &reverse))
+        #expect(forward == note)
+        #expect(reverse == owner)
     }
 
     // Author a real two-way reference: PDFKit's new-page writer creates two
