@@ -99,7 +99,7 @@ struct TabStoreTests {
     }
 
     @Test
-    func selectingTabsWrapsForwardAndBackward() {
+    func selectingTabsWrapsForwardAndBackward() throws {
         var store = TabStore()
         let first = tab(named: "first")
         let second = tab(named: "second")
@@ -107,9 +107,11 @@ struct TabStoreTests {
 
         _ = store.openInNewTabs([first, second, third])
 
-        let selectedNext = store.selectNextTab()
+        let next = try #require(store.adjacentTab(offset: 1))
+        let selectedNext = store.selectTab(next.id)
         #expect(store.selectedTabID == first.id)
-        let selectedPrevious = store.selectPreviousTab()
+        let previous = try #require(store.adjacentTab(offset: -1))
+        let selectedPrevious = store.selectTab(previous.id)
 
         #expect(selectedNext)
         #expect(selectedPrevious)

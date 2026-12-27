@@ -88,11 +88,11 @@ struct TabStore {
         return closeTab(selectedTabID)
     }
 
-    mutating func closeTab(_ id: PDFTab.ID) -> Bool {
+    mutating func closeTab(_ id: PDFTab.ID, remember: Bool = true) -> Bool {
         guard let index = tabs.firstIndex(where: { $0.id == id }) else { return false }
 
         let closedSelectedTab = tabs[index].id == selectedTabID
-        closedPDFTabHistory.remember(tabs[index])
+        if remember { closedPDFTabHistory.remember(tabs[index]) }
         tabs.remove(at: index)
 
         if tabs.isEmpty {
@@ -119,16 +119,15 @@ struct TabStore {
         return true
     }
 
-    mutating func selectNextTab() -> Bool {
-        guard let index = selectedIndex, !tabs.isEmpty else { return false }
-        selectedTabID = tabs[(index + 1) % tabs.count].id
-        return true
+    func adjacentTab(offset: Int) -> PDFTab? {
+        guard let index = selectedIndex else { return nil }
+        return tabs[(index + offset + tabs.count) % tabs.count]
     }
 
-    mutating func selectPreviousTab() -> Bool {
-        guard let index = selectedIndex, !tabs.isEmpty else { return false }
-        selectedTabID = tabs[(index - 1 + tabs.count) % tabs.count].id
-        return true
+    @MainActor
+    mutating func wake(_ id: PDFTab.ID, from url: URL, using loader: any PDFTabLoading) -> Bool {
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return false }
+        return tabs[index].wake(from: url, using: loader)
     }
 
     mutating func saveSnapshot(_ snapshot: ReaderSnapshot, for tabID: PDFTab.ID) {

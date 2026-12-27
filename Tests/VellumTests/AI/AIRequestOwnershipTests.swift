@@ -448,6 +448,8 @@ struct AIRequestOwnershipTests {
                 return (appState.activeReaderController as? VellumPDFView)?.document === tab.document
             }
         }
+        appState.releaseReclaimableMemory()
+        try #require(closingTab.document === document)
         try #require(mountedReader.document === document && !task.isCancelled)
         let explanations = appState.aiExplanationHistory.map(\.id)
         let conversations = appState.aiConversationHistory.map(\.updatedAt)

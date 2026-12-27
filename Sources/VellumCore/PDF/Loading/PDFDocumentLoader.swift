@@ -3,6 +3,11 @@ import PDFKit
 
 protocol PDFTabLoading {
     func tab(for url: URL) -> PDFTab?
+    func backgroundTab(for url: URL) -> PDFTab?
+}
+
+extension PDFTabLoading {
+    func backgroundTab(for url: URL) -> PDFTab? { tab(for: url) }
 }
 
 struct PDFDocumentLoader: PDFTabLoading {
@@ -22,6 +27,13 @@ struct PDFDocumentLoader: PDFTabLoading {
                 return .fileCannotRead
             }
         }
+    }
+
+    func backgroundTab(for url: URL) -> PDFTab? {
+        let target = url.standardizedFileURL.resolvingSymlinksInPath()
+        guard let file = try? PDFAnnotationPersistence.FileSignature.OpenFile(target),
+              let source = ColdPDFSource(file: file) else { return nil }
+        return PDFTab(url: target, openedVia: url, source: source)
     }
 
     func tab(for url: URL) -> PDFTab? {

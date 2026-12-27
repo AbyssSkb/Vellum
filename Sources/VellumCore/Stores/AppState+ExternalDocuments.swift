@@ -50,7 +50,9 @@ extension AppState {
 
     private func openNote(_ url: URL, draft: ExternalDocuments.Draft? = nil) {
         guard let configuration else { return }
+        if let draft { externalDocuments.beginOpening(draft) }
         Task { [weak self] in
+            defer { if let draft { self?.externalDocuments.finishOpening(draft) } }
             do {
                 try await configuration.open(url)
                 if let self, let draft { self.externalDocuments.observe(draft, in: self) }

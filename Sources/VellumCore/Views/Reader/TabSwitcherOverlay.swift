@@ -122,7 +122,7 @@ struct TabSwitcherOverlay: View {
             ZStack {
                 if let tab {
                     let failed = previews.failedTabIDs.contains(tab.id)
-                    let size = failed ? layout.paperBox : layout.paperSize(for: tab)
+                    let size = failed ? layout.paperBox : layout.paperSize(for: tab, preview: previews.images[tab.id])
                     paper(tab: tab)
                         .frame(width: size.width, height: size.height)
                         .contentShape(Rectangle())
@@ -135,9 +135,9 @@ struct TabSwitcherOverlay: View {
             }
             .frame(width: layout.paperBox.width, height: layout.paperBox.height)
             Group {
-                if let tab, let document = tab.document, document.pageCount > 0 {
-                    let index = min(max(tab.snapshot?.pageIndex ?? 0, 0), document.pageCount - 1)
-                    Text("\(index + 1) / \(document.pageCount)")
+                if let tab, tab.pageCount > 0 {
+                    let index = min(max(tab.snapshot?.pageIndex ?? 0, 0), tab.pageCount - 1)
+                    Text("\(index + 1) / \(tab.pageCount)")
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(VellumColors.mutedColor)
                 }
@@ -199,10 +199,10 @@ private struct TabSwitcherLayout {
                           height: max(0, size.height - padding * 2 - 104))
     }
 
-    func paperSize(for tab: PDFTab) -> CGSize {
-        let index = min(max(tab.snapshot?.pageIndex ?? 0, 0), max(0, (tab.document?.pageCount ?? 1) - 1))
+    func paperSize(for tab: PDFTab, preview: NSImage?) -> CGSize {
+        let index = min(max(tab.snapshot?.pageIndex ?? 0, 0), max(0, tab.pageCount - 1))
         let size = tab.document?.page(at: index).map { PDFPageDisplayGeometry(page: $0, box: .cropBox).bounds.size }
-            ?? CGSize(width: 612, height: 792)
+            ?? preview?.size ?? CGSize(width: 612, height: 792)
         let scale = min(paperBox.width / max(1, size.width), paperBox.height / max(1, size.height))
         return CGSize(width: size.width * scale, height: size.height * scale)
     }

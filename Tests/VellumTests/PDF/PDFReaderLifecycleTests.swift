@@ -131,19 +131,22 @@ struct PDFReaderLifecycleTests {
         let original = try #require(reader.snapshot())
         try #require(original.pageIndex == 2)
 
+        let persistence = try #require(PDFAnnotationPersistence.existing(for: document))
+        persistence.flush()
+        try #require(!persistence.hasUnsavedChanges)
         for other in fixture.state.tabs.prefix(2) { _ = try await activate(other) }
+        #expect(tab.document == nil)
         #expect(reader.window == nil)
         #expect(mountedReaders(in: fixture.host) <= 2)
         if resize { fixture.window.setContentSize(NSSize(width: 680, height: 520)) }
         let returned = try await activate(tab)
+        #expect(returned.document !== document)
         let restored = try #require(returned.snapshot())
         #expect(restored.pageIndex == original.pageIndex)
         #expect(abs(restored.pointOnPage.y - original.pointOnPage.y) < 2)
         let expectedScale = fitWidth ? try #require(returned.widthFitScale(for: page)) : original.scaleFactor
         #expect(abs(restored.scaleFactor - expectedScale) < 0.002)
         #expect(returned.currentSelection?.string == selection.string)
-        let persistence = try #require(PDFAnnotationPersistence.existing(for: document))
-        persistence.flush()
         let url = try #require(tab.url)
         let reopened = try #require(PDFDocument(url: url))
         #expect(reopened.page(at: 2)?.annotations.contains { HighlightAnnotationMetadata.groupID(for: $0) == mark } == true)
@@ -179,6 +182,7 @@ struct PDFReaderLifecycleTests {
         search.move(.next)
         await nextTestMainQueueTurn()
         let active = try #require(search.activeSearchSelection?.pages.first)
+        let activeIndex = document.index(for: active)
         let others = fixture.state.tabs.filter { $0.id != tab.id }
         let current = try await activate(others[0])
         if pressure {
@@ -193,13 +197,15 @@ struct PDFReaderLifecycleTests {
             return reader.document == nil && reader.window == nil
         }
         #expect(reader.highlightedSelections?.isEmpty != false)
+        #expect(tab.document == nil)
         let restored = try await activate(tab)
-        #expect(restored === reader)
-        #expect(restored.document === document)
-        #expect(search.activeSearchSelection?.pages.first === active)
+        let reloaded = try #require(restored.document)
+        let resumed = try #require(restored.searchController)
+        #expect(reloaded !== document)
+        #expect(resumed.activeSearchSelection?.pages.first === reloaded.page(at: activeIndex))
         #expect(restored.highlightedSelections?.isEmpty == false)
-        search.move(.next)
-        #expect(search.activeSearchSelection?.pages.first !== active)
+        resumed.move(.next)
+        #expect(resumed.activeSearchSelection?.pages.first === reloaded.page(at: (activeIndex + 1) % 4))
     }
 
     @Test

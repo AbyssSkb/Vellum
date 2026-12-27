@@ -42,7 +42,9 @@ struct ReaderHost: NSViewRepresentable {
                 container.discardReader()
                 return
             }
-            if appState.previousReader !== view { view.parkRenderingIfPossible() }
+            if appState.documentPool.warm != tabID, view.searchController?.isSearchPending != true {
+                view.parkRenderingIfPossible()
+            }
             return
         }
 

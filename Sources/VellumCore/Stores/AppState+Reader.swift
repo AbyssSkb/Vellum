@@ -32,10 +32,7 @@ extension AppState {
         if reader?.isDictionaryInteractionActive != true {
             Task { await DictionaryStore.shared.discardCachedArchives() }
         }
-        if let previousReader, previousReader !== activeReaderController,
-           previousReader.document !== selectedTab?.document {
-            previousReader.parkRenderingIfPossible()
-        }
+        documentPool.memoryPressure(in: self)
     }
 
     func prepareForSelectedReaderChange(keepingTabSwitcherOpen: Bool = false) {
@@ -53,7 +50,6 @@ extension AppState {
         }
         recordReadingFocusIntent(outline: isOutlineVisible && readerWindow?.firstResponder is PDFOutlineKeyView)
         if let reader = activeReaderController as? VellumPDFView {
-            previousReader = reader
             reader.dismissDictionaryPopover(restoreFocus: false)
         }
         activeReaderController = nil
@@ -61,6 +57,7 @@ extension AppState {
         outlineReadingDestination = nil
         outlineReadingItemID = nil
         keyboardController.cancelInput()
+        documentPool.selectionChanged(in: self)
         if let list = presentedReaderList {
             if list == .tabs, keepingTabSwitcherOpen || tabBeforeSwitcher == selectedTabID { return }
             dismissReaderList(list)

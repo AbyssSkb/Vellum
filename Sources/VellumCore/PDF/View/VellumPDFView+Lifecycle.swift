@@ -21,6 +21,27 @@ extension VellumPDFView {
         self.document = nil
     }
 
+    func detachForEviction(of expected: PDFDocument) -> Bool {
+        guard owns(expected), !overlays.needsAttachedDocument,
+              searchController?.isSearchPending != true else { return false }
+        if document != nil {
+            suspendInactiveTab()
+            parkRenderingIfPossible()
+        }
+        guard parkedDocument === expected, session.checkpoint != nil else { return false }
+
+        session.checkpoint?.search = searchController?.detachForRecreation()
+        searchController = nil
+        overlays.close(in: self)
+        annotations.navigationAnchor = nil
+        saveBeforeDismantle = nil
+        parkedDocument = nil
+        session.renderer = nil
+        // A late SwiftUI dismantle must never clear a reactivated session.
+        session = ReaderSession()
+        return true
+    }
+
     func displayDocument(_ newDocument: PDFDocument, restoring snapshot: ReaderSnapshot?, session incoming: ReaderSession? = nil) {
         guard document !== newDocument else { return }
         if document != nil || (parkedDocument != nil && parkedDocument !== newDocument) {

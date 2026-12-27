@@ -25,6 +25,21 @@ final class ExternalDocuments {
 
     private let directory: URL
     private var drafts: [URL: Draft] = [:]
+    private var launching: [ObjectIdentifier: Draft] = [:]
+
+    func uses(_ document: PDFDocument) -> Bool {
+        viewer?.sourceDocument === document
+            || drafts.values.contains { $0.document === document }
+            || launching.values.contains { $0.document === document }
+    }
+
+    func beginOpening(_ draft: Draft) {
+        launching[ObjectIdentifier(draft)] = draft
+    }
+
+    func finishOpening(_ draft: Draft) {
+        launching.removeValue(forKey: ObjectIdentifier(draft))
+    }
     private var viewer: ReadingNotesWindowController?
 
     init(directory: URL = ExternalDocuments.defaultDirectory()) {

@@ -9,6 +9,27 @@ struct PDFTab: Identifiable, Equatable {
     var snapshot: ReaderSnapshot?
 
     var document: PDFDocument? { buffer.document }
+    var pageCount: Int { document?.pageCount ?? buffer.coldSource?.pageCount ?? 0 }
+
+    init(url: URL, openedVia: URL, source: ColdPDFSource) {
+        id = UUID()
+        self.url = url
+        self.openedVia = openedVia.standardizedFileURL
+        buffer = DocumentBuffer(source: source)
+        snapshot = .initial
+    }
+
+    @MainActor
+    mutating func wake(from url: URL, using loader: any PDFTabLoading) -> Bool {
+        guard buffer.coldSource != nil else { return true }
+        guard let loaded = loader.tab(for: url), let document = loaded.document, let target = loaded.url else {
+            return false
+        }
+        buffer.wake(with: document, at: target)
+        self.url = target
+        restoreSnapshot(snapshot)
+        return true
+    }
 
     var title: String {
         url?.deletingPathExtension().lastPathComponent ?? "Untitled"
@@ -23,11 +44,12 @@ struct PDFTab: Identifiable, Equatable {
     }
 
     mutating func restoreSnapshot(_ snapshot: ReaderSnapshot?) {
-        self.snapshot = snapshot ?? .initial
-        if let document, document.pageCount > 0, let pageIndex = self.snapshot?.pageIndex,
-           !(0..<document.pageCount).contains(pageIndex) {
-            self.snapshot?.pageIndex = min(max(0, pageIndex), document.pageCount - 1)
-            self.snapshot?.scrollOrigin = nil
+        var restored = snapshot ?? .initial
+        let count = pageCount
+        if count > 0, !(0..<count).contains(restored.pageIndex) {
+            restored.pageIndex = min(max(0, restored.pageIndex), count - 1)
+            restored.scrollOrigin = nil
         }
+        self.snapshot = restored
     }
 }

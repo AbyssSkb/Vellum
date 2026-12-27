@@ -13,7 +13,7 @@ struct ClosedPDFTabHistory {
     }
 
     mutating func remember(_ tab: PDFTab) {
-        guard tab.document != nil, let url = tab.url else { return }
+        guard tab.document != nil || tab.buffer.coldSource != nil, let url = tab.url else { return }
         tabs.append((url, tab.snapshot))
 
         if tabs.count > limit {

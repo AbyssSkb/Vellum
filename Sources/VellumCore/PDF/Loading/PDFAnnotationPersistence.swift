@@ -35,7 +35,7 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
         }
 
         // Query identity and contents through one descriptor: the path can change between reads.
-        private struct OpenFile {
+        struct OpenFile {
             let handle: FileHandle
             let info: stat
 
@@ -88,9 +88,17 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
             self.contents = contents
         }
 
+        func matches(_ url: URL) -> Bool {
+            verified(at: url, for: .navigation) != nil
+        }
+
         fileprivate func verified(at url: URL, for check: Check) -> Self? {
-            guard let file = try? OpenFile(url),
-                  info.st_dev == file.info.st_dev, info.st_ino == file.info.st_ino,
+            guard let file = try? OpenFile(url) else { return nil }
+            return verified(file, for: check)
+        }
+
+        fileprivate func verified(_ file: OpenFile, for check: Check) -> Self? {
+            guard info.st_dev == file.info.st_dev, info.st_ino == file.info.st_ino,
                   info.st_size == file.info.st_size,
                   Self.equal(info.st_mtimespec, file.info.st_mtimespec) else { return nil }
             switch contents {
@@ -250,6 +258,17 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
 
     var failure: SaveError? {
         lock.withLock { lastError }
+    }
+
+    @MainActor
+    func coldSource(at url: URL, pageCount: Int) -> ColdPDFSource? {
+        // Never flush or attempt recovery merely to reclaim memory. The
+        // provider keeps the exact file descriptor checked by the writer.
+        guard !hasUnsavedChanges, !isPresentingRecovery, url == self.url,
+              let file = try? FileSignature.OpenFile(url),
+              let revision = queue.sync(execute: { diskSignature?.verified(file, for: .navigation) })
+        else { return nil }
+        return ColdPDFSource(file: file, pageCount: pageCount, revision: revision)
     }
 
     func hasFileChanged(at url: URL) -> Bool {

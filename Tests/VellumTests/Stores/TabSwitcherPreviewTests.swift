@@ -98,6 +98,37 @@ struct TabSwitcherPreviewTests {
         #expect(try color(of: rotated).redComponent > 0.9)
     }
 
+    @Test(arguments: [false, true])
+    func coldPreviewUsesAuthorizedFileAndDoesNotWakeOrRetargetTheReader(replaced: Bool) async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("cold-preview-\(UUID()).pdf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try #require(try document(colors: [.red, .green]).write(to: url))
+        var tab = try #require(PDFDocumentLoader().backgroundTab(for: url))
+        tab.restoreSnapshot(snapshot(pageIndex: 1))
+        if replaced {
+            let replacement = try #require(try document(colors: [.blue, .blue]).dataRepresentation())
+            try replacement.write(to: url, options: .atomic)
+        } else {
+            try FileManager.default.removeItem(at: url)
+        }
+        let store = TabSwitcherPreviewStore()
+        defer { store.cancel() }
+        let size = NSSize(width: 120, height: 160)
+        store.update(tabs: [tab], maximumPixelSize: size)
+        store.cancel()
+        tab.snapshot = snapshot(pageIndex: 0)
+        store.update(tabs: [tab], maximumPixelSize: size)
+        try await waitForTestCondition("Canceled cold requests cannot replace a newer selection") { store.images[tab.id] != nil }
+        #expect(try color(of: #require(store.images[tab.id])).redComponent > 0.9)
+        tab.snapshot = snapshot(pageIndex: 1)
+        store.update(tabs: [tab], maximumPixelSize: size)
+        try await waitForTestCondition("A cold preview uses the original descriptor") { store.images[tab.id] != nil }
+        let center = try color(of: #require(store.images[tab.id]))
+        #expect(center.greenComponent > 0.9 && center.blueComponent < 0.2)
+        #expect(tab.document == nil)
+        #expect(tab.pageCount == 2)
+    }
+
     private final class RecoveringPage: PDFPage {
         var canExport = false
         override var dataRepresentation: Data? { canExport ? super.dataRepresentation : nil }
@@ -129,7 +160,8 @@ struct TabSwitcherPreviewTests {
     }
 
     private func color(of image: NSImage) throws -> NSColor {
-        let bitmap = try #require(image.representations.first as? NSBitmapImageRep)
+        let pixels = try #require(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        let bitmap = NSBitmapImageRep(cgImage: pixels)
         return try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.sRGB))
     }
 
