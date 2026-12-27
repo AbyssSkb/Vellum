@@ -43,7 +43,9 @@ struct PDFWordJumpTarget {
         let lines = selection.selectionsByLine()
         for line in lines.isEmpty ? [selection] : lines {
             for page in line.pages {
-                guard let text = pdfView.selectionController.cache.text(on: page, in: document) else { continue }
+                guard page.document === document else { continue }
+                let layout = pdfView.selectionController.cache.layout(on: page, box: pdfView.displayBox)
+                let text = layout.text
                 for rangeIndex in 0..<line.numberOfTextRanges(on: page) {
                     let range = line.range(at: rangeIndex, on: page)
                     guard range.location != NSNotFound, range.location < text.length else { continue }
@@ -56,9 +58,10 @@ struct PDFWordJumpTarget {
                         index = NSMaxRange(characterRange)
                         guard characterRange.location >= range.location, index <= end,
                               let character = text.substring(with: characterRange).first,
-                              character.isLetter || character.isNumber || character == "_",
-                              let characterSelection = page.selection(for: characterRange) else { continue }
-                        let bounds = characterSelection.bounds(for: page).intersection(page.bounds(for: pdfView.displayBox))
+                              character.isLetter || character.isNumber || character == "_" else { continue }
+                        // Cover exactly the same area as selecting the label's prefix.
+                        guard let prefix = page.selection(for: characterRange) else { continue }
+                        let bounds = prefix.bounds(for: page).intersection(layout.bounds)
                         guard !bounds.isEmpty, let rect = pdfView.viewRect(for: bounds, on: page),
                               rect.intersects(pdfView.wordJumpViewport) else { continue }
                         area = area.map { $0.union(rect) } ?? rect
@@ -258,24 +261,17 @@ final class PDFWordJumpController {
     private func visibleWords(in pdfView: VellumPDFView, document: PDFDocument) -> [PDFWordJumpTarget] {
         var targets: [PDFWordJumpTarget] = []
         for page in pdfView.visiblePages.sorted(by: { document.index(for: $0) < document.index(for: $1) }) {
-            guard let text = pdfView.selectionController.cache.text(on: page, in: document) else { continue }
-            var index = 0
-            var ranges: Set<NSRange> = []
-            while index < text.length {
-                guard TextWordNavigator.characterClass(at: index, in: text) == .word else {
-                    index += 1
-                    continue
-                }
-                let end = TextWordNavigator.wordEndOffset(from: index, in: text)
-                let range = VellumPDFView.hyphenatedWordRange(in: text, selectedRange: NSRange(location: index, length: end - index))
-                index = end
-                guard ranges.insert(range).inserted else { continue }
-                guard let selection = page.selection(for: range) else { continue }
+            let layout = pdfView.selectionController.cache.layout(on: page, box: pdfView.displayBox)
+            let visible = pdfView.readingRegion(viewport, on: page)
+            for token in layout.tokens where token.kind == .word {
+                guard layout.lines[token.firstLine...token.lastLine].contains(where: { visible.intersects($0.bounds) }) else { continue }
+                let ranges = layout.ranges(for: token)
+                guard let selection = layout.selection(for: ranges, on: page) else { continue }
                 let rects = selection.selectionsByLine().compactMap { line in
                     pdfView.viewRect(for: line.bounds(for: page), on: page)
                 }.filter { !$0.isEmpty && $0.intersects(viewport) }
                 guard !rects.isEmpty else { continue }
-                let word = text.substring(with: range).filter { $0.isLetter || $0.isNumber || $0 == "_" }
+                let word = ranges.map { layout.text.substring(with: $0) }.joined().filter { $0.isLetter || $0.isNumber || $0 == "_" }
                 targets.append(PDFWordJumpTarget(selection: selection, word: word, rects: rects, link: nil))
             }
         }

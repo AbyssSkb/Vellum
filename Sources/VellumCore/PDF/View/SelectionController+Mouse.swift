@@ -100,28 +100,29 @@ extension SelectionController {
     @discardableResult
     func applyMouseTextSelection(anchor: MouseTextSelectionEndpoint, extent: MouseTextSelectionEndpoint) -> Bool {
         guard let view, let document = view.document,
-              let range = MouseTextSelectionEndpoint.selectionRange(anchor: anchor, extent: extent) else {
-            return false
-        }
-
-        let selection = PDFSelection(document: document)
-        for pageIndex in range.startPageIndex...range.endPageIndex {
-            guard let page = document.page(at: pageIndex) else { continue }
-            let start = pageIndex == range.startPageIndex ? range.start : 0
-            let end = pageIndex == range.endPageIndex ? range.end : page.numberOfCharacters
-            view.addPageSelection(page: page, start: start, end: end, to: selection)
-        }
-
-        guard !selection.pages.isEmpty else { return false }
-        view.setCurrentSelection(selection, animate: false)
-        let reversed = (extent.pageIndex, extent.lowerOffset) < (anchor.pageIndex, anchor.lowerOffset)
-        if var state = state(pageStarts: view.textPageStarts(in: document)),
-           reversed != (state.extentOffset < state.anchorOffset) {
-            swap(&state.anchorOffset, &state.extentOffset)
-            swap(&state.anchorCaret, &state.extentCaret)
-            navigation = state
-        }
-        view.needsDisplay = true
+              let anchorPage = document.page(at: anchor.pageIndex),
+              let extentPage = document.page(at: extent.pageIndex) else { return false }
+        let anchorLayout = cache.layout(on: anchorPage, box: view.displayBox)
+        let extentLayout = anchorPage === extentPage ? anchorLayout : cache.layout(on: extentPage, box: view.displayBox)
+        let reversed = anchor.pageIndex == extent.pageIndex
+            ? anchorLayout.precedes(extent.lowerOffset, anchor.lowerOffset)
+            : extent.pageIndex < anchor.pageIndex
+        let first = reversed ? extentLayout : anchorLayout
+        let last = reversed ? anchorLayout : extentLayout
+        let lower = reversed ? extent.lowerOffset : anchor.lowerOffset
+        let upper = reversed ? anchor.upperOffset : extent.upperOffset
+        guard let selection = view.readingSelection(from: first, start: lower, to: last, end: upper) else { return false }
+        let pages = first.index..<(last.index + 1)
+        let starts = cache.pageStarts(in: document, pages: pages)
+        let start = starts[first.index] + lower, end = starts[last.index] + upper
+        let leading = view.textCaret(atInsertionOffset: start, preferTrailingEdge: false, pageStarts: starts)
+        let trailing = view.textCaret(atInsertionOffset: end, preferTrailingEdge: true, pageStarts: starts)
+        let state = VimTextSelectionNavigationState(
+            anchorOffset: reversed ? end : start, extentOffset: reversed ? start : end, preferredX: nil,
+            anchorCaret: reversed ? trailing : leading, extentCaret: reversed ? leading : trailing,
+            indexedPages: pages, readingForward: !reversed
+        )
+        installSelection(selection, navigation: state)
         return true
     }
 

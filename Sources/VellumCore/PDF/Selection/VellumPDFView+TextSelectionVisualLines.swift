@@ -160,40 +160,7 @@ extension VellumPDFView {
               pageStarts[pageIndex + 1] > pageStarts[pageIndex],
               let document, let page = document.page(at: pageIndex) else { return [] }
 
-        return selectionController.cache.visualLines(
-            on: page, in: document, pageIndex: pageIndex,
-            pageStart: pageStarts[pageIndex], box: displayBox
-        ) {
-            buildTextLines(onPageAt: pageIndex, pageStarts: pageStarts)
-        }
-    }
-
-    private func buildTextLines(onPageAt pageIndex: Int, pageStarts: [Int]) -> [VisualLine] {
-        guard let document,
-              let page = document.page(at: pageIndex) else { return [] }
-        let pageStart = pageStarts[pageIndex]
-        let pageText = selectionController.cache.text(on: page, in: document)
-        let geometry = PDFPageDisplayGeometry(page: page, box: displayBox)
-        var characters: [VisualLineCharacter] = []
-        for characterIndex in 0..<page.numberOfCharacters {
-            guard !isNewlineCharacter(at: characterIndex, in: pageText) else { continue }
-
-            let bounds = geometry.rect(forPageRect: textCharacterBounds(at: characterIndex, on: page))
-            guard bounds.width > 0, bounds.height > 0 else { continue }
-
-            characters.append(
-                VisualLineCharacter(
-                    sourceIndex: pageStart + characterIndex,
-                    minX: bounds.minX,
-                    centerX: bounds.midX,
-                    maxX: bounds.maxX,
-                    centerY: bounds.midY,
-                    height: bounds.height
-                )
-            )
-        }
-
-        return VisualLineGeometry.lines(for: characters, onPageAt: pageIndex)
+        return selectionController.cache.layout(on: page, box: displayBox).visualLines(pageStart: pageStarts[pageIndex])
     }
 
     func targetLine(
@@ -206,31 +173,30 @@ extension VellumPDFView {
         let sameRowThreshold = max(2, currentHeight * 0.7)
         let currentPageLines = textLines(onPageAt: currentLine.pageIndex, pageStarts: pageStarts)
 
-        let samePageCandidates = currentPageLines.filter { candidate in
+        if let page = document?.page(at: currentLine.pageIndex), page.rotation % 360 == 0,
+           selectionController.cache.layout(on: page, box: displayBox).hasColumns,
+           let current = currentPageLines.firstIndex(where: { $0.startOffset == currentLine.startOffset }) {
+            let next = current + direction
+            if currentPageLines.indices.contains(next) { return currentPageLines[next] }
+        } else if let line = bestTargetLine(from: currentLine, candidates: currentPageLines.filter { candidate in
             if direction > 0 {
                 return currentLine.midY - candidate.midY > sameRowThreshold
             }
 
             return candidate.midY - currentLine.midY > sameRowThreshold
-        }
-
-        if let line = bestTargetLine(from: currentLine, candidates: samePageCandidates, preferredX: preferredX) {
+        }, preferredX: preferredX) {
             return line
         }
 
         if direction > 0 {
             for nextPageIndex in (currentLine.pageIndex + 1)..<(pageStarts.count - 1) {
                 let lines = textLines(onPageAt: nextPageIndex, pageStarts: pageStarts)
-                if let line = edgeLine(in: lines, edge: .top, preferredX: preferredX) {
-                    return line
-                }
+                if let line = edgeLine(in: lines, edge: .top, preferredX: preferredX) { return line }
             }
         } else if let first = pageIndex(containing: 0, pageStarts: pageStarts), currentLine.pageIndex > first {
             for previousPageIndex in stride(from: currentLine.pageIndex - 1, through: first, by: -1) {
                 let lines = textLines(onPageAt: previousPageIndex, pageStarts: pageStarts)
-                if let line = edgeLine(in: lines, edge: .bottom, preferredX: preferredX) {
-                    return line
-                }
+                if let line = edgeLine(in: lines, edge: .bottom, preferredX: preferredX) { return line }
             }
         }
 
@@ -246,7 +212,11 @@ extension VellumPDFView {
     }
 
     func edgeLine(in lines: [VisualLine], edge: VisualLineGeometry.Edge, preferredX: CGFloat) -> VisualLine? {
-        VisualLineGeometry.edgeLine(in: lines, edge: edge, preferredX: preferredX)
+        if let first = lines.first, let page = document?.page(at: first.pageIndex), page.rotation % 360 == 0,
+           selectionController.cache.layout(on: page, box: displayBox).hasColumns {
+            return edge == .top ? first : lines.last
+        }
+        return VisualLineGeometry.edgeLine(in: lines, edge: edge, preferredX: preferredX)
     }
 
     func lineDistanceToX(_ x: CGFloat, _ line: VisualLine) -> CGFloat {

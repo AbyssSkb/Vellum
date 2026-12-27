@@ -12,7 +12,9 @@ struct VimInputControllerTests {
         #expect(input.state.numericPrefix.isEmpty)
         #expect(input.state.pendingKey == nil)
         #expect(input.handleKeyDown("v", isRepeat: true, hasNavigableTextSelection: false, hasTextActionTarget: false) == .handled)
-        #expect(input.handleKey("v") == .command(.materializeSearchSelection))
+        #expect(input.handleKey("v", hasNavigableTextSelection: false, hasTextActionTarget: true) == .command(.materializeSearchSelection))
+        #expect(input.handleKey("i") == .handled)
+        #expect(input.handleKey("w") == .command(.selectInnerWord))
     }
 
     @Test
@@ -156,7 +158,7 @@ struct VimInputControllerTests {
         var input = VimInputController()
 
         #expect(input.handleKeyDown("2", isRepeat: false, hasNavigableTextSelection: false, hasTextActionTarget: false) == .handled)
-        #expect(input.handleKeyDown(key, isRepeat: false, hasNavigableTextSelection: false, hasTextActionTarget: false) == .command(command))
+        #expect(input.handleKeyDown(key, isRepeat: false, hasNavigableTextSelection: false, hasTextActionTarget: key == "v") == .command(command))
         #expect(input.state.numericPrefix.isEmpty)
         #expect(input.handleKeyDown("G", isRepeat: false, hasNavigableTextSelection: false, hasTextActionTarget: false) == .command(.lastPage))
     }
@@ -206,6 +208,7 @@ struct VimInputControllerTests {
     @Test(arguments: [
         ("n", VimCommand.searchNext), ("N", .searchPrevious),
         ("f", .pageDown), ("b", .pageUp), (" ", .pageDown),
+        ("{", .previousParagraph), ("}", .nextParagraph),
         ("j", .scrollDown), ("k", .scrollUp), ("h", .scrollLeft), ("l", .scrollRight),
         ("d", .largeScrollDown), ("u", .largeScrollUp),
         ("D", .extraLargeScrollDown), ("U", .extraLargeScrollUp)

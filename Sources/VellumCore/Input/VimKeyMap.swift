@@ -30,7 +30,7 @@ enum VimKeyMap {
         hasTextActionTarget: Bool
     ) -> Bool {
         switch key {
-        case "g", "G", "H", "L", "O", "N", "T", "Z", "A", "I", "F", "M", "K", "p", "/", "*", "s", "a", "c", "i", "j", "k", "d", "u", "D", "U", "h", "l", "m", "n", " ", "f", "b", "v", "y", "+", "=", "-", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "z", "o", "t", "x", "]", "[":
+        case "g", "G", "H", "L", "O", "N", "T", "Z", "A", "I", "F", "M", "K", "p", "/", "*", "s", "a", "c", "i", "j", "k", "d", "u", "D", "U", "h", "l", "m", "n", " ", "f", "b", "v", "y", "+", "=", "-", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "z", "o", "t", "x", "]", "[", "{", "}":
             return true
         case "S", "P":
             return false
@@ -67,6 +67,14 @@ enum VimKeyMap {
         case "v": .restoreTextSelection
         case "n": .nextHighlight
         case "N": .previousHighlight
+        default: nil
+        }
+    }
+
+    static func innerObject(for key: String) -> VimCommand? {
+        switch key {
+        case "w": .selectInnerWord
+        case "p": .selectInnerParagraph
         default: nil
         }
     }
@@ -135,6 +143,10 @@ enum VimKeyMap {
             return .showHighlights
         case "v":
             return .materializeSearchSelection
+        case "{":
+            return .previousParagraph
+        case "}":
+            return .nextParagraph
         case "y":
             return .copySelection
         case " ", "f":

@@ -18,7 +18,7 @@ extension VellumPDFView {
         let resolvedDestination: PDFDestination
         let continuation: (page: PDFPage, bounds: CGRect)?
         let additionalFragments: [(page: PDFPage, bounds: CGRect)]
-        switch PDFReferencePreview.resolve(for: annotation, destination: destination) {
+        switch PDFReferencePreview.resolve(for: annotation, destination: destination, engine: selectionController.cache) {
         case .region(let region):
             crop = region.bounds
             fitsEntireCrop = true

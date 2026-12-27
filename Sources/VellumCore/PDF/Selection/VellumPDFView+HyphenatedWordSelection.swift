@@ -8,13 +8,19 @@ extension VellumPDFView {
     }
 
     func hyphenatedWordSelection(from selection: PDFSelection, on page: PDFPage) -> PDFSelection? {
-        guard let pageText = page.string as NSString?,
-              pageText.length > 0,
-              let selectedRange = textRange(for: selection, on: page) else {
-            return nil
+        guard let selectedRange = textRange(for: selection, on: page) else { return nil }
+        let layout = selectionController.cache.layout(on: page, box: displayBox)
+        let pageText = layout.text
+        guard pageText.length > 0 else { return nil }
+        if let line = layout.lineIndex(at: selectedRange.location),
+           let token = layout.word(at: selectedRange.location, line: line),
+           token.firstLine != token.lastLine {
+            return layout.selection(for: layout.ranges(for: token), on: page)
         }
-
         let expandedRange = Self.hyphenatedWordRange(in: pageText, selectedRange: selectedRange)
+        // A logical newline alone does not establish a physical continuation.
+        if !layout.lines.isEmpty, expandedRange.length > selectedRange.length,
+           pageText.substring(with: expandedRange).rangeOfCharacter(from: .newlines) != nil { return nil }
         guard expandedRange.location != selectedRange.location
                 || expandedRange.length != selectedRange.length else {
             return nil
@@ -145,8 +151,9 @@ extension VellumPDFView {
         return CharacterSet.alphanumerics.contains(scalar) || character == 95
     }
 
-    private static func isHyphen(_ character: unichar) -> Bool {
+    static func isHyphen(_ character: unichar) -> Bool {
         character == 45
+            || character == 0x00AD
             || character == 0x2010
             || character == 0x2011
             || character == 0x2012

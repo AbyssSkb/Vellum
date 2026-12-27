@@ -27,20 +27,21 @@ enum PDFFigurePreview {
     }
 
     static func crop(number: String, destination: PDFDestination) -> CGRect? {
-        guard let figure = figureCrop(number: number, destination: destination), let page = destination.page else { return nil }
+        guard let figure = figureCrop(number: number, destination: destination, engine: PageLayoutEngine()),
+              let page = destination.page else { return nil }
         return figure.graphic.union(figure.caption).insetBy(dx: -2, dy: -2).intersection(page.bounds(for: .cropBox))
     }
 
-    static func preview(number: String, destination: PDFDestination) -> (bounds: CGRect, caption: CGRect?)? {
+    static func preview(number: String, destination: PDFDestination, engine: PageLayoutEngine) -> (bounds: CGRect, caption: CGRect?)? {
         let suffix = number.range(of: #"\([a-z]\)$"#, options: [.regularExpression, .caseInsensitive])
         let parent = suffix.map { String(number[..<$0.lowerBound]) } ?? number
-        guard let figure = figureCrop(number: parent, destination: destination), let page = destination.page,
-              let pageRef = page.pageRef else { return nil }
+        guard let figure = figureCrop(number: parent, destination: destination, engine: engine),
+              let page = destination.page else { return nil }
         let crop = page.bounds(for: .cropBox)
         let whole = figure.graphic.union(figure.caption).insetBy(dx: -2, dy: -2).intersection(crop)
         guard let suffix else { return (whole, nil) }
         let requested = String(number[suffix]).lowercased()
-        let lines = PDFReferenceTextLayout.lines(on: page)
+        let lines = figure.lines
         let labels = lines.filter {
             whole.contains($0.bounds) && $0.bounds.minY > figure.caption.maxY
                 && $0.text.range(of: #"^\([a-z]\)$"#, options: [.regularExpression, .caseInsensitive]) != nil
@@ -49,7 +50,7 @@ enum PDFFigurePreview {
         // shortcut: Shared graphic streams and mixed inline captions retain the whole figure until ownership is known.
         guard labels.count >= 2, Set(identities).count == labels.count,
               let selected = identities.firstIndex(of: requested) else { return (whole, nil) }
-        let graphicRegions = PDFGraphicBounds.regions(on: pageRef)
+        let graphicRegions = figure.graphics
         let graphics = graphicRegions.filter {
             $0.width >= 24 && $0.height >= 24 && figure.graphic.insetBy(dx: -2, dy: -2).contains($0)
         }
@@ -103,29 +104,22 @@ enum PDFFigurePreview {
         return (body, caption.insetBy(dx: -2, dy: -2).intersection(crop))
     }
 
-    private static func figureCrop(number: String, destination: PDFDestination)
-        -> (graphic: CGRect, caption: CGRect, parts: [PDFReferenceObjectLayout.Part])? {
+    private static func figureCrop(number: String, destination: PDFDestination, engine: PageLayoutEngine)
+        -> (graphic: CGRect, caption: CGRect, parts: [PDFReferenceObjectLayout.Part],
+            lines: [PDFReferenceTextLayout.Line], graphics: [CGRect])? {
         guard let page = destination.page, let pageRef = page.pageRef,
-              let text = page.string as NSString?,
               let pattern = try? NSRegularExpression(pattern:
                 #"(?i)(?:\bfigure|\bfig\.?|图)\s*"#
                 + NSRegularExpression.escapedPattern(for: number) + #"(?![\dA-Za-z]|\.\d)"#) else { return nil }
         let point = destination.point
         let graphics = PDFGraphicBounds.regions(on: pageRef)
-        let lines = PDFReferenceTextLayout.lines(on: page)
+        let lines = engine.layout(on: page).rows
         var candidates: [(graphic: CGRect, caption: CGRect, score: CGFloat)] = []
-        for match in pattern.matches(in: text as String, range: NSRange(location: 0, length: text.length)) {
-            let logicalRange = text.lineRange(for: match.range)
-            let firstRange = NSRange(location: match.range.location, length: NSMaxRange(logicalRange) - match.range.location)
-            guard let firstBounds = lineSegment(in: firstRange, text: text, page: page) else { continue }
-            guard firstBounds.width > 0, firstBounds.height > 0 else { continue }
-            // An inline body reference cannot own the graphic's caption.
-            guard lines.contains(where: { line in
-                let value = line.text.trimmingCharacters(in: .whitespaces)
-                return abs(line.bounds.minX - firstBounds.minX) <= 2
-                    && abs(line.bounds.midY - firstBounds.midY) <= max(2, firstBounds.height * 0.5)
-                    && pattern.firstMatch(in: value, range: NSRange(location: 0, length: (value as NSString).length))?.range.location == 0
-            }) else { continue }
+        for line in lines {
+            // A caption must start its own segment, not be an inline citation.
+            guard pattern.firstMatch(in: line.text, options: .anchored,
+                                     range: NSRange(location: 0, length: line.text.utf16.count)) != nil else { continue }
+            let firstBounds = line.bounds
             let panels = graphics.filter { graphic in
                 let gap = graphic.minY - firstBounds.maxY
                 let overlap = max(0, min(graphic.maxX, firstBounds.maxX) - max(graphic.minX, firstBounds.minX))
@@ -149,7 +143,7 @@ enum PDFFigurePreview {
         let caption = PDFReferenceObjectLayout.Object(parts: parts).bounds
         let graphic = graphicBounds(including: best.graphic, caption: caption, spacing: best.caption.height,
                                     graphics: graphics, lines: lines)
-        return (graphic, caption, parts)
+        return (graphic, caption, parts, lines, graphics)
     }
 
     private static func graphicBounds(including initial: CGRect, caption: CGRect, spacing: CGFloat,
@@ -175,24 +169,5 @@ enum PDFFigurePreview {
             }
         }
         return bounds
-    }
-
-    private static func lineSegment(in range: NSRange, text: NSString, page: PDFPage) -> CGRect? {
-        var bounds = CGRect.null
-        var previous: CGRect?
-        for index in range.location..<NSMaxRange(range) {
-            guard !text.substring(with: NSRange(location: index, length: 1)).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  let selection = page.selection(for: NSRange(location: index, length: 1)) else { continue }
-            let glyph = selection.bounds(for: page)
-            guard glyph.width > 0, glyph.height > 0 else { continue }
-            if let previous {
-                // PDFKit can merge adjacent columns into a single logical text line.
-                if glyph.minX < previous.minX - 2 || glyph.minX - previous.maxX > max(12, bounds.height * 2)
-                    || abs(glyph.midY - bounds.midY) > max(glyph.height, bounds.height) * 0.8 { break }
-            }
-            bounds = bounds.union(glyph)
-            previous = glyph
-        }
-        return bounds.isNull ? nil : bounds
     }
 }

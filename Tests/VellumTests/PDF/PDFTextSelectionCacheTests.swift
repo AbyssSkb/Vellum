@@ -57,6 +57,28 @@ struct PDFTextSelectionCacheTests {
         #expect(unrelated.allSatisfy { $0.characterCountReads == 0 && $0.stringReads == 0 })
     }
 
+    @Test @MainActor
+    func paragraphTraversalStopsAtTheRequestedPageWithoutParsingOtherChapters() throws {
+        let document = try makeTextPDF(pages: [
+            [("Start here", CGPoint(x: 70, y: 660))], [], [("Destination text", CGPoint(x: 70, y: 640))]
+        ])
+        let earlier = CountingTextPage(text: "Earlier chapter")
+        let later = CountingTextPage(text: "Later chapter")
+        document.insert(earlier, at: 0)
+        document.insert(later, at: document.pageCount)
+        let view = VellumPDFView(frame: .zero)
+        view.document = document
+        let page = try #require(document.page(at: 1))
+        earlier.resetCounts()
+        later.resetCounts()
+        view.setCurrentSelection(page.selection(for: NSRange(location: 0, length: 5)), animate: false)
+        view.vimSelectInnerParagraph()
+        view.vimMoveByParagraph(1)
+        #expect(view.currentSelection?.string == "Destination")
+        #expect(earlier.characterCountReads == 0 && earlier.stringReads == 0)
+        #expect(later.characterCountReads == 0 && later.stringReads == 0)
+    }
+
     @Test
     @MainActor
     func repeatedNavigationReadsOtherPagesOnlyOnce() throws {

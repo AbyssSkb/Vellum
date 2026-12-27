@@ -30,6 +30,9 @@ struct VimInputController {
         hasNavigableTextSelection: Bool,
         hasTextActionTarget: Bool
     ) -> VimInputAction {
+        if state.pendingKey == "vi" {
+            return isRepeat ? .handled : handleKey(key)
+        }
         if !isRepeat, state.pendingKey == "g", key == "N" {
             return handleKey(key, hasNavigableTextSelection: hasNavigableTextSelection, hasTextActionTarget: hasTextActionTarget)
         }
@@ -86,12 +89,23 @@ struct VimInputController {
         hasNavigableTextSelection: Bool = true,
         hasTextActionTarget: Bool = true
     ) -> VimInputAction {
+        if state.pendingKey == "vi" {
+            state.clearPendingInput()
+            return VimKeyMap.innerObject(for: key).map(VimInputAction.command) ?? .handled
+        }
+        if state.pendingKey == "v" {
+            state.clearPendingInput()
+            if key == "i" {
+                state.pendingKey = "vi"
+                return .handled
+            }
+        }
         if state.handleNumericPrefixKey(key) {
             return .handled
         }
 
         if state.pendingKey == "g" {
-            return handleGCommand(VimKeyMap.gCommand(for: key))
+            return handleSequenceCommand(VimKeyMap.gCommand(for: key))
         }
 
         switch key {
@@ -105,6 +119,13 @@ struct VimInputController {
             return .command(.lastPage)
         default:
             if let command = VimKeyMap.command(for: key) {
+                if command == .materializeSearchSelection {
+                    // A search hit still becomes a selection immediately. A following
+                    // “i” extends the same keystroke into a text object.
+                    state.clearPendingInput()
+                    state.pendingKey = "v"
+                    return hasTextActionTarget && !hasNavigableTextSelection ? .command(command) : .handled
+                }
                 return commandAction(command)
             }
 
@@ -120,7 +141,7 @@ struct VimInputController {
         }
     }
 
-    mutating func handleGCommand(_ command: VimCommand?) -> VimInputAction {
+    mutating func handleSequenceCommand(_ command: VimCommand?) -> VimInputAction {
         defer { state.clearPendingInput() }
         guard let command else { return .ignored }
         if command == .firstPage, let pageNumber = state.consumeNumericPrefix() {

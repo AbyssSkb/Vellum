@@ -100,6 +100,8 @@ struct AppStateReaderControllerTests {
             (.beginWordJump, .beginWordJump), (.beginLinkJump, .beginLinkJump), (.beginLinkPreview, .beginLinkPreview),
             (.searchNext, .searchNext), (.searchPrevious, .searchPrevious),
             (.restoreTextSelection, .restoreTextSelection), (.materializeSearchSelection, .materializeSearchSelection),
+            (.selectInnerWord, .innerWord), (.selectInnerParagraph, .innerParagraph),
+            (.previousParagraph, .paragraph(-1)), (.nextParagraph, .paragraph(1)),
             (.copySelection, .copySelection), (.highlightSelection, .highlightSelection),
             (.nextHighlight, .navigateHighlight(1)), (.previousHighlight, .navigateHighlight(-1)),
             (.explainSelection, .explainSelection), (.startAIConversation, .startAIConversation),
@@ -129,11 +131,14 @@ struct AppStateReaderControllerTests {
         state.handleVimCommand(.counted(.scrollDown, 10))
         state.handleVimCommand(.counted(.searchNext, 3))
         state.handleVimCommand(.counted(.searchPrevious, 2))
+        state.handleVimCommand(.counted(.previousParagraph, 4))
+        state.handleVimCommand(.counted(.nextParagraph, 5))
+        state.handleVimCommand(.counted(.selectInnerParagraph, 9))
         state.handleVimCommand(.counted(.copySelection, 5))
         #expect(reader.actions == [
             .moveByPage(VimInputController.maximumRepeatCount), .moveByPage(-4),
             .scroll(x: 0, y: -VimCommandMetrics.lineScrollDelta * 10),
-            .searchBy(3), .searchBy(-2), .copySelection
+            .searchBy(3), .searchBy(-2), .paragraph(-4), .paragraph(5), .innerParagraph, .copySelection
         ])
 
         state.handleVimCommand(.previousTab)
@@ -594,6 +599,10 @@ private final class RecordingReaderController: ReaderController {
         actions.append(.materializeSearchSelection)
     }
 
+    func vimSelectInnerWord() { actions.append(.innerWord) }
+    func vimSelectInnerParagraph() { actions.append(.innerParagraph) }
+    func vimMoveByParagraph(_ delta: Int) { actions.append(.paragraph(delta)) }
+
     func vimCopySelection() {
         actions.append(.copySelection)
     }
@@ -653,6 +662,7 @@ private final class RecordingReaderController: ReaderController {
         case searchBy(Int)
         case restoreTextSelection
         case materializeSearchSelection
+        case innerWord, innerParagraph, paragraph(Int)
         case copySelection
         case highlightSelection
         case navigateHighlight(Int)

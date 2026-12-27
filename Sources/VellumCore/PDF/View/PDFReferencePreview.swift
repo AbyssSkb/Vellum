@@ -15,16 +15,16 @@ enum PDFReferencePreview {
         case pageContext
     }
 
-    static func resolve(for annotation: PDFAnnotation, destination: PDFDestination) -> Resolution {
-        guard let page = destination.page,
-              !(page.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .pageContext }
+    static func resolve(for annotation: PDFAnnotation, destination: PDFDestination,
+                        engine: PageLayoutEngine = PageLayoutEngine()) -> Resolution {
+        guard let page = destination.page else { return .pageContext }
         if let number = PDFFigurePreview.number(for: annotation) {
-            guard let preview = PDFFigurePreview.preview(number: number, destination: destination) else { return .pageContext }
+            guard let preview = PDFFigurePreview.preview(number: number, destination: destination, engine: engine) else { return .pageContext }
             var region = Region(bounds: preview.bounds, title: .figurePreview(number))
             if let caption = preview.caption { region.continuation = (page, caption) }
             return .region(region)
         }
-        let layout = Layout(page: page)
+        let layout = Layout(page: page, engine: engine)
         guard !layout.lines.isEmpty else { return .pageContext }
         let point = PDFReferenceContent.normalizedPoint(destination.point, on: page)
         let target = target(for: annotation)
@@ -59,7 +59,7 @@ enum PDFReferencePreview {
                 if let document = page.document {
                     let nextIndex = document.index(for: page) + 1
                     if nextIndex < document.pageCount, let nextPage = document.page(at: nextIndex) {
-                        let next = Layout(page: nextPage)
+                        let next = Layout(page: nextPage, engine: engine)
                         if var region = next.section(number: target.number, near: CGPoint(x: point.x, y: next.crop.maxY), on: nextPage) {
                             region.destination = PDFDestination(page: nextPage, at: CGPoint(x: region.bounds.minX, y: region.bounds.maxY))
                             return .region(region)
@@ -203,17 +203,20 @@ enum PDFReferencePreview {
     }
 
     @MainActor
-    // shortcut: Ambiguous unmarked reading flows need richer layout metadata.
     private struct Layout {
+        let engine: PageLayoutEngine
+        let pageLayout: PageLayout
         let crop: CGRect
         let lines: [PDFReferenceTextLayout.Line]
         let rules: [CGRect]
         let objects: PDFReferenceObjectLayout
         let boldStarts: [CGPoint]
 
-        init(page: PDFPage) {
-            crop = page.bounds(for: .cropBox)
-            lines = PDFReferenceTextLayout.lines(on: page)
+        init(page: PDFPage, engine: PageLayoutEngine) {
+            self.engine = engine
+            pageLayout = engine.layout(on: page)
+            crop = pageLayout.bounds
+            lines = pageLayout.rows
             rules = page.pageRef.map(PDFGraphicBounds.layoutRules) ?? []
             boldStarts = page.pageRef.map(PDFReferenceTextStyle.boldLineStarts) ?? []
             objects = PDFReferenceObjectLayout(lines: lines, rules: rules, crop: crop)
@@ -392,7 +395,7 @@ enum PDFReferencePreview {
                     $0.bounds.maxY < crop.minY + 80 && $0.text.range(of: #"^\s*\d+\s*$"#, options: .regularExpression) != nil
                 }
             if atPageEnd, let document = page.document, let nextPage = document.page(at: document.index(for: page) + 1) {
-                let next = Layout(page: nextPage)
+                let next = Layout(page: nextPage, engine: engine)
                 let column = CGRect(x: seed.bounds.minX, y: next.crop.minY, width: right - seed.bounds.minX - 8, height: next.crop.height)
                 let continuationRows = next.rows(in: column)
                 if let firstRow = continuationRows.first,
@@ -599,7 +602,7 @@ enum PDFReferencePreview {
             var region = Region(bounds: headings.union(union(columns.flatMap { $0.map(\.bounds) })).insetBy(dx: -2, dy: -2).intersection(crop), title: title)
             if columns.allSatisfy({ $0.last!.bounds.minY < crop.minY + max(120, crop.height * 0.2) }),
                let document = page.document, let nextPage = document.page(at: document.index(for: page) + 1) {
-                let following = Layout(page: nextPage)
+                let following = Layout(page: nextPage, engine: engine)
                 let continuation = entries(following, x: starts[0].bounds.minX, below: following.crop.maxY, allowsLabel: false)
                 guard let first = continuation.lines.first, let last = continuation.lines.last,
                       first.bounds.minY > following.crop.maxY - max(120, following.crop.height * 0.2),
@@ -673,7 +676,7 @@ enum PDFReferencePreview {
                     guard let document = currentPage.document,
                           let nextPage = document.page(at: document.index(for: currentPage) + 1) else { break }
                     currentPage = nextPage
-                    current = Layout(page: nextPage)
+                    current = Layout(page: nextPage, engine: engine)
                     guard let left = current.flowColumn(matching: last) else { break }
                     nextColumn = left
                 }
@@ -758,7 +761,7 @@ enum PDFReferencePreview {
             let bottom = max(label.bounds.minY - max(8, label.bounds.height), below.map { ($0 + label.bounds.minY) / 2 } ?? crop.minY)
             let top = min(label.bounds.maxY + max(8, label.bounds.height), above.map { ($0 + label.bounds.maxY) / 2 } ?? crop.maxY)
             let band = CGRect(x: column.minX - 3, y: bottom, width: column.width + 6, height: max(1, top - bottom))
-            let parts = lines.filter { $0.bounds.midY >= band.minY && $0.bounds.midY <= band.maxY
+            let parts = pageLayout.lines(in: band).filter { $0.bounds.midY >= band.minY && $0.bounds.midY <= band.maxY
                 && $0.bounds.minX >= column.minX - 3 && $0.bounds.maxX <= column.maxX + 3 }
             guard parts.count > 1 || label.text.trimmingCharacters(in: .whitespaces).count > number.count + 2 else { return nil }
             return union(parts.map(\.bounds))
@@ -784,7 +787,7 @@ enum PDFReferencePreview {
             var index = document.index(for: page)
             while frame.minY <= previous.crop.minY + previous.crop.height * 0.14, index + 1 < document.pageCount {
                 guard let nextPage = document.page(at: index + 1) else { break }
-                let next = Layout(page: nextPage)
+                let next = Layout(page: nextPage, engine: engine)
                 guard let fragment = next.tableContinuation(number: number, matching: reference, after: previous) else { break }
                 if region.continuation == nil { region.continuation = (nextPage, fragment.bounds) }
                 else { region.additionalFragments.append((nextPage, fragment.bounds)) }

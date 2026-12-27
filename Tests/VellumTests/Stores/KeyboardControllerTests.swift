@@ -87,7 +87,8 @@ struct KeyboardControllerTests {
 
     @Test(arguments: [
         ("gg", VimCommand.jumpToPage(3)), ("gt", .nextTab), ("gT", .previousTab),
-        ("gv", .restoreTextSelection), ("gn", .nextHighlight), ("gN", .previousHighlight)
+        ("gv", .restoreTextSelection), ("gn", .nextHighlight), ("gN", .previousHighlight),
+        ("viw", .selectInnerWord), ("vip", .selectInnerParagraph)
     ])
     func mappedSequencesConsumeCountsAndNeverRepeatTheirFinalKey(target: String, command: VimCommand) throws {
         let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
@@ -180,8 +181,46 @@ struct KeyboardControllerTests {
         #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "v", keyCode: 9, isRepeat: true)))
         #expect(controller.handleKeyEvent(keyEvent(.keyUp, key: "v", keyCode: 9)))
         #expect(delegate.commands == [.restoreTextSelection])
+        delegate.reader.hasSearchTextTarget = true
         #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "v", keyCode: 9)))
         #expect(delegate.commands == [.restoreTextSelection, .materializeSearchSelection])
+    }
+
+    @Test(arguments: [("w", VimCommand.selectInnerWord), ("p", .selectInnerParagraph)], [false, true])
+    func innerObjectsTakePrecedenceOverSelectionAndConversation(suffix: (String, VimCommand), selected: Bool) throws {
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
+        let delegate = RecordingKeyboardDelegate()
+        controller.delegate = delegate
+        delegate.reader.hasNavigableTextSelection = selected
+        controller.keyBindings = try bindings("q v", "r i")
+        for (key, code) in [("q", UInt16(12)), ("r", 15)] {
+            #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: key, keyCode: code)))
+            _ = controller.handleKeyEvent(keyEvent(.keyUp, key: key, keyCode: code))
+        }
+        delegate.reader.textSelectionKeyResult = true
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: suffix.0, keyCode: 13)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: suffix.0, keyCode: 13, isRepeat: true)))
+        #expect(controller.handleKeyEvent(keyEvent(.keyUp, key: suffix.0, keyCode: 13)))
+        #expect(delegate.commands == [suffix.1])
+        #expect(!delegate.reader.textSelectionKeys.contains(suffix.0))
+    }
+
+    @Test
+    func cancelledOrInvalidInnerObjectCannotDeleteHighlightsOrStartChat() {
+        let controller = KeyboardController(installsKeyMonitor: false, notificationCenter: notificationCenter)
+        let delegate = RecordingKeyboardDelegate()
+        controller.delegate = delegate
+        delegate.reader.hasNavigableTextSelection = true
+        delegate.reader.deleteHighlightsResult = true
+        for suffix in ["d", "\u{1b}"] {
+            for (key, code) in [("v", UInt16(9)), ("i", 34), (suffix, 2)] {
+                #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: key, keyCode: code)))
+                _ = controller.handleKeyEvent(keyEvent(.keyUp, key: key, keyCode: code))
+            }
+        }
+        #expect(delegate.reader.actions.isEmpty)
+        #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "i", keyCode: 34)))
+        #expect(delegate.commands == [.startAIConversation])
     }
 
     @Test
@@ -1994,6 +2033,10 @@ private final class RecordingKeyboardReaderController: ReaderController {
 
     func vimMaterializeSearchSelection() {}
 
+    func vimSelectInnerWord() { actions.append(.innerWord) }
+    func vimSelectInnerParagraph() { actions.append(.innerParagraph) }
+    func vimMoveByParagraph(_ delta: Int) { actions.append(.paragraph(delta)) }
+
     func vimCopySelection() {}
 
     func vimHighlightSelection(color: NSColor) {}
@@ -2025,6 +2068,7 @@ private final class RecordingKeyboardReaderController: ReaderController {
         case aiKey
         case dictionaryKey(String)
         case countedSelection(String, Int)
+        case innerWord, innerParagraph, paragraph(Int)
         case swapSelectionEndpoint
     }
 }

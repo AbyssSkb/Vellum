@@ -3,7 +3,7 @@ import PDFKit
 @MainActor
 final class SelectionController {
     private(set) weak var view: VellumPDFView?
-    let cache = PDFTextSelectionCache()
+    let cache = PageLayoutEngine()
     let mouse = MouseSelection()
     var saved: SavedTextSelection?
     var navigation: VimTextSelectionNavigationState? {
@@ -22,9 +22,14 @@ final class SelectionController {
         guard !isRestoring else { return }
         navigation = nil
         guard let view, let document = view.document, let selection = view.currentSelection,
-              selection.string?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false,
+              !selection.pages.isEmpty, selection.string?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false,
               selection.pages.allSatisfy({ $0.document === document }) else { return }
         if state(pageStarts: view.textPageStarts(in: document)) == nil { remember() }
+    }
+
+    func installSelection(_ selection: PDFSelection, navigation: VimTextSelectionNavigationState) {
+        install(selection, navigation: navigation, saved: saved)
+        remember()
     }
 
     private func remember() {

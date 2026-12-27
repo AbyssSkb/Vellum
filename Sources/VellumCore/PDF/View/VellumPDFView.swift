@@ -23,7 +23,6 @@ final class VellumPDFView: PDFView {
 
     func releaseTextLayoutCaches() {
         selectionController.cache.clear()
-        selectionController.mouse.clearCache()
     }
 
     override var acceptsFirstResponder: Bool { true }
@@ -203,8 +202,10 @@ final class VellumPDFView: PDFView {
     }
 
     func vimCopySelection() {
-        let selectionText = currentSelection?.string?.nilIfEmpty
-        guard let selectedText = selectionText ?? searchController?.activeSearchSelection?.string?.nilIfEmpty else {
+        let selectionText = currentSelection.flatMap { selectionController.copyText(for: $0) }?.nilIfEmpty
+        guard let selectedText = selectionText ?? searchController?.activeSearchSelection.flatMap({
+            selectionController.copyText(for: $0)
+        })?.nilIfEmpty else {
             showNotification(AppUILanguage.saved().text(.noTextToCopy), kind: .warning)
             return
         }

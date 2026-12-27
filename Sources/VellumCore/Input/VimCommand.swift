@@ -32,6 +32,10 @@ enum VimCommand: Equatable, Sendable {
     case searchPrevious
     case restoreTextSelection
     case materializeSearchSelection
+    case selectInnerWord
+    case selectInnerParagraph
+    case previousParagraph
+    case nextParagraph
     case toggleOutline
     case copySelection
     case highlightSelection
@@ -53,7 +57,7 @@ enum VimCommand: Equatable, Sendable {
         switch self {
         case .scrollDown, .scrollUp, .largeScrollDown, .largeScrollUp,
              .extraLargeScrollDown, .extraLargeScrollUp, .scrollLeft, .scrollRight,
-             .pageDown, .pageUp, .searchNext, .searchPrevious:
+             .pageDown, .pageUp, .searchNext, .searchPrevious, .previousParagraph, .nextParagraph:
             return true
         default:
             return false

@@ -7,6 +7,9 @@ struct VimTextSelectionNavigationState: Equatable, Sendable {
     var anchorCaret: VimTextCaret?
     var extentCaret: VimTextCaret?
     var indexedPages: Range<Int>?
+    // Native UTF-16 offsets need not increase along the visual reading flow.
+    var readingForward: Bool?
+    var isForward: Bool { readingForward ?? (extentOffset >= anchorOffset) }
 
     mutating func rebase(by shift: Int, in pages: Range<Int>) {
         indexedPages = pages

@@ -21,6 +21,7 @@ extension SelectionController {
         view.beginInteractionAtReadingPosition()
         view.stopScrollAnimation()
         view.stopZoomState()
+        state.readingForward = state.readingForward.map { !$0 }
         swap(&state.anchorOffset, &state.extentOffset)
         swap(&state.anchorCaret, &state.extentCaret)
         state.preferredX = nil
@@ -50,11 +51,11 @@ extension SelectionController {
 
             switch key {
             case "h":
-                nextExtent = state.extentOffset - 1
+                nextExtent = view.readingCharacterOffset(from: state.extentOffset, direction: -1, in: document, pageStarts: pageStarts)
                 movementDirection = -1
                 state.preferredX = nil
             case "l":
-                nextExtent = state.extentOffset + 1
+                nextExtent = view.readingCharacterOffset(from: state.extentOffset, direction: 1, in: document, pageStarts: pageStarts)
                 movementDirection = 1
                 state.preferredX = nil
             case "b":
@@ -136,6 +137,14 @@ extension SelectionController {
                 pageStarts: pageStarts
             )
             guard extent != state.extentOffset || (useVisualSelection && !view.sameVisualCaret(caret, state.extentCaret)) else { break }
+            if let anchor = state.anchorCaret, let caret, anchor.pageIndex == caret.pageIndex,
+               let page = document.page(at: anchor.pageIndex) {
+                let layout = cache.layout(on: page, box: view.displayBox)
+                let start = pageStarts[anchor.pageIndex]
+                state.readingForward = layout.hasColumns ? layout.precedes(state.anchorOffset - start, extent - start) : nil
+            } else {
+                state.readingForward = nil
+            }
             state.extentOffset = extent
             state.extentCaret = caret
             scrollCaretAfterSelection = nextExtentCaret

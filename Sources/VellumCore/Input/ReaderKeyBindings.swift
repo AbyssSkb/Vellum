@@ -23,6 +23,9 @@ struct ReaderKeyBindings: Equatable, Sendable {
     }
 
     static func sequenceCommand(for target: String) -> VimCommand? {
+        if target.utf8.count == 3, target.hasPrefix("vi") {
+            return VimKeyMap.innerObject(for: String(target.dropFirst(2)))
+        }
         guard target.utf8.count == 2, target.first == "g" else { return nil }
         return VimKeyMap.gCommand(for: String(target.dropFirst()))
     }

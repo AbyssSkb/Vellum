@@ -73,6 +73,7 @@ enum VisualLineGeometry {
         return lhs.pageIndex == rhs.pageIndex
             && lhs.slotIndex == rhs.slotIndex
             && abs(lhs.lineMidY - rhs.lineMidY) < 0.5
+            && abs(lhs.point.x - rhs.point.x) < 0.5
     }
 
     static func averageCharacterHeight(in line: VisualLine) -> CGFloat {

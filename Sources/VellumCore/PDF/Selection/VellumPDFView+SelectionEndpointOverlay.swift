@@ -21,10 +21,7 @@ extension VellumPDFView {
 
         let pageStarts = textPageStarts(in: document)
         let lines = textLines(onPageAt: caret.pageIndex, pageStarts: pageStarts)
-        let activeOffset = activeCharacterOffset(
-            extentOffset: state.extentOffset, anchorOffset: state.anchorOffset,
-            totalLength: pageStarts.last ?? 0
-        )
+        let activeOffset = max(0, state.extentOffset - (state.isForward ? 1 : 0))
         guard let lineIndex = lineIndex(for: caret, fallbackOffset: caret.offset, in: lines),
               let character = lines[lineIndex].characters.min(by: {
                   abs($0.sourceIndex - activeOffset) < abs($1.sourceIndex - activeOffset)
@@ -37,7 +34,7 @@ extension VellumPDFView {
         let sideways = page.rotation % 180 != 0
         var center = caret.point
         var halfHeight = (sideways ? character.maxX - character.minX : character.height) / 2
-        let isForward = state.extentOffset >= state.anchorOffset
+        let isForward = state.isForward
         if let canonical = textCaret(
                atInsertionOffset: state.extentOffset,
                preferTrailingEdge: isForward,
@@ -48,7 +45,11 @@ extension VellumPDFView {
            let endpointCharacter = visibleTextCharacterWithLocation(
                near: activeOffset, preferPrevious: isForward, pageStarts: pageStarts
            ), endpointCharacter.pageIndex == caret.pageIndex {
-            let bounds = endpointCharacter.bounds
+            // The caret touches the native selection, whose leading and line
+            // height differ from the glyph ink used for layout and hit testing.
+            let offset = endpointCharacter.globalOffset - pageStarts[caret.pageIndex]
+            let bounds = page.selection(for: NSRange(location: offset, length: 1))?.bounds(for: page)
+                ?? endpointCharacter.bounds
             center = geometry.point(forPagePoint: NSPoint(
                 x: isForward ? bounds.maxX : bounds.minX, y: bounds.midY
             ))

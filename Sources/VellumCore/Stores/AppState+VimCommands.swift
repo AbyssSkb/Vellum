@@ -82,6 +82,14 @@ extension AppState {
             activeReaderController?.vimRestoreTextSelection()
         case .materializeSearchSelection:
             activeReaderController?.vimMaterializeSearchSelection()
+        case .selectInnerWord:
+            activeReaderController?.vimSelectInnerWord()
+        case .selectInnerParagraph:
+            activeReaderController?.vimSelectInnerParagraph()
+        case .previousParagraph:
+            activeReaderController?.vimMoveByParagraph(-count)
+        case .nextParagraph:
+            activeReaderController?.vimMoveByParagraph(count)
         case .toggleOutline:
             toggleOutlineSidebar()
         case .copySelection:

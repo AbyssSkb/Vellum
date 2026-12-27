@@ -8,13 +8,18 @@ enum PDFReferenceTextLayout {
         let bounds: CGRect
         let text: String
         var fontSize: CGFloat = 0
+        var characters: [VisualLineCharacter] = []
     }
 
     static func lines(on page: PDFPage) -> [Line] {
-        guard let text = page.string else { return [] }
-        let source = text as NSString
+        PageLayoutEngine().layout(on: page).rows
+    }
+
+    static func extract(on page: PDFPage, text source: NSString, crop: CGRect) -> [Line] {
+        guard source.length > 0 else { return [] }
+        let text = source as String
         let attributed = page.attributedString
-        let crop = page.bounds(for: .cropBox)
+        let count = page.numberOfCharacters
         var glyphs: [(range: NSRange, bounds: CGRect, alignment: CGRect, line: Int, fontSize: CGFloat)] = []
         var nativeOffset = 0
         var logicalLine = 0
@@ -25,11 +30,15 @@ enum PDFReferenceTextLayout {
                 return
             }
             let range = NSRange(range, in: text)
-            let native = nativeOffset < page.numberOfCharacters ? page.characterBounds(at: nativeOffset) : CGRect.null
+            let nativeIndex = nativeOffset
             nativeOffset += range.length
             guard !value.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-            // Repair a taller neighbor's inherited line box only when native glyph geometry agrees with the selection.
-            let selection = page.selection(for: range)?.bounds(for: page) ?? native
+            // PDFKit's logical index includes inserted line breaks; its native
+            // glyph index does not. Keep selections authoritative for ranges.
+            let native = nativeIndex < count ? page.characterBounds(at: nativeIndex) : CGRect.null
+            let selected = autoreleasepool { page.selection(for: range)?.bounds(for: page) }
+            let selection = selected.flatMap { $0.isEmpty ? nil : $0 }
+                ?? (range.location < count ? page.characterBounds(at: range.location) : native)
             let bounds = native.width > 0 && native.height > 0 && selection.height > native.height * 1.5
                 && selection.insetBy(dx: -0.5, dy: -0.5).contains(native)
                 && abs(native.minX - selection.minX) <= 1 && abs(native.maxX - selection.maxX) <= 1 ? native : selection
@@ -64,7 +73,7 @@ enum PDFReferenceTextLayout {
             return physical
         }
 
-        return rows.flatMap { row in
+        return rows.flatMap { row -> [Line] in
             let characters = row.map { glyphIndex in
                 let bounds = glyphs[glyphIndex].bounds
                 return VisualLineCharacter(sourceIndex: glyphIndex, minX: bounds.minX, centerX: bounds.midX,
@@ -78,28 +87,46 @@ enum PDFReferenceTextLayout {
             return VisualLineGeometry.splitVisualLineSegments(characters, gapThreshold: gap).map { segment in
                 var bounds = CGRect.null
                 var result = ""
+                var slots: [VisualLineCharacter] = []
+                slots.reserveCapacity(segment.count)
+                func appendSlots(_ range: NSRange, _ rect: CGRect) {
+                    let width = rect.width / CGFloat(range.length)
+                    for offset in 0..<range.length {
+                        let x = rect.minX + CGFloat(offset) * width
+                        slots.append(VisualLineCharacter(sourceIndex: range.location + offset,
+                            minX: x, centerX: x + width / 2, maxX: x + width,
+                            centerY: rect.midY, height: rect.height))
+                    }
+                }
                 var previous: (range: NSRange, bounds: CGRect)?
                 for character in segment {
                     let glyph = glyphs[character.sourceIndex]
                     if let previous, glyph.range.location > NSMaxRange(previous.range) {
                         let gap = NSRange(location: NSMaxRange(previous.range), length: glyph.range.location - NSMaxRange(previous.range))
-                        if glyph.bounds.minX - previous.bounds.maxX > 0.5,
-                           source.substring(with: gap).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            result += " "
+                        let width = glyph.bounds.minX - previous.bounds.maxX
+                        if source.substring(with: gap).trimmingCharacters(in: .whitespaces).isEmpty {
+                            if width > 0.5 { result += " " }
+                            // Only restore internal spaces, never PDFKit's
+                            // synthetic space spanning a column gutter.
+                            appendSlots(gap, CGRect(x: previous.bounds.maxX, y: glyph.bounds.minY,
+                                                    width: max(0, width), height: glyph.bounds.height))
                         }
                     }
+                    appendSlots(glyph.range, glyph.bounds)
                     result += source.substring(with: glyph.range)
                     bounds = bounds.union(glyph.bounds)
                     previous = (glyph.range, glyph.bounds)
                 }
                 let sizes = segment.map { glyphs[$0.sourceIndex].fontSize }.filter { $0 > 0 }.sorted()
-                return Line(bounds: bounds, text: result, fontSize: sizes.isEmpty ? 0 : sizes[sizes.count / 2])
+                return Line(bounds: bounds, text: result, fontSize: sizes.isEmpty ? 0 : sizes[sizes.count / 2],
+                            characters: slots)
             }
         }.sorted {
             let lhsRow = ($0.bounds.midY / 2).rounded()
             let rhsRow = ($1.bounds.midY / 2).rounded()
             if lhsRow != rhsRow { return lhsRow > rhsRow }
-            return $0.bounds.minX < $1.bounds.minX
+            if $0.bounds.minX != $1.bounds.minX { return $0.bounds.minX < $1.bounds.minX }
+            return ($0.characters.first?.sourceIndex ?? 0) < ($1.characters.first?.sourceIndex ?? 0)
         }
     }
 }

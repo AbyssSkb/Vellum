@@ -78,6 +78,18 @@ struct MouseTextSelectionEndpointTests {
         #expect(repeated.lowerOffset == first.lowerOffset && repeated.upperOffset == first.upperOffset)
         #expect(page.selectionReadCount == 0)
 
+        // Mouse, Vim and reference lookup must not extract the same page
+        // again when asking for different projections of the same layout.
+        let starts = view.textPageStarts(in: document)
+        let lines = view.textLines(onPageAt: 0, pageStarts: starts)
+        #expect(lines.first?.characters.first?.sourceIndex == first.lowerOffset)
+        let layout = view.selectionController.cache.layout(on: page, box: view.displayBox)
+        #expect(layout.rows.first?.text.hasPrefix("Line 1") == true)
+        #expect(page.selectionReadCount == 0)
+        view.releaseTextLayoutCaches()
+        _ = view.textLines(onPageAt: 0, pageStarts: starts)
+        #expect(page.selectionReadCount > 0)
+
         let replacement = PDFDocument()
         document.removePage(at: 0)
         replacement.insert(page, at: 0)

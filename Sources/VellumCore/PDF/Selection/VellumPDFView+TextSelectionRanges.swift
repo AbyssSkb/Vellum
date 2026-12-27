@@ -2,7 +2,10 @@
 import PDFKit
 extension VellumPDFView {
     func textCharacterBounds(at index: Int, on page: PDFPage) -> NSRect {
-        // PDFKit's glyph index can diverge from logical text ranges after inserted line breaks.
+        if let bounds = selectionController.cache.layout(on: page, box: displayBox).characterBounds(at: index) {
+            return bounds
+        }
+        // Some PDFKit selections have no extractable text, only geometry.
         if let bounds = page.selection(for: NSRange(location: index, length: 1))?.bounds(for: page),
            bounds.width > 0, bounds.height > 0 { return bounds }
         return page.characterBounds(at: index)
@@ -56,13 +59,10 @@ extension VellumPDFView {
         for (pageIndex, rects) in pageRects {
             guard let page = document?.page(at: pageIndex) else { continue }
             let pageStart = pageStarts[pageIndex]
-            for characterIndex in 0..<page.numberOfCharacters {
-                let bounds = textCharacterBounds(at: characterIndex, on: page)
-                guard bounds.width > 0, bounds.height > 0 else { continue }
-
-                let center = NSPoint(x: bounds.midX, y: bounds.midY)
-                if rects.contains(where: { rect in rect.contains(center) || rect.intersects(bounds) }) {
-                    selectedOffsets.append(pageStart + characterIndex)
+            let layout = selectionController.cache.layout(on: page, box: displayBox)
+            for line in layout.rows where rects.contains(where: { $0.intersects(line.bounds) }) {
+                for character in line.characters where rects.contains(where: { $0.intersects(character.bounds) }) {
+                    selectedOffsets.append(pageStart + character.sourceIndex)
                 }
             }
         }
@@ -126,6 +126,26 @@ extension VellumPDFView {
         let endOffset = max(anchorOffset, extentOffset)
         guard endOffset > startOffset else { return false }
 
+        if let first = pageIndex(containing: startOffset, pageStarts: pageStarts),
+           let last = pageIndex(containing: endOffset - 1, pageStarts: pageStarts),
+           let firstPage = document.page(at: first), let lastPage = document.page(at: last) {
+            let firstLayout = selectionController.cache.layout(on: firstPage, box: displayBox)
+            let lastLayout = first == last ? firstLayout : selectionController.cache.layout(on: lastPage, box: displayBox)
+            if firstLayout.hasColumns || lastLayout.hasColumns {
+                var start = startOffset - pageStarts[first], end = endOffset - pageStarts[last]
+                if first == last, !firstLayout.precedes(start, end) { swap(&start, &end) }
+                guard let selection = readingSelection(from: firstLayout, start: start, to: lastLayout, end: end) else { return false }
+                setCurrentSelection(selection, animate: false)
+                if scrollToEndpoint, let caret = textCaret(atInsertionOffset: extentOffset,
+                                                          preferTrailingEdge: extentOffset == pageStarts[last] + end,
+                                                          pageStarts: pageStarts) {
+                    scrollTextCaretToVisible(caret)
+                }
+                needsDisplay = true
+                return true
+            }
+        }
+
         if let startEndpoint = textSelectionEndpoint(forInclusiveOffset: startOffset, pageStarts: pageStarts),
            let endEndpoint = textSelectionEndpoint(forInclusiveOffset: endOffset - 1, pageStarts: pageStarts),
            let selection = document.selection(
@@ -175,6 +195,26 @@ extension VellumPDFView {
         }
         needsDisplay = true
         return true
+    }
+
+    func readingSelection(from first: PageLayout, start: Int, to last: PageLayout, end: Int) -> PDFSelection? {
+        guard let document, first.index <= last.index else { return nil }
+        let selection = PDFSelection(document: document)
+        for index in first.index...last.index {
+            guard let page = document.page(at: index) else { return nil }
+            let lower = index == first.index ? start : nil
+            let upper = index == last.index ? end : nil
+            let layout = index == first.index ? first : last
+            if (lower != nil || upper != nil) && layout.hasColumns {
+                for range in layout.readingRanges(from: lower, to: upper) {
+                    guard let part = page.selection(for: range) else { return nil }
+                    selection.add(part)
+                }
+            } else {
+                addPageSelection(page: page, start: lower ?? 0, end: upper ?? page.numberOfCharacters, to: selection)
+            }
+        }
+        return selection.pages.isEmpty ? nil : selection
     }
 
     func applyVisualTextSelection(

@@ -16,32 +16,43 @@ extension VellumPDFView {
     }
 
     func wordForwardOffset(from offset: Int, in document: PDFDocument, pageStarts: [Int]) -> Int {
-        TextWordNavigator.wordForwardOffset(from: offset, length: pageStarts.last ?? 0) {
-            characterClass(at: $0, in: document, pageStarts: pageStarts)
-        }
+        wordOffset(from: offset, in: document, pageStarts: pageStarts, motion: .forward)
     }
 
     func wordBackwardOffset(from offset: Int, in document: PDFDocument, pageStarts: [Int]) -> Int {
-        TextWordNavigator.wordBackwardOffset(from: offset, length: pageStarts.last ?? 0) {
-            characterClass(at: $0, in: document, pageStarts: pageStarts)
-        }
+        wordOffset(from: offset, in: document, pageStarts: pageStarts, motion: .backward)
     }
 
     func wordEndOffset(from offset: Int, in document: PDFDocument, pageStarts: [Int]) -> Int {
-        TextWordNavigator.wordEndOffset(from: offset, length: pageStarts.last ?? 0) {
-            characterClass(at: $0, in: document, pageStarts: pageStarts)
+        wordOffset(from: offset, in: document, pageStarts: pageStarts, motion: .end)
+    }
+
+    private func wordOffset(from offset: Int, in document: PDFDocument, pageStarts: [Int],
+                            motion: PageLayout.Motion) -> Int {
+        let backward = motion == .backward
+        let active = backward ? offset - 1 : offset
+        let limit = pageStarts.last ?? 0
+        guard active >= 0, active < limit,
+              var index = pageIndex(containing: active, pageStarts: pageStarts) else { return backward ? 0 : limit }
+        while index >= 0, index + 1 < pageStarts.count, pageStarts[index + 1] > 0 {
+            if pageStarts[index] != pageStarts[index + 1], let page = document.page(at: index) {
+                let layout = selectionController.cache.layout(on: page, box: displayBox)
+                if let local = layout.wordOffset(from: offset - pageStarts[index], motion: motion) {
+                    return pageStarts[index] + local
+                }
+            }
+            index += backward ? -1 : 1
         }
+        return backward ? 0 : limit
     }
 
-    func characterClass(at offset: Int, in text: NSString) -> VimTextCharacterClass {
-        TextWordNavigator.characterClass(at: offset, in: text)
-    }
-
-    private func characterClass(at offset: Int, in document: PDFDocument, pageStarts: [Int]) -> VimTextCharacterClass {
-        guard let pageIndex = pageIndex(containing: offset, pageStarts: pageStarts),
-              let page = document.page(at: pageIndex),
-              let text = selectionController.cache.text(on: page, in: document) else { return .punctuation }
-        return TextWordNavigator.characterClass(at: offset - pageStarts[pageIndex], in: text)
+    func readingCharacterOffset(from offset: Int, direction: Int, in document: PDFDocument, pageStarts: [Int]) -> Int {
+        let active = direction > 0 ? offset : offset - 1
+        guard active >= 0, active < (pageStarts.last ?? 0),
+              let index = pageIndex(containing: active, pageStarts: pageStarts),
+              let page = document.page(at: index) else { return offset + direction }
+        let layout = selectionController.cache.layout(on: page, box: displayBox)
+        return pageStarts[index] + layout.characterOffset(from: offset - pageStarts[index], direction: direction)
     }
 
     func isNewlineCharacter(at offset: Int, in text: NSString?) -> Bool {

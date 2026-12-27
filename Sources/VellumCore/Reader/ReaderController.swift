@@ -51,6 +51,9 @@ protocol ReaderController: AnyObject {
     func vimSearchBy(_ delta: Int)
     func vimRestoreTextSelection()
     func vimMaterializeSearchSelection()
+    func vimSelectInnerWord()
+    func vimSelectInnerParagraph()
+    func vimMoveByParagraph(_ delta: Int)
     func vimCopySelection()
     func vimHighlightSelection(color: NSColor)
     func highlightListItems() -> [HighlightListItem]

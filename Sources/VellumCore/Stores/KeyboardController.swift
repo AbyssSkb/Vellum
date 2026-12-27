@@ -201,7 +201,14 @@ final class KeyboardController {
             case .bindings:
                 if resolveBinding(&key, event: event) { return true }
             case .prefix:
-                if key == "\u{1b}", event.type == .keyDown { clearMotion(); return true }
+                if key == "\u{1b}", event.type == .keyDown {
+                    let materialized = vimInput.state.pendingKey == "v" && reader?.hasSearchTextTarget == true
+                    clearMotion()
+                    if !materialized { return true }
+                }
+                if vimInput.state.pendingKey == "vi" || (vimInput.state.pendingKey == "v" && key == "i") {
+                    return event.type == .keyUp || handleKeyDown(key, event: event)
+                }
             case .dictionaryLookup:
                 if key == "\u{1b}" { return reader?.handleDictionaryKeyEvent(event) == true }
             case .selection:
@@ -256,7 +263,7 @@ final class KeyboardController {
             }
             if let command = ReaderKeyBindings.sequenceCommand(for: target) {
                 if event.type == .keyDown, !event.isARepeat {
-                    _ = applyVimInputAction(vimInput.handleGCommand(command))
+                    _ = applyVimInputAction(vimInput.handleSequenceCommand(command))
                     completedSequenceKeyCode = event.keyCode
                 }
                 return true
@@ -264,7 +271,7 @@ final class KeyboardController {
             key = target
         }
 
-        if key == "K" {
+        if key == "K", vimInput.state.pendingKey != "vi" {
             stopHeldKeyTimer()
             vimInput.clearPendingInput()
             if event.type == .keyDown, !event.isARepeat {
@@ -339,7 +346,7 @@ final class KeyboardController {
 
         let hasNavigableTextSelection = delegate?.activeReaderController?.hasNavigableTextSelection == true
 
-        if !isRepeat, hasNavigableTextSelection,
+        if !isRepeat, hasNavigableTextSelection, vimInput.state.pendingKey != "vi",
            key == "d",
            delegate?.activeReaderController?.vimDeleteHighlightsForSelection() == true {
             stopHeldKeyTimer()
@@ -351,7 +358,7 @@ final class KeyboardController {
         let hasTextActionTarget = hasNavigableTextSelection
             || delegate?.activeReaderController?.hasSearchTextTarget == true
 
-        let completesGSequence = vimInput.state.pendingKey == "g"
+        let pending = vimInput.state.pendingKey
         let action = vimInput.handleKeyDown(
             key,
             isRepeat: isRepeat,
@@ -359,9 +366,11 @@ final class KeyboardController {
             hasTextActionTarget: hasTextActionTarget
         )
         let handled = applyVimInputAction(action)
+        if pending == "vi", !isRepeat { completedSequenceKeyCode = event.keyCode }
         if case .command(let command) = action {
             if case .counted(_, _) = command { completedSequenceKeyCode = event.keyCode }
-            if completesGSequence { completedSequenceKeyCode = event.keyCode }
+            if pending == "g" { completedSequenceKeyCode = event.keyCode }
+            if command == .materializeSearchSelection { context?.acceptTransition() }
         }
         return handled
     }

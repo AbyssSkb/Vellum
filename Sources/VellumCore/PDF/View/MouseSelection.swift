@@ -21,18 +21,6 @@ struct MouseTextSelectionEndpoint {
     }
 }
 
-private final class MouseTextSelectionCachedLines {
-    weak var page: PDFPage?
-    let characterCount: Int
-    let value: [VisualLine]
-
-    init(page: PDFPage, characterCount: Int, value: [VisualLine]) {
-        self.page = page
-        self.characterCount = characterCount
-        self.value = value
-    }
-}
-
 @MainActor
 final class MouseSelection {
     var doubleClickPoint: NSPoint?
@@ -40,13 +28,6 @@ final class MouseSelection {
     var handledDoubleClick = false
     var didDrag = false
     var completedInitialInteraction = false
-    private weak var cachedDocument: PDFDocument?
-    private let linesByPage: NSCache<NSNumber, MouseTextSelectionCachedLines> = {
-        let cache = NSCache<NSNumber, MouseTextSelectionCachedLines>()
-        cache.countLimit = 12
-        cache.totalCostLimit = 8 * 1024 * 1024
-        return cache
-    }()
 
     func resetGesture() {
         didDrag = false
@@ -54,11 +35,6 @@ final class MouseSelection {
         doubleClickPoint = nil
         handledDoubleClick = false
         completedInitialInteraction = false
-    }
-
-    func clearCache() {
-        cachedDocument = nil
-        linesByPage.removeAllObjects()
     }
 
     func endpoint(
@@ -71,7 +47,7 @@ final class MouseSelection {
         let characterCount = page.numberOfCharacters
         guard characterCount > 0 else { return nil }
 
-        let lines = mouseTextSelectionLines(on: page, pageIndex: pageIndex, in: view)
+        let lines = view.selectionController.cache.layout(on: page, box: view.displayBox).readingLines
         if let characterEndpoint = mouseTextSelectionCharacterEndpoint(
             pointOnPage: pointOnPage,
             requiresCharacterHit: requiresCharacterHit,
@@ -115,68 +91,12 @@ final class MouseSelection {
         return MouseTextSelectionEndpoint(pageIndex: line.pageIndex, lowerOffset: lowerOffset, upperOffset: upperOffset)
     }
 
-    private func mouseTextSelectionLines(
-        on page: PDFPage,
-        pageIndex: Int,
-        in view: VellumPDFView
-    ) -> [VisualLine] {
-        if cachedDocument !== view.document {
-            cachedDocument = view.document
-            linesByPage.removeAllObjects()
-        }
-        let cacheKey = NSNumber(value: pageIndex)
-        let characterCount = page.numberOfCharacters
-        if let cached = linesByPage.object(forKey: cacheKey),
-           cached.page === page,
-           cached.characterCount == characterCount {
-            return cached.value
-        }
-
-        let pageText = page.string as NSString?
-        var characters: [VisualLineCharacter] = []
-        for pageCharacterIndex in 0..<page.numberOfCharacters {
-            guard !view.isNewlineCharacter(at: pageCharacterIndex, in: pageText),
-                  let characterSelection = page.selection(for: NSRange(location: pageCharacterIndex, length: 1)),
-                  characterSelection.string?.isEmpty == false else {
-                continue
-            }
-
-            let bounds = characterSelection.bounds(for: page)
-            guard bounds.width > 0, bounds.height > 0 else { continue }
-
-            characters.append(
-                VisualLineCharacter(
-                    sourceIndex: pageCharacterIndex,
-                    minX: bounds.minX,
-                    centerX: bounds.midX,
-                    maxX: bounds.maxX,
-                    centerY: bounds.midY,
-                    height: bounds.height
-                )
-            )
-        }
-
-        let lines = VisualLineGeometry.lines(for: characters, onPageAt: pageIndex)
-        linesByPage.setObject(
-            MouseTextSelectionCachedLines(page: page, characterCount: characterCount, value: lines),
-            forKey: cacheKey,
-            cost: lines.reduce(0) { $0 + $1.characters.count * 64 }
-        )
-        return lines
-    }
-
     private func mouseTextSelectionCharacter(
         at point: NSPoint,
         in line: VisualLine
     ) -> VisualLineCharacter? {
-        let candidates = line.characters.filter { character in
-            let rect = NSRect(
-                x: character.minX,
-                y: character.centerY - character.height / 2,
-                width: max(1, character.maxX - character.minX),
-                height: max(1, character.height)
-            ).insetBy(dx: -1.5, dy: -4)
-            return rect.contains(point)
+        let candidates = line.characters.lazy.filter {
+            $0.bounds.insetBy(dx: -1.5, dy: -4).contains(point)
         }
 
         return candidates.min { lhs, rhs in
