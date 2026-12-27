@@ -24,7 +24,7 @@ Press `Z` (`Shift-Z`) to find and open a PDF in your home folder (`~/`) by filen
 
 ## A map when you need one
 
-Press `t` to show or hide the contents sidebar. Drag its right edge to reveal longer headings. Tap `Tab` to move keyboard focus between the page and outline, opening the sidebar if needed. Browse with `j` and `k`, fold with `h`, and expand with `l`. Press `Enter` to jump and resume reading. The outline also supports Vim's `zo`, `zc`, `zO`, `zC`, `zr`, `zm`, `zR`, and `zM`, including recursive folds and count prefixes. `H` and `L` switch documents while the outline stays open.
+Press `t` to show or hide the contents sidebar. Drag its right edge to reveal longer headings, or double-click it to restore the default width. Tap `Tab` to move keyboard focus between the page and outline, opening the sidebar if needed. Browse with `j` and `k`, fold with `h`, and expand with `l`. Press `Enter` to jump and resume reading. The outline also supports Vim's `zo`, `zc`, `zO`, `zC`, `zr`, `zm`, `zR`, and `zM`, including recursive folds and count prefixes. `H` and `L` switch documents while the outline stays open.
 
 ![Vellum's hierarchical contents sidebar beside the document and tabs](docs/images/vellum-outline-tabs.png)
 

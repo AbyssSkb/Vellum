@@ -109,7 +109,7 @@ Automatic regions use PDF text and geometric layout, without AI or OCR. Bibliogr
 
 Press `t` to show or hide the contents sidebar. Opening it focuses the outline and aligns its cursor with the current reading section; closing it focuses the reader. A quick tap on plain `Tab` switches focus between the reader and outline, opening the sidebar if it is hidden. These focus switches keep the sidebar visible and preserve the browsing cursor.
 
-Drag the sidebar's right edge to make room for long headings. Vellum remembers your width and keeps at least half the window available for the document.
+Drag the sidebar's right edge to make room for long headings. Double-click the same edge to restore the default width. Vellum remembers your choice and keeps at least half the window available for the document.
 
 Select an entry and press `Enter` to jump and focus the reader. In the outline, `Esc` first clears a pending count or command prefix; with no pending input, it returns focus to the reader while keeping the sidebar open. You can also click either pane to focus it.
 

@@ -39,6 +39,52 @@ struct WindowChromeTests {
         #expect(abs(top.greenComponent - edge.greenComponent) < 0.02)
         #expect(abs(top.blueComponent - edge.blueComponent) < 0.02)
     }
+
+    @Test(arguments: [false, true])
+    func doubleClickRestoresTheOutlineWidthAfterDragging(constrained: Bool) async throws {
+        let fixture = try TopBarFixture(width: 960)
+        defer { fixture.close() }
+        let defaults = fixture.preferences.defaults
+        fixture.appState.isOutlineVisible = true
+        fixture.host.rootView = AnyView(ContentView().environmentObject(fixture.appState).defaultAppStorage(defaults))
+        func divider() -> CGFloat {
+            fixture.host.layoutSubtreeIfNeeded()
+            guard let reader = fixture.appState.activeReaderController as? VellumPDFView,
+                  reader.window === fixture.window else { return 0 }
+            return reader.convert(reader.bounds, to: fixture.host).minX
+        }
+        try await waitForTestCondition("The mounted reader leaves room for the outline", dispatchAppKitEvents: true) {
+            fixture.window.isKeyWindow && divider() > 0
+        }
+        let original = divider()
+        let dragged = original + 80
+        let start = NSPoint(x: original - 3, y: fixture.host.bounds.midY)
+        let end = NSPoint(x: dragged - 3, y: start.y)
+        try fixture.mouse([.leftMouseDown, .leftMouseDragged, .leftMouseUp], at: start, to: end)
+        try await waitForTestCondition("Dragging moves the document edge and saves the width", dispatchAppKitEvents: true) {
+            divider() == dragged && defaults.double(forKey: AppPreferenceKeys.outlineWidth) == Double(dragged)
+        }
+
+        let size = fixture.host.bounds.size
+        if constrained {
+            fixture.window.setContentSize(NSSize(width: original * 2 - 40, height: size.height))
+            try await waitForTestCondition("The window temporarily limits the sidebar width", dispatchAppKitEvents: true) {
+                divider() == original - 20
+            }
+        }
+        let edge = NSPoint(x: divider() - 3, y: start.y)
+        try fixture.mouse([.leftMouseDown, .leftMouseUp], at: edge)
+        #expect(defaults.double(forKey: AppPreferenceKeys.outlineWidth) == Double(dragged))
+        try fixture.mouse([.leftMouseDown, .leftMouseUp], at: edge, clickCount: 2)
+        try await waitForTestCondition("Double-click clears the stored override", dispatchAppKitEvents: true) {
+            defaults.object(forKey: AppPreferenceKeys.outlineWidth) == nil
+        }
+        if constrained { fixture.window.setContentSize(size) }
+        try await waitForTestCondition("The sidebar returns to its original width", dispatchAppKitEvents: true) {
+            divider() == original
+        }
+    }
+
     @Test(arguments: [false, true])
     func chromeIsContinuousWhenEmptyAndPreservesTheDocumentEdge(hasDocument: Bool) async throws {
         _ = NSApplication.shared
@@ -327,12 +373,12 @@ struct WindowChromeTests {
             NSPoint(x: x, y: host.isFlipped ? 23 : host.bounds.maxY - 23)
         }
 
-        func mouse(_ types: [NSEvent.EventType], at point: NSPoint) throws {
-            let location = host.convert(point, to: nil)
+        func mouse(_ types: [NSEvent.EventType], at point: NSPoint, to end: NSPoint? = nil, clickCount: Int = 1) throws {
             for type in types {
+                let location = host.convert(type == .leftMouseDown ? point : (end ?? point), to: nil)
                 let event = try #require(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                    context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
+                    context: nil, eventNumber: 1, clickCount: clickCount, pressure: type == .leftMouseUp ? 0 : 1))
                 postedMouseEvents.append("type=\(event.type.rawValue) number=\(event.eventNumber) timestamp=\(event.timestamp) window=\(event.windowNumber) location=\(event.locationInWindow)")
                 NSApp.postEvent(event, atStart: false)
             }

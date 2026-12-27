@@ -208,6 +208,8 @@ public enum AppText {
     case connectedNoModels
     case contents
     case contentsWidth
+    case contentsWidthHint
+    case resetContentsWidth
     case currentModel
     case currentTab
     case currentVersion
@@ -696,6 +698,8 @@ public extension AppText {
         case .connectedNoModels: return "Connected. No models returned."
         case .contents: return "Contents"
         case .contentsWidth: return "Contents sidebar width"
+        case .contentsWidthHint: return "Drag to resize. Double-click to restore the default width."
+        case .resetContentsWidth: return "Reset Sidebar Width"
         case .currentModel: return "Current Model"
         case .currentTab: return "Current Tab"
         case .currentVersion: return "Current Version"
@@ -1206,6 +1210,8 @@ public extension AppText {
         case .connectedNoModels: return "已连接，但没有返回模型。"
         case .contents: return "目录"
         case .contentsWidth: return "目录宽度"
+        case .contentsWidthHint: return "拖动调整宽度，双击恢复默认宽度。"
+        case .resetContentsWidth: return "重置目录宽度"
         case .currentModel: return "当前模型"
         case .currentTab: return "当前标签页"
         case .currentVersion: return "当前版本"

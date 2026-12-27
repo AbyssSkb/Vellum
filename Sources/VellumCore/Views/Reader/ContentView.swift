@@ -4,7 +4,7 @@ import SwiftUI
 public struct ContentView: View {
     @EnvironmentObject private var appState: AppState
     @AppStorage(AppPreferenceKeys.appLanguage) private var appLanguage = AppUILanguage.systemDefault().rawValue
-    @AppStorage(AppPreferenceKeys.outlineWidth) private var preferredOutlineWidth = 256.0
+    @AppStorage(AppPreferenceKeys.outlineWidth) private var preferredOutlineWidth: Double?
     @GestureState private var outlineDragOffset: CGFloat = 0
 
     public init() {}
@@ -14,7 +14,7 @@ public struct ContentView: View {
             let emptyLayout = EmptyReaderLayout(size: geometry.size)
             let maximumWidth = min(520, geometry.size.width / 2)
             let clamped = { (width: CGFloat) in min(maximumWidth, max(200, width)) }
-            let restingWidth = clamped(preferredOutlineWidth)
+            let restingWidth = clamped(preferredOutlineWidth ?? 256)
             let outlineWidth = clamped(restingWidth + outlineDragOffset)
 
             ZStack {
@@ -28,7 +28,7 @@ public struct ContentView: View {
                             OutlineSidebar(tab: appState.selectedTab)
                                 .frame(width: outlineWidth)
                                 .overlay(alignment: .trailing) {
-                                    OutlineResizeGrip(width: outlineWidth) { delta in
+                                    OutlineResizeGrip(width: outlineWidth, reset: { preferredOutlineWidth = nil }) { delta in
                                         preferredOutlineWidth = clamped(restingWidth + delta)
                                     }
                                     .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
@@ -102,6 +102,7 @@ private struct OutlineResizeGrip: View {
     @Environment(\.appUILanguage) private var language
     @State private var hovered = false
     let width: CGFloat
+    let reset: () -> Void
     let adjust: (CGFloat) -> Void
 
     var body: some View {
@@ -115,9 +116,12 @@ private struct OutlineResizeGrip: View {
             .contentShape(Rectangle())
             .pointerStyle(.columnResize)
             .onHover { hovered = $0 }
+            .onTapGesture(count: 2, perform: reset)
+            .help(language.text(.contentsWidthHint))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(language.text(.contentsWidth))
             .accessibilityValue(Text(verbatim: "\(Int(width.rounded()))"))
+            .accessibilityAction(named: Text(language.text(.resetContentsWidth)), reset)
             .accessibilityAdjustableAction { direction in
                 switch direction {
                 case .increment: adjust(24)
