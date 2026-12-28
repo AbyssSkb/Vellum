@@ -9,23 +9,21 @@ struct AIHTTPClientTests {
     func modelValidationReturnsAStatusInsteadOfTheGeneratedText(fixture: String) async throws {
         let session = makeSession()
         defer { session.invalidateAndCancel() }
-        let result = try await OpenAICompatibleAIExplanationClient(session: session)
+        let result = try await AIHTTPClient(session: session)
             .testFunction(configuration: makeConfiguration(fixture: fixture))
 
         #expect(result == AppUILanguage.saved().text(.aiModelResponded))
     }
 
     @Test(arguments: [false, true], ["done", "finished", "anthropic"])
-    func bothEntryPointsCompleteAndPublishChunks(conversation: Bool, fixture: String) async throws {
+    func bothRequestKindsCompleteAndPublishChunks(conversation: Bool, fixture: String) async throws {
         let session = makeSession()
         defer { session.invalidateAndCancel() }
         let configuration = try makeConfiguration(fixture: fixture)
         var chunks: [String] = []
 
-        let result = try await stream(
-            client: OpenAICompatibleAIExplanationClient(session: session),
-            configuration: configuration,
-            conversation: conversation
+        let result = try await AIHTTPClient(session: session).stream(
+            input(conversation: conversation), configuration: configuration
         ) { chunk in
             MainActor.assertIsolated()
             chunks.append(chunk)
@@ -36,16 +34,14 @@ struct AIHTTPClientTests {
     }
 
     @Test(arguments: [false, true], ["truncated", "unfinished", "provider-error", "http-error", "cancelled"])
-    func bothEntryPointsRejectFailedStreams(conversation: Bool, fixture: String) async throws {
+    func bothRequestKindsRejectFailedStreams(conversation: Bool, fixture: String) async throws {
         let session = makeSession()
         defer { session.invalidateAndCancel() }
         var chunks: [String] = []
 
         do {
-            _ = try await stream(
-                client: OpenAICompatibleAIExplanationClient(session: session),
-                configuration: makeConfiguration(fixture: fixture),
-                conversation: conversation
+            _ = try await AIHTTPClient(session: session).stream(
+                input(conversation: conversation), configuration: makeConfiguration(fixture: fixture)
             ) { chunks.append($0) }
             Issue.record("Expected \(fixture) to fail")
         } catch let error as AIExplanationError {
@@ -74,9 +70,9 @@ struct AIHTTPClientTests {
         defer { log.cleanup() }
         let session = makeSession()
         defer { session.invalidateAndCancel() }
-        let client = OpenAICompatibleAIExplanationClient(session: session, logger: log.logger)
+        let client = AIHTTPClient(session: session, logger: log.logger)
         let configuration = try makeConfiguration(fixture: fixture)
-        _ = try await stream(client: client, configuration: configuration, conversation: true) { _ in }
+        _ = try await client.stream(input(conversation: true), configuration: configuration) { _ in }
 
         let entry = try #require(log.entries().first)
         #expect(entry["statusCode"] as? Int == 200)
@@ -88,7 +84,7 @@ struct AIHTTPClientTests {
         }
 
         log.setContentEnabled(true)
-        _ = try await stream(client: client, configuration: configuration, conversation: true) { _ in }
+        _ = try await client.stream(input(conversation: true), configuration: configuration) { _ in }
         let optedIn = try #require(log.entries().last)
         #expect((optedIn["requestBody"] as? String)?.contains("Explain this.") == true)
         #expect(optedIn["responseBody"] as? String == "Hello world")
@@ -102,7 +98,7 @@ struct AIHTTPClientTests {
         if include { log.setContentEnabled(true) }
         let session = makeSession()
         defer { session.invalidateAndCancel() }
-        let client = OpenAICompatibleAIExplanationClient(session: session, logger: log.logger)
+        let client = AIHTTPClient(session: session, logger: log.logger)
         for fixture in ["http-error", "connection-error"] {
             do {
                 _ = try await client.testConnection(configuration: makeConfiguration(fixture: fixture))
@@ -116,7 +112,7 @@ struct AIHTTPClientTests {
         }
         for fixture in ["provider-error", "connection-error"] {
             do {
-                _ = try await stream(client: client, configuration: makeConfiguration(fixture: fixture), conversation: true) { _ in }
+                _ = try await client.stream(input(conversation: true), configuration: makeConfiguration(fixture: fixture)) { _ in }
                 Issue.record("Expected \(fixture) to fail")
             } catch AIExplanationError.server(let message) {
                 #expect(fixture == "provider-error")
@@ -159,12 +155,7 @@ struct AIHTTPClientTests {
         #expect(decision?.value(forHTTPHeaderField: "x-api-key") == (allowed ? "synthetic-key" : nil))
     }
 
-    private func stream(
-        client: OpenAICompatibleAIExplanationClient,
-        configuration: AIConfiguration,
-        conversation: Bool,
-        onChunk: @escaping @MainActor (String) -> Void
-    ) async throws -> String {
+    private func input(conversation: Bool) -> AIReaderRequest {
         let context = AIExplanationContext(
             selectedText: "term",
             currentParagraph: "A term in context.",
@@ -172,15 +163,9 @@ struct AIHTTPClientTests {
             fileName: "paper.pdf",
             pageNumbers: [1]
         )
-        if conversation {
-            return try await client.streamConversation(
-                context: context,
-                messages: [AIConversationMessage(role: .user, content: "Explain this.")],
-                configuration: configuration,
-                onChunk: onChunk
-            )
-        }
-        return try await client.streamExplanation(context: context, configuration: configuration, onChunk: onChunk)
+        return conversation
+            ? .conversation(context, messages: [AIConversationMessage(role: .user, content: "Explain this.")])
+            : .explanation(context)
     }
 
     private func makeConfiguration(fixture: String) throws -> AIConfiguration {

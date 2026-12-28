@@ -127,28 +127,22 @@ extension AISettingsValidation {
                 let configuration = try target.configuration(fetchingModels: fetchingModels)
                 guard isCurrent(request) else { return }
                 if !configuration.providerFormat.usesCodexExecutable { key = configuration.apiKey }
+                let client = configuration.providerFormat.client
                 if fetchingModels {
                     status = .working(language.text(.fetchingModelsFrom(target.preset.name)))
-                    let settings = configuration.providerFormat.usesCodexExecutable
-                        ? try await CodexAppServerAIExplanationClient().fetchSettings(configuration: configuration)
-                        : nil
-                    let models = if let settings {
-                        settings.models.map(\.id)
-                    } else {
-                        try await AIExplanationClient.fetchModels(configuration: configuration)
-                    }
-                    let message = models.isEmpty ? language.text(.connectedNoModels) : language.text(.modelsLoaded(models.count))
-                    finish(request, status: .success(message), models: models, codexSettings: settings)
+                    let catalog = try await client.fetchModels(configuration: configuration)
+                    let message = catalog.ids.isEmpty ? language.text(.connectedNoModels) : language.text(.modelsLoaded(catalog.ids.count))
+                    finish(request, status: .success(message), models: catalog.ids, codexSettings: catalog.codexSettings)
                 } else if target.profile == nil {
                     status = .working(language.text(configuration.providerFormat.usesCodexExecutable ? .checkingCodex : .checkingEndpoint))
-                    let message = try await AIExplanationClient.testConnection(configuration: configuration)
+                    let message = try await client.testConnection(configuration: configuration)
                     finish(request, status: .success(message))
                 } else if let effort = unsupportedReasoningEffort(configuration: configuration) {
                     finish(request, status: .failure(language.text(.reasoningEffortUnsupported(effort))))
                 } else {
                     let name = configuration.providerFormat.usesCodexExecutable ? "Codex" : configuration.model
                     status = .working(language.text(.askingTarget(name)))
-                    let message = try await AIExplanationClient.testFunction(configuration: configuration)
+                    let message = try await client.testFunction(configuration: configuration)
                     finish(request, status: .success(message))
                 }
             } catch {

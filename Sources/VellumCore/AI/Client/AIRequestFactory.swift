@@ -1,58 +1,7 @@
 import Foundation
 
 enum AIRequestFactory {
-    static func functionTestRequest(configuration: AIConfiguration) throws -> URLRequest {
-        switch configuration.providerFormat {
-        case .openAICompatible:
-            return try openAICompatibleFunctionTestRequest(configuration: configuration)
-        case .anthropicMessages:
-            return try anthropicFunctionTestRequest(configuration: configuration)
-        case .codexCLI:
-            throw AIExplanationError.server(AppUILanguage.saved().text(.aiCodexNoHTTPRequest))
-        }
-    }
-
-    static func connectionTestRequest(configuration: AIConfiguration) -> URLRequest {
-        modelsRequest(configuration: configuration)
-    }
-
-    static func testConnectionRequest(configuration: AIConfiguration) throws -> URLRequest {
-        try functionTestRequest(configuration: configuration)
-    }
-
-    private static func openAICompatibleFunctionTestRequest(configuration: AIConfiguration) throws -> URLRequest {
-        let body = ChatCompletionRequest(
-            model: configuration.model,
-            messages: [
-                ChatMessage(role: "user", content: "Reply with OK.")
-            ],
-            temperature: 0,
-            maxTokens: 64,
-            enableThinking: configuration.supportsSiliconFlowThinkingControls ? false : nil
-        )
-
-        return try chatCompletionsRequest(
-            configuration: configuration,
-            timeout: 30,
-            body: body
-        )
-    }
-
-    private static func anthropicFunctionTestRequest(configuration: AIConfiguration) throws -> URLRequest {
-        let body = AnthropicMessageRequest(
-            model: configuration.model,
-            messages: [
-                ChatMessage(role: "user", content: "Reply with OK.")
-            ],
-            maxTokens: 64
-        )
-
-        return try anthropicRequest(
-            configuration: configuration,
-            timeout: 30,
-            body: body
-        )
-    }
+    static let functionTestPrompt = "Reply with OK."
 
     static func modelsRequest(configuration: AIConfiguration) -> URLRequest {
         var request = URLRequest(url: configuration.modelsURL)
@@ -62,210 +11,92 @@ enum AIRequestFactory {
         return request
     }
 
-    static func explanationRequest(
-        context: AIExplanationContext,
-        configuration: AIConfiguration,
-        promptConfiguration: AIPromptConfiguration = AIPromptSettings.current()
-    ) throws -> URLRequest {
-        try explanationRequest(
-            context: context,
-            configuration: configuration,
-            promptConfiguration: promptConfiguration,
-            stream: nil
+    static func functionTestRequest(configuration: AIConfiguration) throws -> URLRequest {
+        try completionRequest(
+            configuration: configuration, timeout: 30,
+            system: nil, messages: CollectionOfOne(ChatMessage(role: "user", content: functionTestPrompt)),
+            temperature: 0, maxTokens: 64, anthropicMaxTokens: 64, stream: false
         )
     }
 
-    static func streamingExplanationRequest(
-        context: AIExplanationContext,
+    static func readerRequest(
+        _ input: AIReaderRequest,
         configuration: AIConfiguration,
-        promptConfiguration: AIPromptConfiguration = AIPromptSettings.current()
+        stream: Bool,
+        promptConfiguration: AIPromptConfiguration? = nil
     ) throws -> URLRequest {
-        try explanationRequest(
-            context: context,
-            configuration: configuration,
-            promptConfiguration: promptConfiguration,
-            stream: true
-        )
-    }
-
-    private static func explanationRequest(
-        context: AIExplanationContext,
-        configuration: AIConfiguration,
-        promptConfiguration: AIPromptConfiguration,
-        stream: Bool?
-    ) throws -> URLRequest {
-        let prompt = AIPromptRenderer.render(context: context, configuration: promptConfiguration)
-        if configuration.providerFormat == .anthropicMessages {
-            return try anthropicExplanationRequest(
-                configuration: configuration,
-                prompt: prompt
+        switch input {
+        case .explanation(let context):
+            let prompt = AIPromptRenderer.render(
+                context: context,
+                configuration: promptConfiguration ?? AIPromptSettings.current()
+            )
+            return try completionRequest(
+                configuration: configuration, timeout: 60, system: prompt.system,
+                messages: CollectionOfOne(ChatMessage(role: "user", content: prompt.user)),
+                anthropicMaxTokens: 1200, stream: stream
+            )
+        case .conversation(let context, let history):
+            let system = AIConversationPromptRenderer.systemPrompt(
+                context: context,
+                configuration: promptConfiguration ?? AIPromptSettings.current(profile: .conversation)
+            )
+            return try completionRequest(
+                configuration: configuration, timeout: 90, system: system,
+                messages: history.lazy.map { ChatMessage(role: $0.role.rawValue, content: $0.content) },
+                anthropicMaxTokens: 1600, stream: stream
             )
         }
-        if configuration.providerFormat.usesCodexExecutable {
-            throw AIExplanationError.server(AppUILanguage.saved().text(.aiCodexNoHTTPRequest))
-        }
-
-        let body = ChatCompletionRequest(
-            model: configuration.model,
-            messages: [
-                ChatMessage(
-                    role: "system",
-                    content: prompt.system
-                ),
-                ChatMessage(role: "user", content: prompt.user)
-            ],
-            temperature: 0.2,
-            stream: stream,
-            enableThinking: configuration.supportsSiliconFlowThinkingControls ? false : nil
-        )
-
-        return try chatCompletionsRequest(
-            configuration: configuration,
-            timeout: 60,
-            body: body
-        )
     }
 
-    static func conversationRequest(
-        context: AIExplanationContext,
-        messages: [AIConversationMessage],
-        configuration: AIConfiguration,
-        promptConfiguration: AIPromptConfiguration = AIPromptSettings.current(profile: .conversation)
-    ) throws -> URLRequest {
-        try conversationRequest(
-            context: context,
-            messages: messages,
-            configuration: configuration,
-            promptConfiguration: promptConfiguration,
-            stream: nil
-        )
-    }
-
-    static func streamingConversationRequest(
-        context: AIExplanationContext,
-        messages: [AIConversationMessage],
-        configuration: AIConfiguration,
-        promptConfiguration: AIPromptConfiguration = AIPromptSettings.current(profile: .conversation)
-    ) throws -> URLRequest {
-        try conversationRequest(
-            context: context,
-            messages: messages,
-            configuration: configuration,
-            promptConfiguration: promptConfiguration,
-            stream: true
-        )
-    }
-
-    private static func conversationRequest(
-        context: AIExplanationContext,
-        messages: [AIConversationMessage],
-        configuration: AIConfiguration,
-        promptConfiguration: AIPromptConfiguration,
-        stream: Bool?
-    ) throws -> URLRequest {
-        let systemPrompt = AIConversationPromptRenderer.systemPrompt(
-            context: context,
-            configuration: promptConfiguration
-        )
-        if configuration.providerFormat == .anthropicMessages {
-            return try anthropicConversationRequest(
-                configuration: configuration,
-                systemPrompt: systemPrompt,
-                messages: messages
-            )
-        }
-        if configuration.providerFormat.usesCodexExecutable {
-            throw AIExplanationError.server(AppUILanguage.saved().text(.aiCodexNoHTTPRequest))
-        }
-
-        let body = ChatCompletionRequest(
-            model: configuration.model,
-            messages: [ChatMessage(role: "system", content: systemPrompt)]
-                + messages.map { ChatMessage(role: $0.role.rawValue, content: $0.content) },
-            temperature: 0.2,
-            stream: stream,
-            enableThinking: configuration.supportsSiliconFlowThinkingControls ? false : nil
-        )
-
-        return try chatCompletionsRequest(
-            configuration: configuration,
-            timeout: 90,
-            body: body
-        )
-    }
-
-    private static func chatCompletionsRequest(
+    private static func completionRequest(
         configuration: AIConfiguration,
         timeout: TimeInterval,
-        body: ChatCompletionRequest
+        system: String?,
+        messages: some Collection<ChatMessage>,
+        temperature: Double = 0.2,
+        maxTokens: Int? = nil,
+        anthropicMaxTokens: Int,
+        stream: Bool
     ) throws -> URLRequest {
-        var body = body
-        let model = configuration.model.lowercased()
-        let reasoningModels = ["gpt-5", "gpt-5-mini", "gpt-5-nano", "o1", "o1-mini", "o1-preview", "o3", "o3-mini", "o4-mini"]
-        if reasoningModels.contains(where: { model == $0 || model.hasPrefix($0 + "-20") }) {
-            body.temperature = nil
-            body.maxCompletionTokens = body.maxTokens
-            body.maxTokens = nil
+        let url: URL
+        let data: Data
+        switch configuration.providerFormat {
+        case .openAICompatible:
+            let model = configuration.model.lowercased()
+            let reasoningModels = ["gpt-5", "gpt-5-mini", "gpt-5-nano", "o1", "o1-mini", "o1-preview", "o3", "o3-mini", "o4-mini"]
+            let reasoning = reasoningModels.contains { model == $0 || model.hasPrefix($0 + "-20") }
+            var chat = [ChatMessage]()
+            chat.reserveCapacity(messages.count + 1)
+            if let system { chat.append(ChatMessage(role: "system", content: system)) }
+            chat.append(contentsOf: messages)
+            let body = ChatCompletionRequest(
+                model: configuration.model,
+                messages: chat,
+                temperature: reasoning ? nil : temperature,
+                maxTokens: reasoning ? nil : maxTokens,
+                maxCompletionTokens: reasoning ? maxTokens : nil,
+                stream: stream ? true : nil,
+                enableThinking: configuration.supportsSiliconFlowThinkingControls ? false : nil
+            )
+            url = configuration.chatCompletionsURL
+            data = try JSONEncoder().encode(body)
+        case .anthropicMessages:
+            let body = AnthropicMessageRequest(
+                model: configuration.model, system: system, messages: Array(messages), maxTokens: anthropicMaxTokens
+            )
+            url = configuration.messagesURL
+            data = try JSONEncoder().encode(body)
+        case .codexCLI:
+            throw AIExplanationError.server(AppUILanguage.saved().text(.aiCodexNoHTTPRequest))
         }
-        var request = URLRequest(url: configuration.chatCompletionsURL)
+
+        var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         applyAuthenticationHeaders(to: &request, configuration: configuration)
         request.timeoutInterval = timeout
-        request.httpBody = try JSONEncoder().encode(body)
-        return request
-    }
-
-    private static func anthropicExplanationRequest(
-        configuration: AIConfiguration,
-        prompt: AIRenderedPrompt
-    ) throws -> URLRequest {
-        let body = AnthropicMessageRequest(
-            model: configuration.model,
-            system: prompt.system,
-            messages: [
-                ChatMessage(role: "user", content: prompt.user)
-            ],
-            maxTokens: 1200
-        )
-
-        return try anthropicRequest(
-            configuration: configuration,
-            timeout: 60,
-            body: body
-        )
-    }
-
-    private static func anthropicConversationRequest(
-        configuration: AIConfiguration,
-        systemPrompt: String,
-        messages: [AIConversationMessage]
-    ) throws -> URLRequest {
-        let body = AnthropicMessageRequest(
-            model: configuration.model,
-            system: systemPrompt,
-            messages: messages.map { ChatMessage(role: $0.role.rawValue, content: $0.content) },
-            maxTokens: 1600
-        )
-
-        return try anthropicRequest(
-            configuration: configuration,
-            timeout: 90,
-            body: body
-        )
-    }
-
-    private static func anthropicRequest(
-        configuration: AIConfiguration,
-        timeout: TimeInterval,
-        body: AnthropicMessageRequest
-    ) throws -> URLRequest {
-        var request = URLRequest(url: configuration.messagesURL)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        applyAuthenticationHeaders(to: &request, configuration: configuration)
-        request.timeoutInterval = timeout
-        request.httpBody = try JSONEncoder().encode(body)
+        request.httpBody = data
         return request
     }
 
@@ -282,14 +113,14 @@ enum AIRequestFactory {
     }
 }
 
-struct ChatCompletionRequest: Encodable {
-    var model: String
-    var messages: [ChatMessage]
-    var temperature: Double?
-    var maxTokens: Int? = nil
-    var maxCompletionTokens: Int? = nil
-    var stream: Bool? = nil
-    var enableThinking: Bool? = nil
+private struct ChatCompletionRequest: Encodable {
+    let model: String
+    let messages: [ChatMessage]
+    let temperature: Double?
+    let maxTokens: Int?
+    let maxCompletionTokens: Int?
+    let stream: Bool?
+    let enableThinking: Bool?
 
     enum CodingKeys: String, CodingKey {
         case model
@@ -307,11 +138,11 @@ struct ChatMessage: Codable {
     var content: String
 }
 
-struct AnthropicMessageRequest: Encodable {
-    var model: String
-    var system: String? = nil
-    var messages: [ChatMessage]
-    var maxTokens: Int
+private struct AnthropicMessageRequest: Encodable {
+    let model: String
+    let system: String?
+    let messages: [ChatMessage]
+    let maxTokens: Int
 
     enum CodingKeys: String, CodingKey {
         case model

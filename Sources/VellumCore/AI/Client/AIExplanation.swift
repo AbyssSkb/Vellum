@@ -1,22 +1,43 @@
 import Foundation
 
+enum AIReaderRequest: Sendable {
+    case explanation(AIExplanationContext)
+    case conversation(AIExplanationContext, messages: [AIConversationMessage])
+
+    func operation(streaming: Bool) -> String {
+        switch self {
+        case .explanation: streaming ? "streamExplanation" : "explain"
+        case .conversation: streaming ? "streamConversation" : "conversation"
+        }
+    }
+}
 
 protocol AIExplaining: Sendable {
+    func stream(
+        _ input: AIReaderRequest,
+        configuration: AIConfiguration,
+        onChunk: @escaping @MainActor (String) -> Void
+    ) async throws -> String
+}
+
+struct AIModelCatalog: Sendable {
+    let ids: [String]
+    let codexSettings: CodexSettingsSnapshot?
+}
+
+protocol AIProviderClient: AIExplaining {
     func testConnection(configuration: AIConfiguration) async throws -> String
     func testFunction(configuration: AIConfiguration) async throws -> String
-    func fetchModels(configuration: AIConfiguration) async throws -> [String]
-    func explain(context: AIExplanationContext, configuration: AIConfiguration) async throws -> String
-    func streamExplanation(
-        context: AIExplanationContext,
-        configuration: AIConfiguration,
-        onChunk: @escaping @MainActor (String) -> Void
-    ) async throws -> String
-    func streamConversation(
-        context: AIExplanationContext,
-        messages: [AIConversationMessage],
-        configuration: AIConfiguration,
-        onChunk: @escaping @MainActor (String) -> Void
-    ) async throws -> String
+    func fetchModels(configuration: AIConfiguration) async throws -> AIModelCatalog
+}
+
+extension AIProviderFormat {
+    var client: any AIProviderClient {
+        switch self {
+        case .openAICompatible, .anthropicMessages: AIHTTPClient()
+        case .codexCLI: CodexAppServerAIExplanationClient()
+        }
+    }
 }
 
 final class AIProviderRedirectPolicy: NSObject, URLSessionTaskDelegate {
@@ -33,13 +54,12 @@ final class AIProviderRedirectPolicy: NSObject, URLSessionTaskDelegate {
     }
 }
 
-struct OpenAICompatibleAIExplanationClient: AIExplaining {
+struct AIHTTPClient: AIProviderClient {
     var session: URLSession = .shared
     var logger: AIRequestLogger = .shared
 
     func testConnection(configuration: AIConfiguration) async throws -> String {
-        let request = AIRequestFactory.connectionTestRequest(configuration: configuration)
-        let models = try await perform(request, operation: "testConnection", configuration: configuration, decode: AIResponseParser.modelIDs)
+        let models = try await modelIDs(configuration: configuration, operation: "testConnection")
         let language = AppUILanguage.saved()
         return models.isEmpty ? language.text(.aiEndpointNoModels) : language.text(.aiEndpointModels(models.count))
     }
@@ -54,82 +74,29 @@ struct OpenAICompatibleAIExplanationClient: AIExplaining {
         }
     }
 
-    func fetchModels(configuration: AIConfiguration) async throws -> [String] {
+    func fetchModels(configuration: AIConfiguration) async throws -> AIModelCatalog {
+        let ids = try await modelIDs(configuration: configuration, operation: "fetchModels")
+        return AIModelCatalog(ids: ids, codexSettings: nil)
+    }
+
+    private func modelIDs(configuration: AIConfiguration, operation: String) async throws -> [String] {
         let request = AIRequestFactory.modelsRequest(configuration: configuration)
-        return try await perform(request, operation: "fetchModels", configuration: configuration, decode: AIResponseParser.modelIDs)
+        return try await perform(request, operation: operation, configuration: configuration, decode: AIResponseParser.modelIDs)
     }
 
-    func explain(context: AIExplanationContext, configuration: AIConfiguration) async throws -> String {
-        let request = try AIRequestFactory.explanationRequest(
-            context: context,
-            configuration: configuration
-        )
-        return try await completion(request, operation: "explain", configuration: configuration)
-    }
-
-    func streamExplanation(
-        context: AIExplanationContext,
+    func stream(
+        _ input: AIReaderRequest,
         configuration: AIConfiguration,
         onChunk: @escaping @MainActor (String) -> Void
     ) async throws -> String {
-        if configuration.providerFormat == .anthropicMessages {
-            let explanation = try await explain(context: context, configuration: configuration)
-            await MainActor.run {
-                onChunk(explanation)
-            }
-            return explanation
-        }
-
-        let request = try AIRequestFactory.streamingExplanationRequest(
-            context: context,
-            configuration: configuration
-        )
-        return try await stream(
-            for: request,
-            operation: "streamExplanation",
-            configuration: configuration,
-            onChunk: onChunk
-        )
-    }
-
-    func streamConversation(
-        context: AIExplanationContext,
-        messages: [AIConversationMessage],
-        configuration: AIConfiguration,
-        onChunk: @escaping @MainActor (String) -> Void
-    ) async throws -> String {
-        if configuration.providerFormat == .anthropicMessages {
-            let request = try AIRequestFactory.conversationRequest(
-                context: context,
-                messages: messages,
-                configuration: configuration
-            )
-            let text = try await completion(request, operation: "conversation", configuration: configuration)
-            await MainActor.run {
-                onChunk(text)
-            }
+        let streaming = configuration.providerFormat == .openAICompatible
+        let request = try AIRequestFactory.readerRequest(input, configuration: configuration, stream: streaming)
+        let operation = input.operation(streaming: streaming)
+        guard streaming else {
+            let text = try await completion(request, operation: operation, configuration: configuration)
+            await onChunk(text)
             return text
         }
-
-        let request = try AIRequestFactory.streamingConversationRequest(
-            context: context,
-            messages: messages,
-            configuration: configuration
-        )
-        return try await stream(
-            for: request,
-            operation: "streamConversation",
-            configuration: configuration,
-            onChunk: onChunk
-        )
-    }
-
-    private func stream(
-        for request: URLRequest,
-        operation: String,
-        configuration: AIConfiguration,
-        onChunk: @escaping @MainActor (String) -> Void
-    ) async throws -> String {
         let log = logger.start(operation: operation, configuration: configuration, request: request)
         let bytes: URLSession.AsyncBytes
         let response: URLResponse
@@ -149,17 +116,10 @@ struct OpenAICompatibleAIExplanationClient: AIExplaining {
             streamLoop:
             for try await line in bytes.lines {
                 switch AIStreamParser.event(from: line) {
-                case .chunk(let delta):
+                case .chunk(let delta, let reason):
                     fullText += delta
-                    await MainActor.run {
-                        onChunk(delta)
-                    }
-                case .chunkAndFinished(let delta, let reason):
-                    fullText += delta
-                    finishReason = reason
-                    await MainActor.run {
-                        onChunk(delta)
-                    }
+                    if let reason { finishReason = reason }
+                    await onChunk(delta)
                 case .finished(let reason):
                     finishReason = reason
                 case .done:
@@ -260,62 +220,6 @@ struct OpenAICompatibleAIExplanationClient: AIExplaining {
         } catch {
             log.record(response: response, error: error)
             throw error
-        }
-    }
-}
-
-enum AIExplanationClient {
-    private static let httpClient: any AIExplaining = OpenAICompatibleAIExplanationClient()
-    private static let codexClient: any AIExplaining = CodexAppServerAIExplanationClient()
-
-    static func testConnection(configuration: AIConfiguration) async throws -> String {
-        try await client(for: configuration).testConnection(configuration: configuration)
-    }
-
-    static func testFunction(configuration: AIConfiguration) async throws -> String {
-        try await client(for: configuration).testFunction(configuration: configuration)
-    }
-
-    static func fetchModels(configuration: AIConfiguration) async throws -> [String] {
-        try await client(for: configuration).fetchModels(configuration: configuration)
-    }
-
-    static func explain(context: AIExplanationContext, configuration: AIConfiguration) async throws -> String {
-        try await client(for: configuration).explain(context: context, configuration: configuration)
-    }
-
-    static func streamExplanation(
-        context: AIExplanationContext,
-        configuration: AIConfiguration,
-        onChunk: @escaping @MainActor (String) -> Void
-    ) async throws -> String {
-        try await client(for: configuration).streamExplanation(
-            context: context,
-            configuration: configuration,
-            onChunk: onChunk
-        )
-    }
-
-    static func streamConversation(
-        context: AIExplanationContext,
-        messages: [AIConversationMessage],
-        configuration: AIConfiguration,
-        onChunk: @escaping @MainActor (String) -> Void
-    ) async throws -> String {
-        try await client(for: configuration).streamConversation(
-            context: context,
-            messages: messages,
-            configuration: configuration,
-            onChunk: onChunk
-        )
-    }
-
-    static func client(for configuration: AIConfiguration) -> any AIExplaining {
-        switch configuration.providerFormat {
-        case .openAICompatible, .anthropicMessages:
-            return httpClient
-        case .codexCLI:
-            return codexClient
         }
     }
 }

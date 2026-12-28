@@ -42,7 +42,7 @@ extension VellumPDFView {
             for: selection,
             context: context,
             configuration: configuration,
-            using: AIExplanationClient.client(for: configuration)
+            using: configuration.providerFormat.client
         )
     }
 
@@ -61,8 +61,8 @@ extension VellumPDFView {
 
         overlays.aiInteraction.startRequest { [weak self] requestID in
             do {
-                let explanation = try await client.streamExplanation(
-                    context: context,
+                let explanation = try await client.stream(
+                    .explanation(context),
                     configuration: configuration,
                     onChunk: { [weak self] chunk in
                         guard let self,
@@ -148,7 +148,7 @@ extension VellumPDFView {
             question,
             model: model,
             configuration: configuration,
-            using: AIExplanationClient.client(for: configuration)
+            using: configuration.providerFormat.client
         )
         return true
     }
@@ -165,9 +165,8 @@ extension VellumPDFView {
 
         overlays.aiInteraction.startRequest(conversation: model) { [weak self, weak model] requestID in
             do {
-                let answer = try await client.streamConversation(
-                    context: context,
-                    messages: messagesForRequest,
+                let answer = try await client.stream(
+                    .conversation(context, messages: messagesForRequest),
                     configuration: configuration,
                     onChunk: { [weak self, weak model] chunk in
                         guard let self, let model,

@@ -557,18 +557,13 @@ private final class ControlledAIClient: AIExplaining {
         continuation = nil
     }
 
-    func streamExplanation(context: AIExplanationContext, configuration: AIConfiguration, onChunk: @escaping @MainActor (String) -> Void) async throws -> String {
+    func stream(
+        _ input: AIReaderRequest,
+        configuration: AIConfiguration,
+        onChunk: @escaping @MainActor (String) -> Void
+    ) async throws -> String {
+        if case .conversation(_, let messages) = input { receivedMessages = messages }
         self.onChunk = onChunk
         return try await withCheckedThrowingContinuation { continuation = $0 }
     }
-
-    func streamConversation(context: AIExplanationContext, messages: [AIConversationMessage], configuration: AIConfiguration, onChunk: @escaping @MainActor (String) -> Void) async throws -> String {
-        receivedMessages = messages
-        return try await streamExplanation(context: context, configuration: configuration, onChunk: onChunk)
-    }
-
-    func testConnection(configuration: AIConfiguration) async throws -> String { throw Failure.synthetic }
-    func testFunction(configuration: AIConfiguration) async throws -> String { throw Failure.synthetic }
-    func fetchModels(configuration: AIConfiguration) async throws -> [String] { throw Failure.synthetic }
-    func explain(context: AIExplanationContext, configuration: AIConfiguration) async throws -> String { throw Failure.synthetic }
 }

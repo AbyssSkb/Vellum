@@ -1,17 +1,14 @@
 import Foundation
 
 enum AIResponseParser {
-    static func completionText(from data: Data, providerFormat: AIProviderFormat = .openAICompatible) throws -> String {
+    static func completionText(from data: Data, providerFormat: AIProviderFormat) throws -> String {
         switch providerFormat {
         case .openAICompatible:
             return try openAICompatibleCompletionText(from: data)
         case .anthropicMessages:
             return try anthropicMessageText(from: data)
         case .codexCLI:
-            let text = String(data: data, encoding: .utf8)?
-                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            guard !text.isEmpty else { throw AIExplanationError.emptyResponse }
-            return text
+            throw AIExplanationError.server(AppUILanguage.saved().text(.aiCodexNoHTTPRequest))
         }
     }
 

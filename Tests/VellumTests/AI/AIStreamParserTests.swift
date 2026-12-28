@@ -33,7 +33,7 @@ struct AIStreamParserTests {
     func preservesContentWhenFinishReasonArrivesWithDelta() {
         let line = #"data: {"choices":[{"delta":{"content":"done"},"finish_reason":"stop"}]}"#
 
-        #expect(AIStreamParser.event(from: line) == .chunkAndFinished("done", reason: "stop"))
+        #expect(AIStreamParser.event(from: line) == .chunk("done", reason: "stop"))
     }
 
     @Test

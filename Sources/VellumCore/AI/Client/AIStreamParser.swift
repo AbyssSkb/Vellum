@@ -2,9 +2,8 @@ import Foundation
 
 enum AIStreamParser {
     enum Event: Equatable {
-        case chunk(String)
-        case chunkAndFinished(String, reason: String?)
-        case finished(reason: String?)
+        case chunk(String, reason: String? = nil)
+        case finished(reason: String)
         case done
         case error(String)
         case ignored
@@ -30,19 +29,12 @@ enum AIStreamParser {
             return .ignored
         }
 
-        let delta = choice.delta.content
-        let finishReason = choice.finishReason
-
-        if let delta, !delta.isEmpty, finishReason != nil {
-            return .chunkAndFinished(delta, reason: finishReason)
+        if let delta = choice.delta.content, !delta.isEmpty {
+            return .chunk(delta, reason: choice.finishReason)
         }
 
-        if let delta, !delta.isEmpty {
-            return .chunk(delta)
-        }
-
-        if finishReason != nil {
-            return .finished(reason: finishReason)
+        if let reason = choice.finishReason {
+            return .finished(reason: reason)
         }
 
         return .ignored

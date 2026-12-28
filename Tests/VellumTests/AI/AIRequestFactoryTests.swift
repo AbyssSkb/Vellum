@@ -39,14 +39,14 @@ struct AIRequestFactoryTests {
     }
 
     @Test
-    func testConnectionRequestBuildsCompactChatCompletionBody() throws {
+    func functionTestRequestBuildsCompactChatCompletionBody() throws {
         let configuration = try AIConfiguration(
             baseURLString: "https://api.example.com/v1",
             model: "test-model",
             apiKey: "secret"
         )
 
-        let request = try AIRequestFactory.testConnectionRequest(configuration: configuration)
+        let request = try AIRequestFactory.functionTestRequest(configuration: configuration)
         let body = try requestBody(request)
 
         #expect(request.url?.absoluteString == "https://api.example.com/v1/chat/completions")
@@ -91,8 +91,8 @@ struct AIRequestFactoryTests {
         #expect(body["max_tokens"] == nil)
         #expect(body["max_completion_tokens"] as? Int == 64)
 
-        let explanation = try requestBody(AIRequestFactory.streamingExplanationRequest(context: makeContext(), configuration: configuration))
-        let conversation = try requestBody(AIRequestFactory.streamingConversationRequest(context: makeContext(), messages: [], configuration: configuration))
+        let explanation = try requestBody(AIRequestFactory.readerRequest(.explanation(makeContext()), configuration: configuration, stream: true))
+        let conversation = try requestBody(AIRequestFactory.readerRequest(.conversation(makeContext(), messages: []), configuration: configuration, stream: true))
         #expect(explanation["temperature"] == nil)
         #expect(conversation["temperature"] == nil)
     }
@@ -116,10 +116,8 @@ struct AIRequestFactoryTests {
         )
         let context = makeContext()
 
-        let request = try AIRequestFactory.streamingExplanationRequest(
-            context: context,
-            configuration: configuration,
-            promptConfiguration: .default
+        let request = try AIRequestFactory.readerRequest(
+            .explanation(context), configuration: configuration, stream: true, promptConfiguration: .default
         )
         let body = try requestBody(request)
         let messages = try #require(body["messages"] as? [[String: String]])
@@ -148,10 +146,8 @@ struct AIRequestFactoryTests {
             AIConversationMessage(role: .user, content: "Give me a shorter version.")
         ]
 
-        let request = try AIRequestFactory.streamingConversationRequest(
-            context: context,
-            messages: messages,
-            configuration: configuration
+        let request = try AIRequestFactory.readerRequest(
+            .conversation(context, messages: messages), configuration: configuration, stream: true
         )
         let body = try requestBody(request)
         let requestMessages = try #require(body["messages"] as? [[String: String]])
@@ -174,10 +170,8 @@ struct AIRequestFactoryTests {
         )
         let context = makeContext()
 
-        let request = try AIRequestFactory.explanationRequest(
-            context: context,
-            configuration: configuration,
-            promptConfiguration: .default
+        let request = try AIRequestFactory.readerRequest(
+            .explanation(context), configuration: configuration, stream: false, promptConfiguration: .default
         )
         let body = try requestBody(request)
 
@@ -194,10 +188,8 @@ struct AIRequestFactoryTests {
         )
         let context = makeContext()
 
-        let request = try AIRequestFactory.explanationRequest(
-            context: context,
-            configuration: configuration,
-            promptConfiguration: .default
+        let request = try AIRequestFactory.readerRequest(
+            .explanation(context), configuration: configuration, stream: false, promptConfiguration: .default
         )
         let body = try requestBody(request)
         let messages = try #require(body["messages"] as? [[String: String]])
@@ -223,10 +215,8 @@ struct AIRequestFactoryTests {
             template: "Explain {{selectedText}} in {{targetLanguage}} from {{fileName}}."
         )
 
-        let request = try AIRequestFactory.explanationRequest(
-            context: context,
-            configuration: configuration,
-            promptConfiguration: promptConfiguration
+        let request = try AIRequestFactory.readerRequest(
+            .explanation(context), configuration: configuration, stream: false, promptConfiguration: promptConfiguration
         )
         let body = try requestBody(request)
         let messages = try #require(body["messages"] as? [[String: String]])
@@ -244,18 +234,10 @@ struct AIRequestFactoryTests {
         )
         let context = makeContext()
         let messages = [AIConversationMessage(role: .user, content: "Explain the result.")]
-        let requests = [
-            (
-                try AIRequestFactory.explanationRequest(context: context, configuration: configuration, promptConfiguration: .default),
-                try AIRequestFactory.streamingExplanationRequest(context: context, configuration: configuration, promptConfiguration: .default)
-            ),
-            (
-                try AIRequestFactory.conversationRequest(context: context, messages: messages, configuration: configuration, promptConfiguration: .default),
-                try AIRequestFactory.streamingConversationRequest(context: context, messages: messages, configuration: configuration, promptConfiguration: .default)
-            )
-        ]
-
-        for (plain, streaming) in requests {
+        let inputs: [AIReaderRequest] = [.explanation(context), .conversation(context, messages: messages)]
+        for input in inputs {
+            let plain = try AIRequestFactory.readerRequest(input, configuration: configuration, stream: false, promptConfiguration: .default)
+            let streaming = try AIRequestFactory.readerRequest(input, configuration: configuration, stream: true, promptConfiguration: .default)
             let plainBody = try requestBody(plain)
             var streamingBody = try requestBody(streaming)
             #expect(plainBody["stream"] == nil)

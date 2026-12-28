@@ -1,10 +1,10 @@
 import Foundation
 
-struct CodexAppServerAIExplanationClient: AIExplaining {
+struct CodexAppServerAIExplanationClient: AIProviderClient {
     var logger: AIRequestLogger = .shared
 
     func testConnection(configuration: AIConfiguration) async throws -> String {
-        let models = try await fetchModels(configuration: configuration)
+        let models = try await fetchSettings(configuration: configuration).models
         return models.isEmpty
             ? AppUILanguage.saved().text(.codexAvailableNoModels)
             : AppUILanguage.saved().text(.codexAvailableModels(models.count))
@@ -13,7 +13,7 @@ struct CodexAppServerAIExplanationClient: AIExplaining {
     func testFunction(configuration: AIConfiguration) async throws -> String {
         _ = try await runTurn(
             operation: "codex.testFunction",
-            prompt: "Reply with OK.",
+            prompt: AIRequestFactory.functionTestPrompt,
             configuration: configuration,
             timeout: 90,
             onChunk: nil
@@ -21,57 +21,25 @@ struct CodexAppServerAIExplanationClient: AIExplaining {
         return AppUILanguage.saved().text(.codexResponded)
     }
 
-    func fetchModels(configuration: AIConfiguration) async throws -> [String] {
-        try await fetchSettings(configuration: configuration).models.map(\.id)
+    func fetchModels(configuration: AIConfiguration) async throws -> AIModelCatalog {
+        let settings = try await fetchSettings(configuration: configuration)
+        return AIModelCatalog(ids: settings.models.map(\.id), codexSettings: settings)
     }
 
-    func fetchSettings(configuration: AIConfiguration) async throws -> CodexSettingsSnapshot {
+    private func fetchSettings(configuration: AIConfiguration) async throws -> CodexSettingsSnapshot {
         let log = logger.start(operation: "codex.fetchSettings", configuration: configuration)
         do {
-            let settings = try await withAppServerSession(configuration: configuration, timeout: 45) { session in
-                try session.send([
-                    "id": 0,
-                    "method": "initialize",
-                    "params": initializeParams
-                ])
-
+            let session = try CodexAppServerSession(configuration: configuration)
+            let settings = try await session.run(timeout: 45) { session in
                 var models: [CodexModelInfo] = []
-
-                try await session.readMessages { message in
-                    if let error = CodexAppServerMessageParser.errorMessage(from: message) {
-                        throw AIExplanationError.server(error)
-                    }
-
-                    if CodexAppServerMessageParser.responseID(from: message) == 0 {
-                        try session.send(["method": "initialized", "params": [:]])
-                        try session.send([
-                            "id": 1,
-                            "method": "model/list",
-                            "params": [
-                                "includeHidden": false,
-                                "limit": 100
-                            ]
-                        ])
-                        return false
-                    }
-
-                    if CodexAppServerMessageParser.responseID(from: message) == 1 {
-                        models += CodexAppServerMessageParser.models(from: message)
-                        if let result = message["result"] as? [String: Any],
-                           let cursor = (result["nextCursor"] as? String)?.nilIfEmpty {
-                            try session.send([
-                                "id": 1,
-                                "method": "model/list",
-                                "params": ["includeHidden": false, "limit": 100, "cursor": cursor]
-                            ])
-                            return false
-                        }
-                        return true
-                    }
-
+                try await session.request(method: "model/list", params: modelListParams()) { message in
+                    guard message["id"] as? Int == 1 else { return false }
+                    models += CodexAppServerMessageParser.models(from: message)
+                    guard let result = message["result"] as? [String: Any],
+                          let cursor = (result["nextCursor"] as? String)?.nilIfEmpty else { return true }
+                    try session.send(["id": 1, "method": "model/list", "params": modelListParams(cursor: cursor)])
                     return false
                 }
-
                 return CodexSettingsSnapshot(models: models)
             }
 
@@ -83,59 +51,30 @@ struct CodexAppServerAIExplanationClient: AIExplaining {
         }
     }
 
-    func explain(context: AIExplanationContext, configuration: AIConfiguration) async throws -> String {
-        try await runTurn(
-            operation: "codex.explain",
-            prompt: explanationPrompt(for: context),
-            configuration: configuration,
-            timeout: 180,
-            onChunk: nil
-        )
+    private func modelListParams(cursor: String? = nil) -> [String: Any] {
+        var params: [String: Any] = ["includeHidden": false, "limit": 100]
+        if let cursor { params["cursor"] = cursor }
+        return params
     }
 
-    func streamExplanation(
-        context: AIExplanationContext,
+    func stream(
+        _ input: AIReaderRequest,
         configuration: AIConfiguration,
         onChunk: @escaping @MainActor (String) -> Void
     ) async throws -> String {
-        try await runTurn(
-            operation: "codex.streamExplanation",
-            prompt: explanationPrompt(for: context),
+        let prompt = switch input {
+        case .explanation(let context):
+            AIPromptRenderer.render(context: context).combined
+        case .conversation(let context, let messages):
+            AIConversationPromptRenderer.transcriptPrompt(context: context, messages: messages)
+        }
+        return try await runTurn(
+            operation: "codex." + input.operation(streaming: true),
+            prompt: prompt,
             configuration: configuration,
             timeout: 180,
             onChunk: onChunk
         )
-    }
-
-    func streamConversation(
-        context: AIExplanationContext,
-        messages: [AIConversationMessage],
-        configuration: AIConfiguration,
-        onChunk: @escaping @MainActor (String) -> Void
-    ) async throws -> String {
-        try await runTurn(
-            operation: "codex.streamConversation",
-            prompt: AIConversationPromptRenderer.transcriptPrompt(
-                context: context,
-                messages: messages
-            ),
-            configuration: configuration,
-            timeout: 180,
-            onChunk: onChunk
-        )
-    }
-
-    private var initializeParams: [String: Any] {
-        [
-            "clientInfo": [
-                "name": "vellum",
-                "title": "Vellum",
-                "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
-            ],
-            "capabilities": [
-                "experimentalApi": true
-            ]
-        ]
     }
 
     private func runTurn(
@@ -147,34 +86,17 @@ struct CodexAppServerAIExplanationClient: AIExplaining {
     ) async throws -> String {
         let log = logger.start(operation: operation, configuration: configuration, prompt: prompt)
         do {
-            let text = try await withAppServerSession(configuration: configuration, timeout: timeout) { session in
-                try session.send([
-                    "id": 0,
-                    "method": "initialize",
-                    "params": initializeParams
-                ])
-
+            let session = try CodexAppServerSession(configuration: configuration)
+            let text = try await session.run(timeout: timeout) { session in
                 var threadID: String?
                 var turnID: String?
                 var streamedText = ""
                 var completedText = ""
 
-                try await session.readMessages { message in
-                    if let error = CodexAppServerMessageParser.errorMessage(from: message) {
-                        throw AIExplanationError.server(error)
-                    }
-
-                    if CodexAppServerMessageParser.responseID(from: message) == 0 {
-                        try session.send(["method": "initialized", "params": [:]])
-                        try session.send([
-                            "id": 1,
-                            "method": "thread/start",
-                            "params": threadStartParams(configuration: configuration)
-                        ])
-                        return false
-                    }
-
-                    if CodexAppServerMessageParser.responseID(from: message) == 1 {
+                let params = threadStartParams(configuration: configuration)
+                try await session.request(method: "thread/start", params: params) { message in
+                    let responseID = message["id"] as? Int
+                    if responseID == 1 {
                         guard let id = CodexAppServerMessageParser.threadID(from: message) else {
                             throw AIExplanationError.transport(AppUILanguage.saved().text(.codexMissingThreadID))
                         }
@@ -191,18 +113,14 @@ struct CodexAppServerAIExplanationClient: AIExplaining {
                         return false
                     }
 
-                    if CodexAppServerMessageParser.responseID(from: message) == 2 {
+                    if responseID == 2 {
                         turnID = CodexAppServerMessageParser.turnID(from: message)
                         return false
                     }
 
                     if let delta = CodexAppServerMessageParser.agentMessageDelta(from: message, threadID: threadID, turnID: turnID) {
                         streamedText += delta
-                        if let onChunk {
-                            await MainActor.run {
-                                onChunk(delta)
-                            }
-                        }
+                        await onChunk?(delta)
                         return false
                     }
 
@@ -211,11 +129,7 @@ struct CodexAppServerAIExplanationClient: AIExplaining {
                         return false
                     }
 
-                    if try CodexAppServerMessageParser.isTurnCompleted(message, threadID: threadID, turnID: turnID) {
-                        return true
-                    }
-
-                    return false
+                    return try CodexAppServerMessageParser.isTurnCompleted(message, threadID: threadID, turnID: turnID)
                 }
 
                 let text = completedText.nilIfEmpty ?? streamedText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -233,17 +147,18 @@ struct CodexAppServerAIExplanationClient: AIExplaining {
         }
     }
 
-    private func threadStartParams(configuration: AIConfiguration) -> [String: Any] {
+    private func startParams(configuration: AIConfiguration) -> [String: Any] {
         var params: [String: Any] = [
-            "ephemeral": true,
             "cwd": FileManager.default.homeDirectoryForCurrentUser.path,
             "environments": []
         ]
+        if !configuration.model.isEmpty { params["model"] = configuration.model }
+        return params
+    }
 
-        if !configuration.model.isEmpty {
-            params["model"] = configuration.model
-        }
-
+    private func threadStartParams(configuration: AIConfiguration) -> [String: Any] {
+        var params = startParams(configuration: configuration)
+        params["ephemeral"] = true
         if let reasoningEffort = configuration.reasoningEffort {
             params["config"] = ["model_reasoning_effort": reasoningEffort]
         }
@@ -252,48 +167,31 @@ struct CodexAppServerAIExplanationClient: AIExplaining {
     }
 
     private func turnStartParams(threadID: String, prompt: String, configuration: AIConfiguration) -> [String: Any] {
-        var params: [String: Any] = [
-            "threadId": threadID,
-            "input": [
-                [
-                    "type": "text",
-                    "text": prompt
-                ]
-            ],
-            "cwd": FileManager.default.homeDirectoryForCurrentUser.path,
-            "environments": []
-        ]
-
-        if !configuration.model.isEmpty {
-            params["model"] = configuration.model
-        }
-
+        var params = startParams(configuration: configuration)
+        params["threadId"] = threadID
+        params["input"] = [["type": "text", "text": prompt]]
         if let reasoningEffort = configuration.reasoningEffort {
             params["effort"] = reasoningEffort
         }
-
         return params
     }
+}
 
-    private func explanationPrompt(for context: AIExplanationContext) -> String {
-        AIPromptRenderer.render(context: context).combined
-    }
+final class CodexAppServerSession: @unchecked Sendable {
+    private let process: Process
+    private let stdinPipe = Pipe()
+    private let stdoutPipe = Pipe()
+    private let stderrPipe = Pipe()
+    private let stderrTask: Task<String, Never>
+    private let stopLock = NSLock()
+    private var processGroup: pid_t?
+    private var isStopped = false
 
-    func withAppServerSession<T: Sendable>(
-        configuration: AIConfiguration,
+    func run<T: Sendable>(
         timeout: TimeInterval,
         operation: @escaping @Sendable (CodexAppServerSession) async throws -> T
     ) async throws -> T {
-        let session = try CodexAppServerSession(configuration: configuration)
-        return try await withAppServerSession(session: session, timeout: timeout, operation: operation)
-    }
-
-    func withAppServerSession<T: Sendable>(
-        session: CodexAppServerSession,
-        timeout: TimeInterval,
-        operation: @escaping @Sendable (CodexAppServerSession) async throws -> T
-    ) async throws -> T {
-        defer { session.stop() }
+        defer { stop() }
 
         return try await withTaskCancellationHandler {
             do {
@@ -301,11 +199,11 @@ struct CodexAppServerAIExplanationClient: AIExplaining {
                     defer {
                         group.cancelAll()
                         // Close the process before the group waits for its pipe-reading child.
-                        session.stop()
+                        stop()
                     }
                     group.addTask {
                         try Task.checkCancellation()
-                        return try await operation(session)
+                        return try await operation(self)
                     }
                     group.addTask {
                         try await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
@@ -323,20 +221,9 @@ struct CodexAppServerAIExplanationClient: AIExplaining {
                 throw error
             }
         } onCancel: {
-            session.stop()
+            self.stop()
         }
     }
-}
-
-final class CodexAppServerSession: @unchecked Sendable {
-    private let process: Process
-    private let stdinPipe = Pipe()
-    private let stdoutPipe = Pipe()
-    private let stderrPipe = Pipe()
-    private let stderrTask: Task<String, Never>
-    private let stopLock = NSLock()
-    private var processGroup: pid_t?
-    private var isStopped = false
 
     init(configuration: AIConfiguration) throws {
         let executablePath = configuration.codexExecutablePath
@@ -371,6 +258,33 @@ final class CodexAppServerSession: @unchecked Sendable {
         } catch {
             try? stderrPipe.fileHandleForWriting.close()
             throw AIExplanationError.transport(AppUILanguage.saved().text(.codexStartFailed(error.localizedDescription)))
+        }
+    }
+
+    func request(
+        method: String,
+        params: [String: Any],
+        until shouldStop: ([String: Any]) async throws -> Bool
+    ) async throws {
+        let initializeParams: [String: Any] = [
+            "clientInfo": [
+                "name": "vellum",
+                "title": "Vellum",
+                "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+            ],
+            "capabilities": ["experimentalApi": true]
+        ]
+        try send(["id": 0, "method": "initialize", "params": initializeParams])
+        try await readMessages { message in
+            if let error = CodexAppServerMessageParser.errorMessage(from: message) {
+                throw AIExplanationError.server(error)
+            }
+            if message["id"] as? Int == 0 {
+                try send(["method": "initialized", "params": [:]])
+                try send(["id": 1, "method": method, "params": params])
+                return false
+            }
+            return try await shouldStop(message)
         }
     }
 
@@ -442,10 +356,6 @@ enum CodexAppServerMessageParser {
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
 
-    static func responseID(from message: [String: Any]) -> Int? {
-        message["id"] as? Int
-    }
-
     static func errorMessage(from message: [String: Any]) -> String? {
         if let error = message["error"] as? [String: Any] {
             return error["message"] as? String
@@ -455,10 +365,6 @@ enum CodexAppServerMessageParser {
               params["willRetry"] as? Bool != true,
               let error = params["error"] as? [String: Any] else { return nil }
         return error["message"] as? String
-    }
-
-    static func modelIDs(from message: [String: Any]) -> [String] {
-        models(from: message).map(\.id)
     }
 
     static func models(from message: [String: Any]) -> [CodexModelInfo] {

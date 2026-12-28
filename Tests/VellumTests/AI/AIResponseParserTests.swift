@@ -8,7 +8,7 @@ struct AIResponseParserTests {
     func completionTextTrimsFirstChoiceContent() throws {
         let data = Data(#"{"choices":[{"message":{"role":"assistant","content":"  explanation\n"}}]}"#.utf8)
 
-        #expect(try AIResponseParser.completionText(from: data) == "explanation")
+        #expect(try AIResponseParser.completionText(from: data, providerFormat: .openAICompatible) == "explanation")
     }
 
     @Test
@@ -46,7 +46,7 @@ struct AIResponseParserTests {
         let data = Data(#"{"choices":[{"message":{"role":"assistant","content":"  "}}]}"#.utf8)
 
         do {
-            _ = try AIResponseParser.completionText(from: data)
+            _ = try AIResponseParser.completionText(from: data, providerFormat: .openAICompatible)
             Issue.record("Expected emptyResponse error")
         } catch AIExplanationError.emptyResponse {
             return

@@ -16,7 +16,7 @@ struct CodexAppServerMessageParserTests {
             ]
         ]
 
-        #expect(CodexAppServerMessageParser.modelIDs(from: message) == ["gpt-5.5", "gpt-5.4"])
+        #expect(CodexAppServerMessageParser.models(from: message).map(\.id) == ["gpt-5.5", "gpt-5.4"])
     }
 
     @Test

@@ -43,8 +43,10 @@ struct CodexReasoningEffortTests {
     func readsAllModelCatalogPagesWithoutReadingLocalConfiguration() async throws {
         let server = try fakeServer()
         defer { try? FileManager.default.removeItem(at: server.directory) }
-        let settings = try await CodexAppServerAIExplanationClient().fetchSettings(configuration: server.configuration)
-        #expect(settings.models.map(\.id) == ["gpt-test", "gpt-other"])
+        let catalog = try await server.configuration.providerFormat.client.fetchModels(configuration: server.configuration)
+        #expect(catalog.ids == ["gpt-test", "gpt-other"])
+        let settings = try #require(catalog.codexSettings)
+        #expect(settings.models.map(\.id) == catalog.ids)
         #expect(settings.model(for: server.configuration)?.supportedReasoningEfforts == ["low", "ultra"])
         let requests = try recordedRequests(in: server.directory)
         #expect(!requests.contains { $0["method"] as? String == "config/read" })

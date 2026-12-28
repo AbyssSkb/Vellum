@@ -39,10 +39,7 @@ struct CodexAppServerSessionTests {
         let started = ContinuousClock.now
         let ready = AsyncStream<Void>.makeStream()
         let request = Task {
-            try await CodexAppServerAIExplanationClient().withAppServerSession(
-                configuration: configuration,
-                timeout: cancel ? 10 : 0.15
-            ) { session in
+            try await CodexAppServerSession(configuration: configuration).run(timeout: cancel ? 10 : 0.15) { session in
                 try await session.readMessages { message in
                     if message["ready"] as? Bool == true {
                         ready.continuation.yield()
@@ -82,10 +79,7 @@ struct CodexAppServerSessionTests {
                 group.addTask {
                     let started = ContinuousClock.now
                     do {
-                        try await CodexAppServerAIExplanationClient().withAppServerSession(
-                            configuration: configuration,
-                            timeout: 0.15
-                        ) { session in
+                        try await CodexAppServerSession(configuration: configuration).run(timeout: 0.15) { session in
                             try await session.readMessages { _ in false }
                         }
                         Issue.record("A stalled server must time out")
@@ -110,10 +104,7 @@ struct CodexAppServerSessionTests {
         let started = ContinuousClock.now
         let ready = AsyncStream<Void>.makeStream()
         let request = Task {
-            try await CodexAppServerAIExplanationClient().withAppServerSession(
-                session: session,
-                timeout: cancel ? 10 : 0.15
-            ) { session in
+            try await session.run(timeout: cancel ? 10 : 0.15) { session in
                 try await session.readMessages { message in
                     if message["ready"] as? Bool == true {
                         ready.continuation.yield()
@@ -148,10 +139,7 @@ struct CodexAppServerSessionTests {
     func successfulRequestAlsoStopsDescendants() async throws {
         let (directory, configuration) = try descendantServer(wrapperExits: true, sendsResponse: true)
         defer { cleanUpDescendant(in: directory) }
-        let result = try await CodexAppServerAIExplanationClient().withAppServerSession(
-            configuration: configuration,
-            timeout: 2
-        ) { session in
+        let result = try await CodexAppServerSession(configuration: configuration).run(timeout: 2) { session in
             try await session.readMessages { message in message["id"] as? Int == 1 }
             return "OK"
         }
