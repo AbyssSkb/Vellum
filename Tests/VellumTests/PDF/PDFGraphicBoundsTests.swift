@@ -141,13 +141,15 @@ struct PDFGraphicBoundsTests {
 @MainActor
 @Suite("PDF figure previews")
 struct PDFFigurePreviewTests {
+    private let engine = PageLayoutEngine()
+
     @Test(arguments: ["Figure ", "Fig. ", "图 ", "Figures 6 and "])
     func figureNumberRecognizesPrefixOutsideTheLinkedDigits(prefix: String) throws {
         let document = try makeTextPDF(pages: [[("See \(prefix)7 for the architecture.", NSPoint(x: 40, y: 650))]])
         let page = try #require(document.page(at: 0))
         let annotation = try linkedText("7", on: page)
 
-        #expect(PDFFigurePreview.number(for: annotation) == "7")
+        #expect(PDFFigurePreview.number(for: .init(annotation)) == "7")
         let prefixBounds = try textBounds(prefix.trimmingCharacters(in: .whitespaces), on: page)
         #expect(annotation.bounds.minX > prefixBounds.maxX)
     }
@@ -158,7 +160,7 @@ struct PDFFigurePreviewTests {
         let document = try makeTextPDF(pages: [[(text, NSPoint(x: 40, y: 650))]])
         let page = try #require(document.page(at: 0))
 
-        #expect(PDFFigurePreview.number(for: try linkedText("7", on: page)) == nil)
+        #expect(PDFFigurePreview.number(for: .init(try linkedText("7", on: page))) == nil)
     }
 
     @Test(arguments: ["-", "\u{00AD}"])
@@ -167,7 +169,7 @@ struct PDFFigurePreviewTests {
                                                ("ure 2 for the comparison.", NSPoint(x: 40, y: 628))]])
         let page = try #require(document.page(at: 0))
 
-        #expect(PDFFigurePreview.number(for: try linkedText("2", on: page)) == "2")
+        #expect(PDFFigurePreview.number(for: .init(try linkedText("2", on: page))) == "2")
     }
 
     @Test
@@ -182,7 +184,8 @@ struct PDFFigurePreviewTests {
         let title = try textBounds("Chart title", on: page)
         try #require(title.maxY > 650 && title.maxY < 652)
 
-        let crop = try #require(PDFFigurePreview.crop(number: "2", destination: PDFDestination(page: page, at: CGPoint(x: 430, y: 650))))
+        let crop = try #require(PDFFigurePreview.preview(number: "2",
+            destination: PDFDestination(page: page, at: CGPoint(x: 430, y: 650)), engine: engine)).bounds
 
         #expect(crop.contains(title))
         #expect(crop.maxY <= 652)
@@ -194,7 +197,7 @@ struct PDFFigurePreviewTests {
         let page = try #require(document.page(at: 0))
         let destination = PDFDestination(page: page, at: CGPoint(x: 430, y: anchorY))
 
-        let crop = try #require(PDFFigurePreview.crop(number: "2", destination: destination))
+        let crop = try #require(PDFFigurePreview.preview(number: "2", destination: destination, engine: engine)).bounds
 
         #expect(crop.contains(CGRect(x: 310, y: 420, width: 240, height: 230)))
         #expect(crop.contains(try textBounds("Figure 2: A vector comparison.", on: page)))
@@ -218,8 +221,10 @@ struct PDFFigurePreviewTests {
         let document = try #require(PDFDocument(data: data))
         let page = try #require(document.page(at: 0))
 
-        let leftCrop = try #require(PDFFigurePreview.crop(number: "6", destination: PDFDestination(page: page, at: CGPoint(x: 150, y: 650))))
-        let rightCrop = try #require(PDFFigurePreview.crop(number: "7", destination: PDFDestination(page: page, at: CGPoint(x: 440, y: 450))))
+        let leftCrop = try #require(PDFFigurePreview.preview(number: "6",
+            destination: PDFDestination(page: page, at: CGPoint(x: 150, y: 650)), engine: engine)).bounds
+        let rightCrop = try #require(PDFFigurePreview.preview(number: "7",
+            destination: PDFDestination(page: page, at: CGPoint(x: 440, y: 450)), engine: engine)).bounds
 
         #expect(leftCrop.contains(CGRect(x: 40, y: 450, width: 235, height: 200)))
         #expect(leftCrop.contains(try textBounds("Figure 6: First comparison.", on: page)))
@@ -253,7 +258,8 @@ struct PDFFigurePreviewTests {
         let document = try #require(PDFDocument(data: data))
         let page = try #require(document.page(at: 0))
 
-        let crop = try #require(PDFFigurePreview.crop(number: "2", destination: PDFDestination(page: page, at: CGPoint(x: 40, y: 650))))
+        let crop = try #require(PDFFigurePreview.preview(number: "2",
+            destination: PDFDestination(page: page, at: CGPoint(x: 40, y: 650)), engine: engine)).bounds
 
         #expect(crop.contains(CGRect(x: 40, y: 450, width: 240, height: 200)))
         #expect(crop.contains(CGRect(x: 283, y: 450, width: 240, height: 200)))
@@ -277,14 +283,16 @@ struct PDFFigurePreviewTests {
         let document = try #require(PDFDocument(data: data))
         let page = try #require(document.page(at: 0))
 
-        let crop = try #require(PDFFigurePreview.crop(number: "2", destination: PDFDestination(page: page, at: CGPoint(x: 40, y: 650))))
+        let crop = try #require(PDFFigurePreview.preview(number: "2",
+            destination: PDFDestination(page: page, at: CGPoint(x: 40, y: 650)), engine: engine)).bounds
 
         #expect(crop.contains(CGRect(x: 130, y: 450, width: 280, height: 200)))
         for line in [caption] + continuation {
             #expect(crop.contains(try textBounds(line, on: page)))
         }
         #expect(!crop.intersects(try textBounds("Body paragraph after the caption.", on: page)))
-        #expect(PDFFigurePreview.crop(number: "2", destination: PDFDestination(page: page, at: CGPoint(x: 40, y: 695))) == nil)
+        #expect(PDFFigurePreview.preview(number: "2",
+            destination: PDFDestination(page: page, at: CGPoint(x: 40, y: 695)), engine: engine) == nil)
     }
 
     @Test
@@ -297,7 +305,8 @@ struct PDFFigurePreviewTests {
             xObjects: [("Figure", figure)])
         let document = try #require(PDFDocument(data: data))
         let page = try #require(document.page(at: 0))
-        let crop = try #require(PDFFigurePreview.crop(number: "2", destination: PDFDestination(page: page, at: CGPoint(x: 430, y: 650))))
+        let crop = try #require(PDFFigurePreview.preview(number: "2",
+            destination: PDFDestination(page: page, at: CGPoint(x: 430, y: 650)), engine: engine)).bounds
 
         #expect(crop.contains(try textBounds(caption, on: page)))
         #expect(crop.contains(try textBounds("Second caption line.", on: page)))
@@ -314,7 +323,8 @@ struct PDFFigurePreviewTests {
             xObjects: [("Figure", figure)])
         let document = try #require(PDFDocument(data: data))
         let page = try #require(document.page(at: 0))
-        let crop = try #require(PDFFigurePreview.crop(number: "2", destination: PDFDestination(page: page, at: CGPoint(x: 430, y: 650))))
+        let crop = try #require(PDFFigurePreview.preview(number: "2",
+            destination: PDFDestination(page: page, at: CGPoint(x: 430, y: 650)), engine: engine)).bounds
 
         #expect(crop.contains(try textBounds("Figure 2: Plot.", on: page)))
         #expect(crop.contains(try textBounds(continuation, on: page)))
@@ -329,7 +339,8 @@ struct PDFFigurePreviewTests {
             xObjects: [("Figure", figure)])
         let document = try #require(PDFDocument(data: data))
         let page = try #require(document.page(at: 0))
-        let crop = try #require(PDFFigurePreview.crop(number: "2", destination: PDFDestination(page: page, at: CGPoint(x: 430, y: 650))))
+        let crop = try #require(PDFFigurePreview.preview(number: "2",
+            destination: PDFDestination(page: page, at: CGPoint(x: 430, y: 650)), engine: engine)).bounds
 
         #expect(crop.contains(try textBounds("Table 13.", on: page)))
         #expect(!crop.intersects(try textBounds("Body paragraph after the caption.", on: page)))
@@ -350,7 +361,8 @@ struct PDFFigurePreviewTests {
             xObjects: [("Panel", panel), ("Legend", legend), ("Unrelated", unrelated)])
         let page = try #require(PDFDocument(data: data)?.page(at: 0))
 
-        let crop = try #require(PDFFigurePreview.crop(number: "2", destination: PDFDestination(page: page, at: CGPoint(x: 80, y: 630))))
+        let crop = try #require(PDFFigurePreview.preview(number: "2",
+            destination: PDFDestination(page: page, at: CGPoint(x: 80, y: 630)), engine: engine)).bounds
 
         #expect(crop.contains(CGRect(x: 150, y: legendY, width: 260, height: 14)))
         #expect(crop.contains(try textBounds("Baseline and new method", on: page)))
@@ -368,7 +380,8 @@ struct PDFFigurePreviewTests {
             xObjects: [("Panel", panel), ("Unrelated", unrelated)])
         let page = try #require(PDFDocument(data: data)?.page(at: 0))
 
-        let crop = try #require(PDFFigurePreview.crop(number: "2", destination: PDFDestination(page: page, at: CGPoint(x: 80, y: 600))))
+        let crop = try #require(PDFFigurePreview.preview(number: "2",
+            destination: PDFDestination(page: page, at: CGPoint(x: 80, y: 600)), engine: engine)).bounds
 
         #expect(!crop.intersects(CGRect(x: 100, y: 623, width: 320, height: 14)))
         #expect(!crop.intersects(try textBounds("Figure 1:", on: page)))
@@ -381,9 +394,10 @@ struct PDFFigurePreviewTests {
         let destination = PDFDestination(page: page, at: CGPoint(x: 430, y: 650))
         let unrotated = try figureDocument(cropBox: "[100 100 580 740]")
         let referencePage = try #require(unrotated.page(at: 0))
-        let reference = try #require(PDFFigurePreview.crop(number: "2", destination: PDFDestination(page: referencePage, at: CGPoint(x: 430, y: 650))))
+        let reference = try #require(PDFFigurePreview.preview(number: "2",
+            destination: PDFDestination(page: referencePage, at: CGPoint(x: 430, y: 650)), engine: engine)).bounds
 
-        let crop = try #require(PDFFigurePreview.crop(number: "2", destination: destination))
+        let crop = try #require(PDFFigurePreview.preview(number: "2", destination: destination, engine: engine)).bounds
 
         #expect(crop == reference)
         #expect(crop.minX >= 306)
@@ -397,15 +411,14 @@ struct PDFFigurePreviewTests {
         let page = try #require(document.page(at: 0))
         let originalCrop = try #require(page.pageRef).getBoxRect(.cropBox)
         let destination = PDFDestination(page: page, at: CGPoint(x: 430, y: 650))
-        let expectedCrop = try #require(PDFFigurePreview.crop(number: "2", destination: destination))
+        let expectedCrop = try #require(PDFFigurePreview.preview(number: "2", destination: destination, engine: engine)).bounds
 
         for _ in 0..<3 {
-            let crop = try #require(PDFFigurePreview.crop(number: "2", destination: destination))
-            let content = try #require(PDFReferenceContent(document: document, destination: destination,
-                                                           crop: crop, fitsEntireCrop: true, title: .figurePreview("2")))
+            let region = try #require(PDFFigurePreview.preview(number: "2", destination: destination, engine: engine))
+            let content = try #require(PDFReferenceContent(document: document, destination: destination, region: region))
             _ = content.displayPage.thumbnail(of: NSSize(width: 300, height: 300), for: .cropBox)
 
-            #expect(crop == expectedCrop)
+            #expect(region.bounds == expectedCrop)
             #expect(content.displayPage.bounds(for: .cropBox) == expectedCrop)
             #expect(page.bounds(for: .cropBox) == originalCrop)
             #expect(try #require(page.pageRef).getBoxRect(.cropBox) == originalCrop)
@@ -419,9 +432,9 @@ struct PDFFigurePreviewTests {
         let page = try #require(document.page(at: 0))
         let originalCrop = page.bounds(for: .cropBox)
         let destination = PDFDestination(page: page, at: CGPoint(x: 430, y: 650))
-        let crop = try #require(PDFFigurePreview.crop(number: "2", destination: destination))
-        let content = try #require(PDFReferenceContent(document: document, destination: destination,
-                                                       crop: crop, fitsEntireCrop: true, title: .figurePreview("2")))
+        let region = try #require(PDFFigurePreview.preview(number: "2", destination: destination, engine: engine))
+        let crop = region.bounds
+        let content = try #require(PDFReferenceContent(document: document, destination: destination, region: region))
         let panel = PDFReferencePanel(content: content)
         let scroll = try #require(panel.scrollView)
         scroll.scrollerStyle = scrollerStyle
@@ -502,7 +515,8 @@ struct PDFFigurePreviewTests {
         let document = try #require(PDFDocument(data: data))
         let page = try #require(document.page(at: 0))
 
-        #expect(PDFFigurePreview.crop(number: "2", destination: PDFDestination(page: page, at: CGPoint(x: 140, y: 630))) == nil)
+        #expect(PDFFigurePreview.preview(number: "2",
+            destination: PDFDestination(page: page, at: CGPoint(x: 140, y: 630)), engine: engine) == nil)
     }
 
     @Test
@@ -510,8 +524,10 @@ struct PDFFigurePreviewTests {
         let document = try figureDocument()
         let page = try #require(document.page(at: 0))
 
-        #expect(PDFFigurePreview.crop(number: "20", destination: PDFDestination(page: page, at: CGPoint(x: 430, y: 650))) == nil)
-        #expect(PDFFigurePreview.crop(number: "2", destination: PDFDestination(page: page, at: CGPoint(x: 100, y: 200))) == nil)
+        #expect(PDFFigurePreview.preview(number: "20",
+            destination: PDFDestination(page: page, at: CGPoint(x: 430, y: 650)), engine: engine) == nil)
+        #expect(PDFFigurePreview.preview(number: "2",
+            destination: PDFDestination(page: page, at: CGPoint(x: 100, y: 200)), engine: engine) == nil)
     }
 
     private func figureDocument(rotation: Int = 0, cropBox: String = "[0 0 600 800]") throws -> PDFDocument {

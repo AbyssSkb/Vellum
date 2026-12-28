@@ -6,20 +6,22 @@ import Testing
 @MainActor
 @Suite("PDF table continuation")
 struct PDFTableContinuationTests {
+    private let engine = PageLayoutEngine()
+
     @Test(arguments: [false, true])
     func aFramedTableRetainsItsFollowingPagesAndStopsAtItsClosingRule(repeatedCaption: Bool) throws {
         let fixture = try fixture(nextCaption: false, repeatedCaption: repeatedCaption)
-        guard case .region(let region) = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) else {
+        guard let region = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: engine) else {
             Issue.record("A table must retain its complete framed content")
             return
         }
-        let continuation = try #require(region.continuation)
+        let continuation = try #require(region.continuations.first)
 
         #expect(continuation.page === fixture.document.page(at: 2))
         #expect(continuation.bounds.contains(try bounds("middle page last row", on: continuation.page)))
         #expect(!continuation.bounds.intersects(try bounds("Running header", on: continuation.page)))
-        let last = try #require(region.additionalFragments.first)
-        #expect(region.additionalFragments.count == 1)
+        let last = try #require(region.continuations.dropFirst().first)
+        #expect(region.continuations.count == 2)
         #expect(last.page === fixture.document.page(at: 3))
         #expect(last.bounds.contains(try bounds("table page row 15", on: last.page)))
         #expect(!last.bounds.intersects(try bounds("Table 9", on: last.page)))
@@ -29,22 +31,22 @@ struct PDFTableContinuationTests {
     @Test
     func aNewCaptionPreventsJoiningAnAlignedTableOnTheNextPage() throws {
         let fixture = try fixture(nextCaption: true)
-        guard case .region(let region) = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) else {
+        guard let region = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: engine) else {
             Issue.record("The first table must retain its own region")
             return
         }
 
-        #expect(region.continuation == nil)
+        #expect(region.continuations.isEmpty)
     }
 
     @Test(arguments: ["A.2", "9b"])
     func aContinuationStopsBeforeAForeignAppendixOrSuffixedCaption(number: String) throws {
         let fixture = try fixture(nextCaption: false, foreignNumber: number)
-        guard case .region(let region) = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) else {
+        guard let region = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: engine) else {
             Issue.record("The original table must retain its content")
             return
         }
-        let last = try #require(region.additionalFragments.first)
+        let last = try #require(region.continuations.dropFirst().first)
 
         #expect(last.page === fixture.document.page(at: 3))
         #expect(!last.bounds.intersects(try bounds("Table \(number)", on: last.page)))
@@ -54,13 +56,12 @@ struct PDFTableContinuationTests {
     @Test
     func aSmallCompleteTableAtThePageBottomDoesNotAcquireTheNextFrame() throws {
         let fixture = try fixture(nextCaption: false, smallTable: true)
-        guard case .region(let region) = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) else {
+        guard let region = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: engine) else {
             Issue.record("The complete small table must retain its own region")
             return
         }
 
-        #expect(region.continuation == nil)
-        #expect(region.additionalFragments.isEmpty)
+        #expect(region.continuations.isEmpty)
     }
 
     private func fixture(nextCaption: Bool, repeatedCaption: Bool = false, foreignNumber: String = "9", smallTable: Bool = false) throws -> (document: PDFDocument, annotation: PDFAnnotation, destination: PDFDestination) {

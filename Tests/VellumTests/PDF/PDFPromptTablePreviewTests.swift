@@ -72,7 +72,7 @@ struct PDFPromptTablePreviewTests {
         #expect(resolve(fixture.lines, rules: fixture.rules) == nil)
     }
 
-    private func promptTable(captionAbove: Bool) -> (lines: [PDFReferenceTextLayout.Line], rules: [CGRect]) {
+    private func promptTable(captionAbove: Bool) -> (lines: [PageLayout.Line], rules: [CGRect]) {
         let lines = [
             line("Table 8: An example evaluation input.", 160, captionAbove ? 692 : 566, 260, 11),
             line("Example", 128, 662, 40, 10),
@@ -87,13 +87,13 @@ struct PDFPromptTablePreviewTests {
         return (lines, [rule(122, 680, 352), rule(122, 588, 352)])
     }
 
-    private func resolve(_ lines: [PDFReferenceTextLayout.Line], rules: [CGRect]) -> PDFReferenceObjectLayout.Object? {
+    private func resolve(_ lines: [PageLayout.Line], rules: [CGRect]) -> PDFReferenceObjectLayout.Object? {
         PDFReferenceObjectLayout(lines: lines, rules: rules, crop: crop)
             .object(kind: .table, number: "8", near: lines[0].bounds.origin)
     }
 
-    private func line(_ text: String, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ size: CGFloat) -> PDFReferenceTextLayout.Line {
-        PDFReferenceTextLayout.Line(bounds: CGRect(x: x, y: y, width: width, height: size), text: text, fontSize: size)
+    private func line(_ text: String, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ size: CGFloat) -> PageLayout.Line {
+        PageLayout.Line(bounds: CGRect(x: x, y: y, width: width, height: size), text: text, fontSize: size)
     }
 
     private func rule(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat) -> CGRect {

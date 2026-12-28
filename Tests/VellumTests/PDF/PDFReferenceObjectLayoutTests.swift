@@ -55,12 +55,12 @@ struct PDFReferenceObjectLayoutTests {
 
     @Test
     func noteParagraphStopsAtALargerBreakEvenWithIdenticalFonts() throws {
-        let note = PDFReferenceTextLayout.Line(bounds: CGRect(x: 72, y: 602, width: 300, height: 14),
-                                               text: "Note: Scores use the same split.", fontSize: 12)
-        let continuation = PDFReferenceTextLayout.Line(bounds: CGRect(x: 72, y: 588, width: 350, height: 14),
-                                                       text: "The uncertainty is across random seeds.", fontSize: 12)
-        let unrelated = PDFReferenceTextLayout.Line(bounds: CGRect(x: 72, y: 560, width: 450, height: 14),
-                                                    text: "A separate paragraph follows the table.", fontSize: 12)
+        let note = PageLayout.Line(bounds: CGRect(x: 72, y: 602, width: 300, height: 14),
+                                   text: "Note: Scores use the same split.", fontSize: 12)
+        let continuation = PageLayout.Line(bounds: CGRect(x: 72, y: 588, width: 350, height: 14),
+                                           text: "The uncertainty is across random seeds.", fontSize: 12)
+        let unrelated = PageLayout.Line(bounds: CGRect(x: 72, y: 560, width: 450, height: 14),
+                                        text: "A separate paragraph follows the table.", fontSize: 12)
         let lines = tableLines() + [note, continuation, unrelated]
         let object = try #require(PDFReferenceObjectLayout(lines: lines, rules: tableRules(), crop: crop)
             .object(kind: .table, number: "1", near: CGPoint(x: 72, y: 710)))
@@ -242,7 +242,7 @@ struct PDFReferenceObjectLayoutTests {
         #expect(Set(object.parts.flatMap(\.ruleIndices)) == Set(rules.indices))
     }
 
-    private func tableLines() -> [PDFReferenceTextLayout.Line] {
+    private func tableLines() -> [PageLayout.Line] {
         [line("Table 1: Evaluation results.", 72, 700, 350, 12),
          line("Model", 72, 664, 80, 10), line("Score", 330, 664, 50, 10),
          line("Alpha", 72, 644, 70, 10), line("0.9", 330, 644, 30, 10),
@@ -251,8 +251,8 @@ struct PDFReferenceObjectLayoutTests {
 
     private func tableRules() -> [CGRect] { [rule(72, 680, 460), rule(72, 656, 460), rule(72, 620, 460)] }
 
-    private func line(_ text: String, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ size: CGFloat) -> PDFReferenceTextLayout.Line {
-        PDFReferenceTextLayout.Line(bounds: CGRect(x: x, y: y, width: width, height: size), text: text, fontSize: size)
+    private func line(_ text: String, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ size: CGFloat) -> PageLayout.Line {
+        PageLayout.Line(bounds: CGRect(x: x, y: y, width: width, height: size), text: text, fontSize: size)
     }
 
     private func rule(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat) -> CGRect {

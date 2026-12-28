@@ -6,6 +6,8 @@ import Testing
 @MainActor
 @Suite("Bibliography entry geometry")
 struct PDFBibliographyLayoutTests {
+    private let engine = PageLayoutEngine()
+
     @Test(arguments: ["Alex Morgan.", "MAA."])
     func justifiedFirstRowsRetainEveryFragmentAndContinuation(author: String) throws {
         let fixture = try fixture(lines: [
@@ -63,7 +65,7 @@ struct PDFBibliographyLayoutTests {
             ("Its final continuation.", CGPoint(x: 320, y: 554))
         ], first: "Alex Morgan.")
 
-        guard case .pageContext = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) else {
+        guard PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: engine) == nil else {
             Issue.record("An ambiguous crop must preserve page context instead of including adjacent text")
             return
         }
@@ -78,7 +80,7 @@ struct PDFBibliographyLayoutTests {
             ("Its unrelated continuation.", CGPoint(x: 65, y: 554))
         ], first: "Alex Morgan,")
 
-        guard case .pageContext = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) else {
+        guard PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: engine) == nil else {
             Issue.record("A dated citation without its year may continue in another column or page")
             return
         }
@@ -97,13 +99,13 @@ struct PDFBibliographyLayoutTests {
             ("Its continuation is unrelated.", CGPoint(x: 65, y: 674))
         ])
 
-        guard case .region(let region) = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) else {
+        guard let region = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: engine) else {
             Issue.record("A bibliography entry can continue on the next page")
             return
         }
-        let continuation = try #require(region.continuation)
+        let continuation = try #require(region.continuations.first)
         let nextPage = try #require(fixture.document.page(at: 2))
-        let footer = try #require(PDFReferenceTextLayout.lines(on: fixture.page).first { $0.text == "2" })
+        let footer = try #require(engine.layout(on: fixture.page).rows.first { $0.text == "2" })
         #expect(continuation.page === nextPage)
         #expect(region.bounds.contains(try visibleBounds("Alex Morgan", on: fixture.page)))
         #expect(!region.bounds.intersects(footer.bounds))
@@ -122,7 +124,7 @@ struct PDFBibliographyLayoutTests {
             ("Its continuation is unrelated.", CGPoint(x: 65, y: 690))
         ])
 
-        guard case .pageContext = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) else {
+        guard PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: engine) == nil else {
             Issue.record("A page break requires matching bibliography evidence")
             return
         }
@@ -165,7 +167,7 @@ struct PDFBibliographyLayoutTests {
     }
 
     private func resolvedBounds(_ fixture: Fixture) throws -> CGRect {
-        guard case .region(let region) = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) else {
+        guard let region = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: engine) else {
             Issue.record("A bibliography entry should retain its whole first row and continuations")
             throw MissingRegion()
         }
@@ -173,7 +175,7 @@ struct PDFBibliographyLayoutTests {
     }
 
     private func visibleBounds(_ text: String, on page: PDFPage) throws -> CGRect {
-        let lines = PDFReferenceTextLayout.lines(on: page).filter { $0.text.contains(text) }
+        let lines = engine.layout(on: page).rows.filter { $0.text.contains(text) }
         try #require(!lines.isEmpty)
         return lines.reduce(CGRect.null) { $0.union($1.bounds) }
     }

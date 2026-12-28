@@ -21,7 +21,7 @@ struct PDFReferenceFlowTests {
         ])
 
         let region = try resolvedRegion(fixture)
-        let continuation = try #require(region.continuation)
+        let continuation = try #require(region.continuations.first)
 
         #expect(continuation.page === fixture.target)
         #expect(continuation.bounds.contains(try bounds("right column context.", on: fixture.target)))
@@ -43,7 +43,7 @@ struct PDFReferenceFlowTests {
 
         let region = try resolvedRegion(fixture)
 
-        #expect(region.continuation == nil)
+        #expect(region.continuations.isEmpty)
     }
 
     @Test
@@ -60,7 +60,7 @@ struct PDFReferenceFlowTests {
         ])
 
         let region = try resolvedRegion(fixture)
-        let continuation = try #require(region.continuation)
+        let continuation = try #require(region.continuations.first)
 
         #expect(continuation.page === fixture.following)
         #expect(continuation.bounds.contains(try bounds("with its complete context.", on: fixture.following)))
@@ -82,7 +82,7 @@ struct PDFReferenceFlowTests {
             ("Its separate context.", CGPoint(x: 72, y: 676), 18)
         ])
 
-        #expect(try resolvedRegion(fixture).continuation == nil)
+        #expect(try resolvedRegion(fixture).continuations.isEmpty)
     }
 
     @Test
@@ -100,7 +100,7 @@ struct PDFReferenceFlowTests {
             ("Its separate context.", CGPoint(x: 330, y: 676), 18)
         ], point: CGPoint(x: 330, y: 142))
 
-        let continuation = try #require(try resolvedRegion(fixture).continuation)
+        let continuation = try #require(try resolvedRegion(fixture).continuations.first)
 
         #expect(continuation.page === fixture.following)
         #expect(continuation.bounds.contains(try bounds("with the complete context.", on: fixture.following)))
@@ -121,7 +121,7 @@ struct PDFReferenceFlowTests {
             ("A separate paragraph.", CGPoint(x: 84, y: 538), 18)
         ])
 
-        let continuation = try #require(try resolvedRegion(fixture).continuation)
+        let continuation = try #require(try resolvedRegion(fixture).continuations.first)
 
         #expect(continuation.bounds.contains(try bounds("with its complete context.", on: fixture.following)))
         #expect(continuation.bounds.contains(try bounds("The final sentence.", on: fixture.following)))
@@ -141,7 +141,7 @@ struct PDFReferenceFlowTests {
             ("The true continuation follows below.", CGPoint(x: 72, y: 580), 18)
         ], followingFrame: CGRect(x: 68, y: 650, width: 290, height: 80))
 
-        #expect(try resolvedRegion(fixture).continuation == nil)
+        #expect(try resolvedRegion(fixture).continuations.isEmpty)
     }
 
     @Test
@@ -159,7 +159,7 @@ struct PDFReferenceFlowTests {
 
         #expect(region.bounds.contains(try bounds("x = y (1)", on: fixture.target)))
         #expect(region.bounds.contains(try bounds("y = z (2)", on: fixture.target)))
-        #expect(region.continuation == nil)
+        #expect(region.continuations.isEmpty)
     }
 
     private struct Fixture {
@@ -207,7 +207,7 @@ struct PDFReferenceFlowTests {
     }
 
     private func resolvedRegion(_ fixture: Fixture) throws -> PDFReferencePreview.Region {
-        guard case .region(let region) = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) else {
+        guard let region = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: PageLayoutEngine()) else {
             Issue.record("The section must retain its content region")
             throw MissingRegion()
         }

@@ -5,13 +5,15 @@ import Testing
 @MainActor
 @Suite("PDF subfigure previews")
 struct PDFSubfigurePreviewTests {
+    private let engine = PageLayoutEngine()
+
     @Test(arguments: ["Figure 7(a)", "Figure 7 (a)", "Figures 6 and 7(a)"])
     func explicitPanelIdentityIsRetained(reference: String) throws {
         let fixture = try document(reference: reference)
         let page = try #require(fixture.document.page(at: 0))
         let annotation = try linkedText("7", on: page)
 
-        #expect(PDFFigurePreview.number(for: annotation) == "7(a)")
+        #expect(PDFFigurePreview.number(for: .init(annotation)) == "7(a)")
     }
 
     @Test(arguments: [false, true])
@@ -24,21 +26,20 @@ struct PDFSubfigurePreviewTests {
         ] {
             let annotation = try linkedText("7(\(letter))", on: page)
             let destination = PDFDestination(page: page, at: CGPoint(x: body.minX, y: body.maxY))
-            guard case let .region(region) = PDFReferencePreview.resolve(for: annotation, destination: destination) else {
+            guard let region = PDFReferencePreview.resolve(for: annotation, destination: destination, engine: engine) else {
                 Issue.record("An explicitly labeled subfigure should produce a region")
                 continue
             }
             #expect(region.bounds.contains(body))
             #expect(!region.bounds.intersects(other))
-            let panelLabel = try #require(PDFReferenceTextLayout.lines(on: page).first { $0.text == "(\(letter))" })
+            let panelLabel = try #require(engine.layout(on: page).rows.first { $0.text == "(\(letter))" })
             #expect(region.bounds.contains(panelLabel.bounds))
-            let continuation = try #require(region.continuation)
+            let continuation = try #require(region.continuations.first)
             #expect(continuation.page === page)
             #expect(continuation.bounds.contains(try textBounds(caption, on: page)))
             #expect(!continuation.bounds.intersects(try textBounds(otherCaption, on: page)))
 
-            let content = try #require(PDFReferenceContent(document: fixture.document, destination: destination,
-                crop: region.bounds, fitsEntireCrop: true, title: region.title, continuation: region.continuation))
+            let content = try #require(PDFReferenceContent(document: fixture.document, destination: destination, region: region))
             #expect(content.isValid(in: fixture.document))
             #expect(content.displayDocument.pageCount == 1)
             let visible = try #require(content.displayPage.string)
@@ -79,14 +80,14 @@ struct PDFSubfigurePreviewTests {
         let page = try #require(fixture.document.page(at: 0))
         let annotation = try linkedText("7(a)", on: page)
         let destination = PDFDestination(page: page, at: CGPoint(x: 50, y: 650))
-        let expected = try #require(PDFFigurePreview.crop(number: "7", destination: destination))
+        let expected = try #require(PDFFigurePreview.preview(number: "7", destination: destination, engine: engine)).bounds
 
-        guard case let .region(region) = PDFReferencePreview.resolve(for: annotation, destination: destination) else {
+        guard let region = PDFReferencePreview.resolve(for: annotation, destination: destination, engine: engine) else {
             Issue.record("Uncertain subfigure ownership should retain the useful whole figure")
             return
         }
         #expect(region.bounds == expected)
-        #expect(region.continuation == nil)
+        #expect(region.continuations.isEmpty)
         #expect(region.bounds.contains(fixture.first))
         #expect(region.bounds.contains(fixture.second))
     }
@@ -97,15 +98,19 @@ struct PDFSubfigurePreviewTests {
         let page = try #require(fixture.document.page(at: 0))
         let annotation = try linkedText("7", on: page)
         let destination = PDFDestination(page: page, at: CGPoint(x: 50, y: 650))
-        let expected = try #require(PDFFigurePreview.crop(number: "7", destination: destination))
 
-        guard case let .region(region) = PDFReferencePreview.resolve(for: annotation, destination: destination) else {
+        guard let region = PDFReferencePreview.resolve(for: annotation, destination: destination, engine: engine) else {
             Issue.record("The ordinary figure should remain a complete crop")
             return
         }
-        #expect(PDFFigurePreview.number(for: annotation) == "7")
-        #expect(region.bounds == expected)
-        #expect(region.continuation == nil)
+        guard case .figurePreview("7")? = region.title else {
+            Issue.record("The whole figure should retain its number")
+            return
+        }
+        #expect(region.bounds.contains(fixture.first.union(fixture.second)))
+        #expect(region.bounds.contains(try textBounds("Second panel description continues.", on: page)))
+        #expect(!region.bounds.intersects(try textBounds("Unrelated body paragraph below the figure.", on: page)))
+        #expect(region.continuations.isEmpty)
     }
 
     private func document(reference: String = "Figure 7(a) and Figure 7(b)", stacked: Bool = false,

@@ -14,7 +14,12 @@ extension VellumPDFView {
 // page space; only on-screen carets need the rotated display projection.
 @MainActor
 final class PageLayout {
-    typealias Line = PDFReferenceTextLayout.Line
+    struct Line {
+        let bounds: CGRect
+        let text: String
+        var fontSize: CGFloat = 0
+        var characters: [VisualLineCharacter] = []
+    }
 
     let index: Int
     let box: PDFDisplayBox
@@ -63,7 +68,7 @@ final class PageLayout {
         geometry = PDFPageDisplayGeometry(page: page, box: box)
         rotation = page.rotation
         characterCount = page.numberOfCharacters
-        rows = PDFReferenceTextLayout.extract(on: page, text: text, crop: bounds)
+        rows = Self.extract(on: page, text: text, count: characterCount, crop: bounds)
     }
 
     func visualLines(pageStart: Int) -> [VisualLine] {

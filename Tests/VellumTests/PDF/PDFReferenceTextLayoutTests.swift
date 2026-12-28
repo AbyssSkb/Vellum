@@ -6,6 +6,8 @@ import Testing
 @MainActor
 @Suite("PDF reference text layout")
 struct PDFReferenceTextLayoutTests {
+    private let engine = PageLayoutEngine()
+
     @Test
     func adjacentColumnsStaySeparateAndRowsHaveStableReadingOrder() throws {
         let document = try makeTextPDF(pages: [[
@@ -15,7 +17,7 @@ struct PDFReferenceTextLayoutTests {
         ]])
         let page = try #require(document.page(at: 0))
 
-        let lines = PDFReferenceTextLayout.lines(on: page)
+        let lines = engine.layout(on: page).rows
 
         #expect(lines.map(\.text) == ["Left caption", "Right caption", "Lower paragraph"])
         #expect(lines[0].bounds.maxX < lines[1].bounds.minX)
@@ -33,7 +35,7 @@ struct PDFReferenceTextLayoutTests {
         ]])
         let page = try #require(document.page(at: 0))
 
-        #expect(PDFReferenceTextLayout.lines(on: page).map(\.text) == ["0.1", "42", "100", "x = y + 1", "(7)"])
+        #expect(engine.layout(on: page).rows.map(\.text) == ["0.1", "42", "100", "x = y + 1", "(7)"])
     }
 
     @Test
@@ -47,7 +49,7 @@ struct PDFReferenceTextLayoutTests {
         ]])
         let page = try #require(document.page(at: 0))
 
-        #expect(PDFReferenceTextLayout.lines(on: page).map(\.text) == [
+        #expect(engine.layout(on: page).rows.map(\.text) == [
             "x = y + 1", "(3a)", "z = x + y", "(3b)", "Following explanation."
         ])
     }
@@ -61,7 +63,7 @@ struct PDFReferenceTextLayoutTests {
         ])
         let page = try #require(document.page(at: 0))
 
-        #expect(PDFReferenceTextLayout.lines(on: page).map(\.text) == ["m2", "Next line"])
+        #expect(engine.layout(on: page).rows.map(\.text) == ["m2", "Next line"])
     }
 
     @Test
@@ -73,7 +75,7 @@ struct PDFReferenceTextLayoutTests {
         ])
         let page = try #require(document.page(at: 0))
 
-        let lines = PDFReferenceTextLayout.lines(on: page)
+        let lines = engine.layout(on: page).rows
 
         let body = try #require(lines.first { $0.text.hasPrefix("Body text") })
         let note = try #require(lines.first { $0.text == "A smaller table note." })
@@ -91,7 +93,7 @@ struct PDFReferenceTextLayoutTests {
         ])
         let page = try #require(document.page(at: 0))
 
-        #expect(PDFReferenceTextLayout.lines(on: page).map(\.text) == [caption, "Math500"])
+        #expect(engine.layout(on: page).rows.map(\.text) == [caption, "Math500"])
     }
 
     @Test
@@ -103,7 +105,7 @@ struct PDFReferenceTextLayoutTests {
         ])
         let page = try #require(document.page(at: 0))
 
-        let lines = PDFReferenceTextLayout.lines(on: page)
+        let lines = engine.layout(on: page).rows
 
         let first = try #require(lines.first { $0.text == "Table 2. First caption line." }, "Segments: \(lines.map { ($0.text, $0.bounds) })")
         let second = try #require(lines.first { $0.text == "Second caption line." })
@@ -122,12 +124,12 @@ struct PDFReferenceTextLayoutTests {
             ("Outside below", NSPoint(x: 130, y: 110))
         ]])
         let page = try #require(document.page(at: 0))
-        let expected = try #require(PDFReferenceTextLayout.lines(on: page).first { $0.text == "Inside first" }).bounds
+        let expected = try #require(engine.layout(on: page).rows.first { $0.text == "Inside first" }).bounds
         let crop = CGRect(x: 100, y: 150, width: 360, height: 500)
         page.setBounds(crop, for: .cropBox)
         page.rotation = rotation
 
-        let lines = PDFReferenceTextLayout.lines(on: page)
+        let lines = engine.layout(on: page).rows
 
         #expect(lines.map(\.text) == ["Inside first", "Inside second"])
         let first = try #require(lines.first)

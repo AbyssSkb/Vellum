@@ -41,7 +41,7 @@ struct PDFReferenceContentTests {
         let destination = PDFDestination(page: first, at: NSPoint(x: 80, y: 200))
 
         let content = try #require(PDFReferenceContent(document: document, destination: destination,
-            crop: firstCrop, fitsEntireCrop: true, continuation: (second, secondCrop)))
+            region: .init(bounds: firstCrop, continuations: [(second, secondCrop)])))
 
         #expect(content.sourcePage === first)
         #expect(content.destination.page === first)
@@ -135,14 +135,14 @@ struct PDFReferenceContentTests {
         let destination = PDFDestination(page: first, at: NSPoint(x: 80, y: 200))
         let crop = NSRect(x: 76, y: 176, width: 250, height: 32)
 
-        #expect(PDFReferenceContent(document: document, destination: destination, crop: crop,
-            continuation: (foreign, crop)) == nil)
-        #expect(PDFReferenceContent(document: document, destination: destination, crop: crop,
-            continuation: (second, .zero)) == nil)
-        #expect(PDFReferenceContent(document: document, destination: destination, crop: crop,
-            continuation: (second, NSRect(x: 0, y: 0, width: CGFloat.infinity, height: 40))) == nil)
         #expect(PDFReferenceContent(document: document, destination: destination,
-            continuation: (second, crop)) == nil)
+            region: .init(bounds: crop, continuations: [(foreign, crop)])) == nil)
+        #expect(PDFReferenceContent(document: document, destination: destination,
+            region: .init(bounds: crop, continuations: [(second, .zero)])) == nil)
+        #expect(PDFReferenceContent(document: document, destination: destination,
+            region: .init(bounds: crop, continuations: [(second, NSRect(x: 0, y: 0, width: CGFloat.infinity, height: 40))])) == nil)
+        #expect(PDFReferenceContent(document: document, destination: destination,
+            region: .init(bounds: .zero, continuations: [(second, crop)])) == nil)
     }
 
     @Test
@@ -160,7 +160,7 @@ struct PDFReferenceContentTests {
         let requestedCrop = NSRect(x: 80, y: 350, width: 300, height: 200)
         let destination = PDFDestination(page: source, at: NSPoint(x: 200, y: 450))
 
-        let content = try #require(PDFReferenceContent(document: document, destination: destination, crop: requestedCrop))
+        let content = try #require(PDFReferenceContent(document: document, destination: destination, region: .init(bounds: requestedCrop)))
 
         #expect(content.sourcePage === source)
         #expect(content.sourceDocument === document)
@@ -184,9 +184,9 @@ struct PDFReferenceContentTests {
         #expect(content.isValid(in: document))
         let otherDocument = PDFDocument()
         #expect(!content.isValid(in: otherDocument))
-        #expect(PDFReferenceContent(document: otherDocument, destination: destination) == nil)
+        #expect(PDFReferenceContent(document: otherDocument, destination: destination, region: nil) == nil)
         #expect(PDFReferenceContent(document: document, destination: destination,
-                                    crop: NSRect(x: -100, y: -100, width: 20, height: 20)) == nil)
+                                    region: .init(bounds: NSRect(x: -100, y: -100, width: 20, height: 20))) == nil)
         document.removePage(at: 0)
         otherDocument.insert(source, at: 0)
         #expect(!content.isValid(in: document))
@@ -211,7 +211,7 @@ struct PDFReferenceContentTests {
         let unspecified = NSPoint(x: CGFloat(Float.greatestFiniteMagnitude), y: CGFloat(Float.greatestFiniteMagnitude))
         #expect(PDFReferenceContent.normalizedPoint(unspecified, on: page) == expectedTop)
         #expect(PDFReferenceContent.normalizedPoint(NSPoint(x: CGFloat.nan, y: CGFloat.infinity), on: page) == expectedTop)
-        let content = try #require(PDFReferenceContent(document: document, destination: PDFDestination(page: page, at: unspecified)))
+        let content = try #require(PDFReferenceContent(document: document, destination: PDFDestination(page: page, at: unspecified), region: nil))
         #expect(content.destination.point == expectedTop)
         let interior = NSPoint(x: crop.midX, y: crop.midY)
         #expect(PDFReferenceContent.normalizedPoint(interior, on: page) == interior)
@@ -242,8 +242,8 @@ struct PDFReferenceContentTests {
         let crop = CGRect(x: 76, y: 596, width: 240, height: 30)
         let original = pages.map { $0.bounds(for: .cropBox) }
         let content = try #require(PDFReferenceContent(document: document,
-            destination: PDFDestination(page: pages[0], at: crop.origin), crop: crop,
-            continuation: (pages[1], crop), additionalFragments: [(pages[2], crop)]))
+            destination: PDFDestination(page: pages[0], at: crop.origin),
+            region: .init(bounds: crop, continuations: [(pages[1], crop), (pages[2], crop)])))
         #expect(content.displayPage.bounds(for: .cropBox).height == 98)
         let positions = try ["First fragment", "Second fragment", "Third fragment"].map { text in
             let selection = try #require(content.displayDocument.findString(text, withOptions: []).first)
@@ -266,9 +266,9 @@ struct PDFReferenceContentTests {
         let page = try #require(document.page(at: 0))
         let content = try #require(PDFReferenceContent(document: document,
             destination: PDFDestination(page: page, at: NSPoint(x: 80, y: 210)),
-            crop: CGRect(x: 76, y: 196, width: 240, height: 30),
-            title: section ? .sectionPreview("2") : .tablePreview("2"),
-            continuation: (page, CGRect(x: 336, y: 596, width: 240, height: 30))))
+            region: .init(bounds: CGRect(x: 76, y: 196, width: 240, height: 30),
+                          title: section ? .sectionPreview("2") : .tablePreview("2"),
+                          continuations: [(page, CGRect(x: 336, y: 596, width: 240, height: 30))])))
         #expect(content.displayPage.bounds(for: .cropBox).width == 240)
         let left = try #require(content.displayDocument.findString("Left column text", withOptions: []).first)
         let right = try #require(content.displayDocument.findString("Right column text", withOptions: []).first)

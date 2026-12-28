@@ -17,7 +17,10 @@ struct PDFReferenceObjectLayout {
         var bounds: CGRect { parts.reduce(.null) { $0.union($1.bounds) } }
     }
 
-    let lines: [PDFReferenceTextLayout.Line]
+    static let objectNumberPattern = #"(?:(?:[A-Z]\.?)?\d+(?:\.\d+)*[a-z]?|[A-Z](?:\.\d+)*)(?![A-Za-z\p{N}])"#
+    private static let captionPrefix = #"(?i)^\s*(?:figure|fig\.?|table|tab\.?|algorithm|图|表|算法)\s*"# + objectNumberPattern
+
+    let lines: [PageLayout.Line]
     let rules: [CGRect]
     let crop: CGRect
 
@@ -133,9 +136,8 @@ struct PDFReferenceObjectLayout {
             && abs(first.minY - second.minY) <= 2 && abs(first.maxY - second.maxY) <= 2
     }
 
-    private func hasCaptionDelimiter(_ text: String) -> Bool {
-        matches(text, #"(?i)^\s*(?:figure|fig\.?|table|tab\.?|algorithm|图|表|算法)\s*"#
-            + PDFReferenceTextLayout.objectNumberPattern + #"\s*[:|：.](?!\d)"#)
+    func hasCaptionDelimiter(_ text: String) -> Bool {
+        matches(text, Self.captionPrefix + #"\s*[:|：.](?!\d)"#)
     }
 
     func caption(startingAt first: CGRect, owner: CGRect) -> [Part] {
@@ -180,10 +182,34 @@ struct PDFReferenceObjectLayout {
         return result
     }
 
-    private struct Row {
-        var indices: [Int]
-        var bounds: CGRect
-        var text: String
+    struct Row {
+        let indices: ArraySlice<Int>
+        let bounds: CGRect
+        let text: String
+        let fontSize: CGFloat
+    }
+
+    // Group only after choosing the column or object frame. Adjacent segments
+    // on the same baseline can otherwise belong to unrelated objects.
+    static func groupedRows(_ indices: [Int], in lines: [PageLayout.Line]) -> [Row] {
+        var result: [Row] = []
+        var start = 0
+        while start < indices.count {
+            let first = lines[indices[start]]
+            var bounds = first.bounds, text = first.text, size = first.fontSize
+            var end = start + 1
+            while end < indices.count {
+                let line = lines[indices[end]]
+                guard abs(bounds.midY - line.bounds.midY) <= max(2, min(bounds.height, line.bounds.height) * 0.5) else { break }
+                bounds = bounds.union(line.bounds)
+                text += " " + line.text
+                size = max(size, line.fontSize)
+                end += 1
+            }
+            result.append(Row(indices: indices[start..<end], bounds: bounds, text: text, fontSize: size))
+            start = end
+        }
+        return result
     }
 
     private func rows(in bounds: CGRect, excluding: Set<Int>) -> [Row] {
@@ -194,17 +220,7 @@ struct PDFReferenceObjectLayout {
             if abs(lines[$0].bounds.midY - lines[$1].bounds.midY) > 2 { return lines[$0].bounds.midY > lines[$1].bounds.midY }
             return lines[$0].bounds.minX < lines[$1].bounds.minX
         }
-        var result: [Row] = []
-        for index in selected {
-            let line = lines[index]
-            if let last = result.indices.last,
-               abs(result[last].bounds.midY - line.bounds.midY) <= max(2, min(line.bounds.height, result[last].bounds.height) * 0.5) {
-                result[last].indices.append(index)
-                result[last].bounds = result[last].bounds.union(line.bounds)
-                result[last].text += " " + line.text
-            } else { result.append(Row(indices: [index], bounds: line.bounds, text: line.text)) }
-        }
-        return result
+        return Self.groupedRows(selected, in: lines)
     }
 
     private func ruleFamilies() -> [[Int]] {
@@ -256,7 +272,7 @@ struct PDFReferenceObjectLayout {
             let bounds = lines[index].bounds
             return bounds.minY >= extent.maxY - 2 && bounds.minY - extent.maxY <= font(of: [index]) * 3
                 && bounds.minX >= left && bounds.maxX <= right && !isCaption(lines[index].text)
-                && !isProse(Row(indices: [index], bounds: bounds, text: lines[index].text))
+                && !isProse(Row(indices: [index], bounds: bounds, text: lines[index].text, fontSize: lines[index].fontSize))
                 && (cells + labels).contains { cell in
                     let reference = lines[cell].bounds
                     let tolerance = max(4, font(of: [index]) * 0.6)
@@ -321,11 +337,11 @@ struct PDFReferenceObjectLayout {
         return result
     }
 
-    private func part(_ role: Part.Role, indices: [Int]) -> Part {
-        Part(role: role, bounds: union(indices.map { lines[$0].bounds }), lineIndices: indices)
+    private func part(_ role: Part.Role, indices: ArraySlice<Int>) -> Part {
+        Part(role: role, bounds: indices.reduce(.null) { $0.union(lines[$1].bounds) }, lineIndices: Array(indices))
     }
 
-    private func font(of indices: [Int]) -> CGFloat {
+    private func font(of indices: some Collection<Int>) -> CGFloat {
         let sizes = indices.map { lines[$0].fontSize > 0 ? lines[$0].fontSize : lines[$0].bounds.height }.sorted()
         return sizes.isEmpty ? 10 : sizes[sizes.count / 2]
     }
@@ -362,8 +378,7 @@ struct PDFReferenceObjectLayout {
     }
 
     private func isCaption(_ text: String) -> Bool {
-        matches(text, #"(?i)^\s*(?:figure|fig\.?|table|tab\.?|algorithm|图|表|算法)\s*"#
-            + PDFReferenceTextLayout.objectNumberPattern + #"(?:\s*[:|：.]\s*|\s+)\S"#)
+        matches(text, Self.captionPrefix + #"(?:\s*[:|：.]\s*|\s+)\S"#)
     }
 
     private func isHeading(_ text: String) -> Bool {

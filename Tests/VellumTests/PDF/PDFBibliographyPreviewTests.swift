@@ -6,6 +6,8 @@ import Testing
 @MainActor
 @Suite("Bibliography reference previews")
 struct PDFBibliographyPreviewTests {
+    private let engine = PageLayoutEngine()
+
     @Test(arguments: ["[77]", "77."])
     func numberedEntriesIncludeSeparateLabelsAndAllContinuationLines(marker: String) throws {
         let fixture = try makeFixture(source: "Earlier work (Olsson et al., 2022).", linked: "2022", lines: [
@@ -129,7 +131,7 @@ struct PDFBibliographyPreviewTests {
             ("A separate ordinary paragraph follows.", NSPoint(x: 72, y: 552))
         ], first: "This unrelated paragraph")
 
-        guard case .pageContext = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) else {
+        guard PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: engine) == nil else {
             Issue.record("An undated citation must match its bibliography author")
             return
         }
@@ -159,7 +161,7 @@ struct PDFBibliographyPreviewTests {
         #expect(sourcePage.selection(for: annotations[1].bounds)?.string == "2024")
         var resolved: [CGRect] = []
         for annotation in annotations {
-            guard case .region(let region) = PDFReferencePreview.resolve(for: annotation, destination: fixture.destination) else {
+            guard let region = PDFReferencePreview.resolve(for: annotation, destination: fixture.destination, engine: engine) else {
                 Issue.record("Both parts of a named citation must resolve to the bibliography entry")
                 continue
             }
@@ -181,7 +183,7 @@ struct PDFBibliographyPreviewTests {
             target: "BT /F1 12 Tf 72 600 Td ([2] Damai Dai and colleagues.) Tj 12 -16 Td (Complete paper title, 2024.) Tj -12 -24 Td ([3] Next Author. Another paper, 2025.) Tj ET",
             annotationRects: ["69 697 75 714"])
 
-        guard case .region(let region) = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) else {
+        guard let region = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: engine) else {
             Issue.record("The embedded citation identity must take precedence over equation-shaped text")
             return
         }
@@ -195,7 +197,7 @@ struct PDFBibliographyPreviewTests {
     func otherNamedDestinationsDoNotTurnAuthorFragmentsIntoCitations(destination: String) throws {
         let fixture = try makeNamedCitationFixture(destination: destination, action: true)
 
-        guard case .pageContext = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) else {
+        guard PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: engine) == nil else {
             Issue.record("Only embedded citation destinations identify a citation")
             return
         }
@@ -209,7 +211,7 @@ struct PDFBibliographyPreviewTests {
             ("Its continuation stays indented.", NSPoint(x: 84, y: 552))
         ], first: "The discussion")
 
-        guard case .pageContext = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) else {
+        guard PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: engine) == nil else {
             Issue.record("A non-citation must retain the ordinary paragraph fallback")
             return
         }
@@ -250,7 +252,7 @@ struct PDFBibliographyPreviewTests {
     }
 
     private func resolvedBounds(_ fixture: Fixture) throws -> CGRect {
-        guard case .region(let region) = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) else {
+        guard let region = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: engine) else {
             Issue.record("A citation should resolve to its complete bibliography entry")
             throw MissingRegion()
         }

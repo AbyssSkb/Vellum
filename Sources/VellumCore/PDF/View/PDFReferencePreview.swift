@@ -4,95 +4,106 @@
 enum PDFReferencePreview {
     struct Region {
         let bounds: CGRect
-        let title: AppText?
+        var title: AppText? = nil
         var destination: PDFDestination? = nil
-        var continuation: (page: PDFPage, bounds: CGRect)? = nil
-        var additionalFragments: [(page: PDFPage, bounds: CGRect)] = []
+        var continuations: [(page: PDFPage, bounds: CGRect)] = []
     }
 
-    enum Resolution {
-        case region(Region)
-        case pageContext
+    // A link may span multiple text ranges. All classifiers must match the
+    // selected ranges, not an unrelated number in the surrounding sentence.
+    @MainActor
+    struct Source {
+        let text: NSString
+        let selection: PDFSelection?
+        let ranges: [NSRange]
+
+        init(_ annotation: PDFAnnotation) {
+            guard let page = annotation.page, let selection = page.selection(for: annotation.bounds) else {
+                self.selection = nil
+                self.text = ""
+                ranges = []
+                return
+            }
+            self.selection = selection
+            let text = (page.string ?? "") as NSString
+            self.text = text
+            ranges = (0..<selection.numberOfTextRanges(on: page)).compactMap {
+                let range = selection.range(at: $0, on: page)
+                return range.location != NSNotFound && NSMaxRange(range) <= text.length ? range : nil
+            }
+        }
+
+        func match(_ regex: NSRegularExpression, at range: NSRange, before: Int = 48, after: Int = 24) -> NSTextCheckingResult? {
+            let start = max(0, range.location - before)
+            let context = NSRange(location: start, length: min(text.length, NSMaxRange(range) + after) - start)
+            return regex.matches(in: text as String, range: context).first { NSIntersectionRange($0.range, range).length > 0 }
+        }
+
+        func number(in match: NSTextCheckingResult, selected: NSRange, pattern: NSRegularExpression) -> String? {
+            let numbers = pattern.matches(in: text as String, range: match.range(at: 1))
+            let linked = numbers.first { NSIntersectionRange($0.range, selected).length > 0 } ?? numbers.first
+            return linked.map { text.substring(with: $0.range) }
+        }
     }
 
-    static func resolve(for annotation: PDFAnnotation, destination: PDFDestination,
-                        engine: PageLayoutEngine = PageLayoutEngine()) -> Resolution {
-        guard let page = destination.page else { return .pageContext }
-        if let number = PDFFigurePreview.number(for: annotation) {
-            guard let preview = PDFFigurePreview.preview(number: number, destination: destination, engine: engine) else { return .pageContext }
-            var region = Region(bounds: preview.bounds, title: .figurePreview(number))
-            if let caption = preview.caption { region.continuation = (page, caption) }
-            return .region(region)
+    // No reliable region means the preview should show page context.
+    static func resolve(for annotation: PDFAnnotation, destination: PDFDestination, engine: PageLayoutEngine) -> Region? {
+        guard let page = destination.page else { return nil }
+        let source = Source(annotation)
+        if let number = PDFFigurePreview.number(for: source) {
+            return PDFFigurePreview.preview(number: number, destination: destination, engine: engine)
         }
         let layout = Layout(page: page, engine: engine)
-        guard !layout.lines.isEmpty else { return .pageContext }
+        guard !layout.lines.isEmpty else { return nil }
         let point = PDFReferenceContent.normalizedPoint(destination.point, on: page)
-        let target = target(for: annotation)
-        if target == nil, let citation = citation(for: annotation) {
+        let name = namedDestination(for: annotation)
+        let target = target(for: source, name: name)
+        if target == nil, let citation = citation(for: source, name: name) {
             let anchorMissing = [destination.point.x, destination.point.y].contains { !$0.isFinite || abs($0) >= 1e10 }
-            guard var region = layout.bibliography(near: point, citation: citation, on: page, anchorMissing: anchorMissing) else { return .pageContext }
+            guard var region = layout.bibliography(near: point, citation: citation, anchorMissing: anchorMissing) else { return nil }
             if anchorMissing {
                 region.destination = PDFDestination(page: page, at: CGPoint(x: region.bounds.minX, y: region.bounds.maxY))
             }
-            return .region(region)
+            return region
         }
         // Unclassified numbered objects should retain context instead of showing an unrelated paragraph.
-        if target == nil, let selected = annotation.page?.selection(for: annotation.bounds)?.string,
+        if target == nil, let selected = source.selection?.string,
            selected.trimmingCharacters(in: .whitespacesAndNewlines).range(of:
             #"(?i)^(?:(?:algorithms?|theorems?|footnotes?|算法|定理|脚注)\s*)?\d+[a-z]?(?:\s*(?:,|and|&|[-–—、及和])\s*\d+[a-z]?)*$"#,
             options: .regularExpression) != nil {
-            return .pageContext
+            return nil
         }
         let bounds: CGRect?
         if let target {
             switch target.kind {
-            case .table:
-                guard let region = layout.tableRegion(number: target.number, near: point, on: page) else { return .pageContext }
-                return .region(region)
+            case .table: return layout.tableRegion(number: target.number, near: point)
             case .algorithm: bounds = layout.objects.object(kind: .algorithm, number: target.number, near: point)?.bounds
             case .equation: bounds = layout.equation(number: target.number, near: point)
-            case .footnote: bounds = layout.footnote(number: target.number, near: point, on: page)
+            case .footnote: bounds = layout.footnote(number: target.number, near: point)
             case .section:
-                if let region = layout.section(number: target.number, near: point, on: page) {
-                    return .region(region)
-                }
-                if let document = page.document {
-                    let nextIndex = document.index(for: page) + 1
-                    if nextIndex < document.pageCount, let nextPage = document.page(at: nextIndex) {
-                        let next = Layout(page: nextPage, engine: engine)
-                        if var region = next.section(number: target.number, near: CGPoint(x: point.x, y: next.crop.maxY), on: nextPage) {
-                            region.destination = PDFDestination(page: nextPage, at: CGPoint(x: region.bounds.minX, y: region.bounds.maxY))
-                            return .region(region)
-                        }
-                    }
-                }
-                return .pageContext
+                if let region = layout.section(number: target.number, near: point) { return region }
+                guard let next = layout.nextPage(),
+                      var region = next.section(number: target.number, near: CGPoint(x: point.x, y: next.crop.maxY)) else { return nil }
+                region.destination = PDFDestination(page: next.page, at: CGPoint(x: region.bounds.minX, y: region.bounds.maxY))
+                return region
             }
         } else {
             bounds = layout.paragraph(near: point)
         }
-        if let bounds {
-            return .region(Region(bounds: bounds.insetBy(dx: -2, dy: -2).intersection(layout.crop), title: target?.title))
-        }
-        return .pageContext
+        guard let bounds else { return nil }
+        return Region(bounds: bounds.insetBy(dx: -2, dy: -2).intersection(layout.crop), title: target?.title)
     }
 
-    private static func citation(for annotation: PDFAnnotation) -> String? {
-        guard let page = annotation.page, let string = page.string,
-              let selection = page.selection(for: annotation.bounds) else { return nil }
-        let text = string as NSString
-        for index in 0..<selection.numberOfTextRanges(on: page) {
-            let selected = selection.range(at: index, on: page)
-            guard selected.location != NSNotFound, NSMaxRange(selected) <= text.length else { continue }
-            let start = max(0, selected.location - 48)
-            let context = NSRange(location: start, length: min(text.length, NSMaxRange(selected) + 48) - start)
-            let pattern = #"\b(?:18|19|20)\d{2}[a-z]?\b|\[\s*\d+(?:\s*[,–-]\s*\d+)*\s*\]|\b\p{Lu}[\p{L}'’-]+(?:\s+et\s+al\.?)?\s*[,;(]?\s*(?:(?:18|19|20)\d{2}[a-z]?|[a-z](?=\s*[,;)])|n\.?\s*d\.?)"#
-            if let regex = try? NSRegularExpression(pattern: pattern),
-               let match = regex.matches(in: string, range: context).first(where: { NSIntersectionRange($0.range, selected).length > 0 }) {
-                return text.substring(with: match.range)
+    private static func citation(for source: Source, name: String?) -> String? {
+        let pattern = #"\b(?:18|19|20)\d{2}[a-z]?\b|\[\s*\d+(?:\s*[,–-]\s*\d+)*\s*\]|\b\p{Lu}[\p{L}'’-]+(?:\s+et\s+al\.?)?\s*[,;(]?\s*(?:(?:18|19|20)\d{2}[a-z]?|[a-z](?=\s*[,;)])|n\.?\s*d\.?)"#
+        if let regex = try? NSRegularExpression(pattern: pattern) {
+            for range in source.ranges {
+                if let match = source.match(regex, at: range, after: 48) {
+                    return source.text.substring(with: match.range)
+                }
             }
         }
-        return namedDestination(for: annotation)?.hasPrefix("cite.") == true ? selection.string : nil
+        return name?.hasPrefix("cite.") == true ? source.selection?.string : nil
     }
 
     private static func namedDestination(for annotation: PDFAnnotation) -> String? {
@@ -138,13 +149,13 @@ enum PDFReferencePreview {
         }
     }
 
-    private static func target(for annotation: PDFAnnotation) -> Target? {
+    private static func target(for source: Source, name: String?) -> Target? {
         var named: Target?
-        if let name = namedDestination(for: annotation) {
+        if let name {
             if name.hasPrefix("cite.") { return nil }
             let parts = name.split(separator: ".", maxSplits: 1)
             if parts.count == 2, ["hfootnote", "footnote"].contains(parts[0].lowercased()) {
-                let selected = annotation.page?.selection(for: annotation.bounds)?.string?
+                let selected = source.selection?.string?
                     .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 // Named footnote counters may differ from the printed marker.
                 let number = selected.range(of: #"^\d+$|^[*†‡§¶]$"#, options: .regularExpression) != nil ? selected : ""
@@ -163,10 +174,8 @@ enum PDFReferencePreview {
                 return Target(kind: .section, number: String(parts[1]))
             }
         }
-        guard let page = annotation.page, let string = page.string,
-              let selection = page.selection(for: annotation.bounds) else { return named }
-        let text = string as NSString
-        let identifier = PDFReferenceTextLayout.objectNumberPattern
+        guard !source.ranges.isEmpty else { return named }
+        let identifier = PDFReferenceObjectLayout.objectNumberPattern
         let number = #"((?:"# + identifier + #")(?:\s*(?:,|and|&|[-–—、及和])\s*(?:"# + identifier + #"))*)"#
         let patterns: [(Target.Kind, String)] = [
             (.table, #"(?:\btables?|\btab\.?|表)\s*"# + number),
@@ -176,50 +185,43 @@ enum PDFReferencePreview {
             (.footnote, #"(?:\bfootnotes?|脚注)\s*"# + number),
             (.section, #"(?:\bsec(?:-\s*)?tions?|\bsecs?\.?|\bappendix|章节|第)\s*"# + number)
         ]
-        for index in 0..<selection.numberOfTextRanges(on: page) {
-            let selected = selection.range(at: index, on: page)
-            guard selected.location != NSNotFound, NSMaxRange(selected) <= text.length else { continue }
-            let start = max(0, selected.location - 48)
-            let context = NSRange(location: start, length: min(text.length, NSMaxRange(selected) + 24) - start)
+        guard let numbers = try? NSRegularExpression(pattern: identifier, options: .caseInsensitive) else { return named }
+        for selected in source.ranges {
             for (kind, pattern) in patterns {
                 guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
-                      let match = regex.matches(in: string, range: context).first(where: {
-                          NSIntersectionRange($0.range, selected).length > 0
-                      }) else { continue }
-                let numbers = (try? NSRegularExpression(pattern: identifier, options: .caseInsensitive))?.matches(in: string, range: match.range(at: 1)) ?? []
-                let selectedNumber = numbers.first { NSIntersectionRange($0.range, selected).length > 0 } ?? numbers.first
-                guard let selectedNumber else { continue }
-                return Target(kind: kind, number: text.substring(with: selectedNumber.range))
+                      let match = source.match(regex, at: selected),
+                      let number = source.number(in: match, selected: selected, pattern: numbers) else { continue }
+                return Target(kind: kind, number: number)
             }
         }
         return named
     }
 
-    private struct Row {
-        var bounds: CGRect
-        var text: String
-        var parts: Int
-        var fontSize: CGFloat
-    }
+    private typealias Row = PDFReferenceObjectLayout.Row
 
+    // Page references and graphics evidence live only for this resolution.
+    // Plain text, bibliography and equation crops don't need a content scan.
     @MainActor
-    private struct Layout {
+    private final class Layout {
+        let page: PDFPage
         let engine: PageLayoutEngine
         let pageLayout: PageLayout
-        let crop: CGRect
-        let lines: [PDFReferenceTextLayout.Line]
-        let rules: [CGRect]
-        let objects: PDFReferenceObjectLayout
-        let boldStarts: [CGPoint]
+        var crop: CGRect { pageLayout.bounds }
+        var lines: [PageLayout.Line] { pageLayout.rows }
+        lazy var rules = page.pageRef.map(PDFGraphicBounds.layoutRules) ?? []
+        lazy var boldStarts = page.pageRef.map(PDFReferenceTextStyle.boldLineStarts) ?? []
+        lazy var objects = PDFReferenceObjectLayout(lines: lines, rules: rules, crop: crop)
 
         init(page: PDFPage, engine: PageLayoutEngine) {
+            self.page = page
             self.engine = engine
             pageLayout = engine.layout(on: page)
-            crop = pageLayout.bounds
-            lines = pageLayout.rows
-            rules = page.pageRef.map(PDFGraphicBounds.layoutRules) ?? []
-            boldStarts = page.pageRef.map(PDFReferenceTextStyle.boldLineStarts) ?? []
-            objects = PDFReferenceObjectLayout(lines: lines, rules: rules, crop: crop)
+        }
+
+        func nextPage() -> Layout? {
+            guard let document = page.document, pageLayout.index < document.pageCount - 1,
+                  let next = document.page(at: pageLayout.index + 1) else { return nil }
+            return Layout(page: next, engine: engine)
         }
 
         func column(near anchor: CGRect) -> CGRect {
@@ -247,20 +249,11 @@ enum PDFReferencePreview {
         }
 
         func rows(in column: CGRect, including additional: [CGRect] = []) -> [Row] {
-            let selected = lines.filter { ($0.bounds.minX >= column.minX - 8 && $0.bounds.maxX <= column.maxX + 8) || additional.contains($0.bounds) }
-            var result: [Row] = []
-            for line in selected {
-                if let last = result.indices.last,
-                   abs(result[last].bounds.midY - line.bounds.midY) <= max(2, min(result[last].bounds.height, line.bounds.height) * 0.5) {
-                    result[last].bounds = result[last].bounds.union(line.bounds)
-                    result[last].text += " " + line.text
-                    result[last].parts += 1
-                    result[last].fontSize = max(result[last].fontSize, line.fontSize)
-                } else {
-                    result.append(Row(bounds: line.bounds, text: line.text, parts: 1, fontSize: line.fontSize))
-                }
+            let selected = lines.indices.filter {
+                let bounds = lines[$0].bounds
+                return (bounds.minX >= column.minX - 8 && bounds.maxX <= column.maxX + 8) || additional.contains(bounds)
             }
-            return result
+            return PDFReferenceObjectLayout.groupedRows(selected, in: lines)
         }
 
         func leading(in rows: [Row], near index: Int) -> CGFloat {
@@ -305,7 +298,7 @@ enum PDFReferencePreview {
             return union(rows[range].map(\.bounds))
         }
 
-        func bibliography(near point: CGPoint, citation: String, on page: PDFPage, anchorMissing: Bool = false) -> Region? {
+        func bibliography(near point: CGPoint, citation: String, anchorMissing: Bool = false) -> Region? {
             let marker = #"^\s*(?:\[\d+\]|\d+\.)(?:\s|(?=\p{L})|$)"#
             let numbered = lines.filter { $0.text.range(of: marker, options: .regularExpression) != nil }
             let hanging = lines.filter { first in
@@ -317,7 +310,7 @@ enum PDFReferencePreview {
             let starts = numbered + lines.filter { line in
                 hanging.contains { abs($0.bounds.minX - line.bounds.minX) <= 2 }
             }
-            func anchorDistance(_ line: PDFReferenceTextLayout.Line) -> CGFloat {
+            func anchorDistance(_ line: PageLayout.Line) -> CGFloat {
                 hypot(point.y - line.bounds.maxY, point.x - line.bounds.minX)
             }
             let nearest = starts.min(by: { anchorDistance($0) < anchorDistance($1) })
@@ -337,10 +330,10 @@ enum PDFReferencePreview {
                 }
                 let matches = candidates.compactMap { candidate -> Region? in
                     guard let region = bibliography(near: CGPoint(x: candidate.bounds.minX, y: candidate.bounds.maxY),
-                                                    citation: citation, on: page) else { return nil }
+                                                    citation: citation) else { return nil }
                     if let year {
                         var text = page.selection(for: region.bounds)?.string ?? ""
-                        if let continuation = region.continuation {
+                        for continuation in region.continuations {
                             text += " " + (continuation.page.selection(for: continuation.bounds)?.string ?? "")
                         }
                         guard text.range(of: #"\b"# + NSRegularExpression.escapedPattern(for: year) + #"\b"#,
@@ -361,18 +354,10 @@ enum PDFReferencePreview {
                 $0.bounds.minX > seed.bounds.minX + max(80, crop.width * 0.16)
             } + neighbor).map(\.bounds.minX).min() ?? crop.maxX
             // Justified first rows can be split into short fragments by the general text layout.
-            var rows: [Row] = []
-            for line in lines where line.bounds.minX >= seed.bounds.minX - 8 && line.bounds.minX < right - 8 {
-                if let last = rows.indices.last,
-                   abs(rows[last].bounds.midY - line.bounds.midY) <= max(2, min(rows[last].bounds.height, line.bounds.height) * 0.5) {
-                    rows[last].bounds = rows[last].bounds.union(line.bounds)
-                    rows[last].text += " " + line.text
-                    rows[last].parts += 1
-                    rows[last].fontSize = max(rows[last].fontSize, line.fontSize)
-                } else {
-                    rows.append(Row(bounds: line.bounds, text: line.text, parts: 1, fontSize: line.fontSize))
-                }
+            let selected = lines.indices.filter {
+                lines[$0].bounds.minX >= seed.bounds.minX - 8 && lines[$0].bounds.minX < right - 8
             }
+            let rows = PDFReferenceObjectLayout.groupedRows(selected, in: lines)
             guard let first = rows.firstIndex(where: { $0.bounds.intersects(seed.bounds) }) else { return nil }
             let step = leading(in: rows, near: first)
             var last = first
@@ -394,8 +379,7 @@ enum PDFReferencePreview {
                 && rows.dropFirst(last + 1).allSatisfy {
                     $0.bounds.maxY < crop.minY + 80 && $0.text.range(of: #"^\s*\d+\s*$"#, options: .regularExpression) != nil
                 }
-            if atPageEnd, let document = page.document, let nextPage = document.page(at: document.index(for: page) + 1) {
-                let next = Layout(page: nextPage, engine: engine)
+            if atPageEnd, let next = nextPage() {
                 let column = CGRect(x: seed.bounds.minX, y: next.crop.minY, width: right - seed.bounds.minX - 8, height: next.crop.height)
                 let continuationRows = next.rows(in: column)
                 if let firstRow = continuationRows.first,
@@ -417,7 +401,7 @@ enum PDFReferencePreview {
                     }
                     let continuation = union(continuationRows[0...end].map(\.bounds))
                     guard !next.lines.contains(where: { $0.bounds.minX >= right - 8 && continuation.intersects($0.bounds) }) else { return nil }
-                    region.continuation = (nextPage, continuation.insetBy(dx: -2, dy: -2).intersection(next.crop))
+                    region.continuations.append((next.page, continuation.insetBy(dx: -2, dy: -2).intersection(next.crop)))
                     text = combined
                 }
             }
@@ -429,7 +413,7 @@ enum PDFReferencePreview {
             return region
         }
 
-        func footnote(number: String, near point: CGPoint, on page: PDFPage) -> CGRect? {
+        func footnote(number: String, near point: CGPoint) -> CGRect? {
             let marker = #"^\s*(\d+|[*†‡§¶])(?:[.)])?(?=\s|\p{L}|$)"#
             guard let pattern = try? NSRegularExpression(pattern: marker) else { return nil }
             func identity(_ text: String) -> String? {
@@ -496,10 +480,6 @@ enum PDFReferencePreview {
             let aligned = candidates.filter { abs($0.bounds.minX - left) <= max(3, preceding.fontSize * 0.5) }
             guard let anchor = aligned.first else { return nil }
             return sectionColumn(near: anchor.bounds)
-        }
-
-        func flowRows(in column: CGRect) -> [Row] {
-            flowBody(rows(in: column))
         }
 
         func flowBody(_ candidates: [Row]) -> [Row] {
@@ -569,16 +549,16 @@ enum PDFReferencePreview {
         }
 
         // shortcut: Compact columns need explicit style boundaries; unstyled or longer flows need richer layout metadata.
-        func columnarList(after headings: CGRect, title: AppText?, on page: PDFPage) -> Region? {
+        func columnarList(after headings: CGRect, title: AppText?) -> Region? {
             let body = rows(in: crop).filter { $0.bounds.maxY < headings.minY }
-            guard body.count >= 3, body.prefix(3).allSatisfy({ $0.parts == 2 }),
+            guard body.count >= 3, body.prefix(3).allSatisfy({ $0.indices.count == 2 }),
                   let first = body.first, headings.minY - first.bounds.maxY <= 36 else { return nil }
             let starts = lines.filter { $0.bounds.intersects(first.bounds) }
             guard starts.count == 2, starts[1].bounds.minX - starts[0].bounds.minX > max(80, crop.width * 0.18),
                   emphasizedStart(starts[0].bounds), !emphasizedStart(starts[1].bounds) else { return nil }
-            func entries(_ layout: Layout, x: CGFloat, below top: CGFloat, allowsLabel: Bool) -> (lines: [PDFReferenceTextLayout.Line], endsGroup: Bool) {
+            func entries(_ layout: Layout, x: CGFloat, below top: CGFloat, allowsLabel: Bool) -> (lines: [PageLayout.Line], endsGroup: Bool) {
                 let candidates = layout.lines.filter { abs($0.bounds.minX - x) <= 3 && $0.bounds.maxY <= top }
-                var result: [PDFReferenceTextLayout.Line] = []
+                var result: [PageLayout.Line] = []
                 for line in candidates {
                     if !(result.isEmpty && allowsLabel), layout.emphasizedStart(line.bounds) {
                         return (result, !layout.isHeading(line.text))
@@ -592,7 +572,7 @@ enum PDFReferencePreview {
                 }
                 return (result, false)
             }
-            var columns: [[PDFReferenceTextLayout.Line]] = []
+            var columns: [[PageLayout.Line]] = []
             for start in starts {
                 let entry = entries(self, x: start.bounds.minX, below: headings.minY, allowsLabel: true)
                 guard !entry.endsGroup else { return nil }
@@ -601,18 +581,18 @@ enum PDFReferencePreview {
             guard columns.allSatisfy({ $0.count >= 3 }) else { return nil }
             var region = Region(bounds: headings.union(union(columns.flatMap { $0.map(\.bounds) })).insetBy(dx: -2, dy: -2).intersection(crop), title: title)
             if columns.allSatisfy({ $0.last!.bounds.minY < crop.minY + max(120, crop.height * 0.2) }),
-               let document = page.document, let nextPage = document.page(at: document.index(for: page) + 1) {
-                let following = Layout(page: nextPage, engine: engine)
+               let following = nextPage() {
                 let continuation = entries(following, x: starts[0].bounds.minX, below: following.crop.maxY, allowsLabel: false)
                 guard let first = continuation.lines.first, let last = continuation.lines.last,
                       first.bounds.minY > following.crop.maxY - max(120, following.crop.height * 0.2),
                       continuation.endsGroup || last.bounds.minY > following.crop.minY + max(120, following.crop.height * 0.2) else { return nil }
-                region.continuation = (nextPage, union(continuation.lines.map(\.bounds)).insetBy(dx: -2, dy: -2).intersection(following.crop))
+                let bounds = union(continuation.lines.map(\.bounds)).insetBy(dx: -2, dy: -2).intersection(following.crop)
+                region.continuations.append((following.page, bounds))
             }
             return region
         }
 
-        func section(number: String, near point: CGPoint, on page: PDFPage) -> Region? {
+        func section(number: String, near point: CGPoint) -> Region? {
             let pattern = #"^\s*(?:section\s+|appendix\s+|第)?"# + NSRegularExpression.escapedPattern(for: number) + #"(?![\dA-Za-z]|\.\d)(?:\s|[.:：]|节|章|$)"#
             guard let seed = matching(pattern, near: point) else { return nil }
             let column = sectionColumn(near: seed.bounds)
@@ -627,13 +607,14 @@ enum PDFReferencePreview {
             }
             let headings = union(rows[index...lastHeading].map(\.bounds))
             var region = Region(bounds: headings.insetBy(dx: -2, dy: -2).intersection(crop), title: .sectionPreview(number))
-            if let list = columnarList(after: headings, title: region.title, on: page) { return list }
+            if let list = columnarList(after: headings, title: region.title) { return list }
             let next = lastHeading + 1
             guard next < rows.count,
                   rows[lastHeading].bounds.minY - rows[next].bounds.maxY <= max(36, rows[lastHeading].bounds.height * 3) else { return region }
             if rows[next].text.range(of: #"(?i)^(?:table|tab\.?|表)\s*\d+\s*[.|:：]"#, options: .regularExpression) != nil,
                let caption = rows[next].text.range(of: #"\d+(?:\.\d+)*"#, options: .regularExpression),
-               let bounds = table(number: String(rows[next].text[caption]), near: CGPoint(x: rows[next].bounds.minX, y: rows[next].bounds.maxY)) {
+               let bounds = objects.object(kind: .table, number: String(rows[next].text[caption]),
+                                           near: CGPoint(x: rows[next].bounds.minX, y: rows[next].bounds.maxY))?.bounds {
                 return Region(bounds: headings.union(bounds).insetBy(dx: -2, dy: -2).intersection(crop), title: region.title)
             }
             guard !isHeading(rows[next].text) else { return region }
@@ -641,17 +622,18 @@ enum PDFReferencePreview {
             var lastIndex = range.upperBound
             if rows[lastIndex].text.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix(":") {
                 let introducer = rows[lastIndex]
+                // Measure indentation in the original column before admitting
+                // overhanging list labels. Formulas need not have list markers.
                 while lastIndex + 1 < rows.count,
                       rows[lastIndex + 1].bounds.minX > column.minX + 3,
                       rows[lastIndex].bounds.minY - rows[lastIndex + 1].bounds.maxY <= max(36, rows[lastIndex].bounds.height * 3),
                       !isHeading(rows[lastIndex + 1].text) {
                     lastIndex += 1
                 }
-                let legacyEnd = rows[lastIndex].bounds
+                let blockEnd = rows[lastIndex].bounds
                 rows = introducedRows(in: column, after: introducer, below: introducer.bounds.minY)
-                lastIndex = rows.firstIndex(where: { $0.bounds.intersects(legacyEnd) }) ?? lastIndex
-                if let start = rows.firstIndex(where: { $0.bounds == introducer.bounds }),
-                   let end = introducedList(from: start + 1, in: rows, left: column.minX) {
+                lastIndex = rows.firstIndex { $0.bounds.intersects(blockEnd) } ?? lastIndex
+                if let end = introducedList(from: range.upperBound + 1, in: rows, left: column.minX) {
                     lastIndex = max(lastIndex, end)
                 }
                 if lastIndex > range.upperBound, lastIndex + 1 < rows.count,
@@ -662,7 +644,7 @@ enum PDFReferencePreview {
             }
             let bounds = headings.union(union(rows[range.lowerBound...lastIndex].map(\.bounds)))
             region = Region(bounds: bounds.insetBy(dx: -2, dy: -2).intersection(crop), title: region.title)
-            var current = self, currentPage = page, currentColumn = column
+            var current = self, currentColumn = column
             var currentRows = rows, end = lastIndex
             while current.endsColumn(currentRows, at: end) {
                 let last = currentRows[end]
@@ -673,17 +655,15 @@ enum PDFReferencePreview {
                 if let right = current.flowColumn(after: currentColumn, matching: last) {
                     nextColumn = right
                 } else {
-                    guard let document = currentPage.document,
-                          let nextPage = document.page(at: document.index(for: currentPage) + 1) else { break }
-                    currentPage = nextPage
-                    current = Layout(page: nextPage, engine: engine)
+                    guard let following = current.nextPage() else { break }
+                    current = following
                     guard let left = current.flowColumn(matching: last) else { break }
                     nextColumn = left
                 }
-                var body = current.flowRows(in: nextColumn)
-                if introducesBlock {
-                    body = current.flowBody(current.introducedRows(in: nextColumn, after: last, below: current.crop.maxY))
-                } else {
+                var body = current.flowBody(introducesBlock
+                    ? current.introducedRows(in: nextColumn, after: last, below: current.crop.maxY)
+                    : current.rows(in: nextColumn))
+                if !introducesBlock {
                     // Floating graphics can precede the first paragraph in a reading column.
                     guard let start = body.firstIndex(where: {
                         $0.bounds.minX <= nextColumn.minX + max(12, last.fontSize * 2)
@@ -720,8 +700,7 @@ enum PDFReferencePreview {
                     }
                 }
                 let bounds = union(body[0...end].map(\.bounds)).insetBy(dx: -2, dy: -2).intersection(current.crop)
-                if region.continuation == nil { region.continuation = (currentPage, bounds) }
-                else { region.additionalFragments.append((currentPage, bounds)) }
+                region.continuations.append((current.page, bounds))
                 currentColumn = nextColumn
                 currentRows = body
             }
@@ -767,33 +746,23 @@ enum PDFReferencePreview {
             return union(parts.map(\.bounds))
         }
 
-        func table(number: String, near point: CGPoint) -> CGRect? {
-            objects.object(kind: .table, number: number, near: point)?.bounds
-        }
-
-        func tableRegion(number: String, near point: CGPoint, on page: PDFPage) -> Region? {
+        func tableRegion(number: String, near point: CGPoint) -> Region? {
             guard let object = objects.object(kind: .table, number: number, near: point) else { return nil }
             var region = Region(bounds: object.bounds.insetBy(dx: -2, dy: -2).intersection(crop), title: .tablePreview(number))
             let ownedRules = object.parts.flatMap(\.ruleIndices).map { rules[$0] }
                 .filter { $0.width >= 24 && $0.height <= 3 }
-            guard let reference = ownedRules.max(by: { $0.width < $1.width }),
-                  let document = page.document else { return region }
+            guard let reference = ownedRules.max(by: { $0.width < $1.width }) else { return region }
             let matching = ownedRules.filter { tableRule($0, matches: reference) }
             guard matching.count >= 2 else { return region }
             var frame = union(matching)
             // A small complete table at a page edge does not establish ownership of the next frame.
             guard frame.height >= crop.height * 0.5 else { return region }
             var previous = self
-            var index = document.index(for: page)
-            while frame.minY <= previous.crop.minY + previous.crop.height * 0.14, index + 1 < document.pageCount {
-                guard let nextPage = document.page(at: index + 1) else { break }
-                let next = Layout(page: nextPage, engine: engine)
-                guard let fragment = next.tableContinuation(number: number, matching: reference, after: previous) else { break }
-                if region.continuation == nil { region.continuation = (nextPage, fragment.bounds) }
-                else { region.additionalFragments.append((nextPage, fragment.bounds)) }
+            while frame.minY <= previous.crop.minY + previous.crop.height * 0.14, let next = previous.nextPage(),
+                  let fragment = next.tableContinuation(number: number, matching: reference, after: previous) {
+                region.continuations.append((next.page, fragment.bounds))
                 frame = fragment.frame
                 previous = next
-                index += 1
             }
             return region
         }
@@ -820,7 +789,7 @@ enum PDFReferencePreview {
                         && abs(($0.bounds.midY - previous.crop.maxY) - (line.bounds.midY - crop.maxY)) <= 2
                 }
             }) else { return nil }
-            let caption = related.filter { $0.bounds.midY < top.minY && tableCaption($0.text) }
+            let caption = related.filter { $0.bounds.midY < top.minY && objects.hasCaptionDelimiter($0.text) }
                 .map(\.bounds.maxY).max() ?? crop.minY
             let family = aligned.filter { $0.minY > caption }
             guard family.count >= 2 else { return nil }
@@ -833,13 +802,7 @@ enum PDFReferencePreview {
             return (bounds, frame)
         }
 
-        private func tableCaption(_ text: String) -> Bool {
-            text.range(of: #"(?i)^\s*(?:figure|fig\.?|table|tab\.?|algorithm|图|表|算法)\s*"#
-                       + PDFReferenceTextLayout.objectNumberPattern + #"\s*[:|：.](?!\d)"#,
-                       options: .regularExpression) != nil
-        }
-
-        func matching(_ pattern: String, near point: CGPoint) -> PDFReferenceTextLayout.Line? {
+        func matching(_ pattern: String, near point: CGPoint) -> PageLayout.Line? {
             lines.filter { $0.text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
                 .min { distance(point, $0.bounds) < distance(point, $1.bounds) }
         }

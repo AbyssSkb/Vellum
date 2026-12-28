@@ -145,7 +145,7 @@ struct PDFReferenceObjectOwnershipTests {
             ("External values", neighborX, 568, 10),
             ("External total", neighborX, 556, 10)
         ], ruleYs: [])
-        let lines = PDFReferenceTextLayout.lines(on: fixture.page)
+        let lines = PageLayoutEngine().layout(on: fixture.page).rows
         let first = try #require(lines.first { $0.text == title })
         let parts = PDFReferenceObjectLayout(lines: lines, rules: [], crop: fixture.page.bounds(for: .cropBox))
             .caption(startingAt: first.bounds, owner: CGRect(x: 72, y: 610, width: width, height: 80))
@@ -190,7 +190,7 @@ struct PDFReferenceObjectOwnershipTests {
     }
 
     private func resolved(_ fixture: Fixture, number: String, at point: CGPoint) throws -> PDFReferenceObjectLayout.Object {
-        try #require(PDFReferenceObjectLayout(lines: PDFReferenceTextLayout.lines(on: fixture.page),
+        try #require(PDFReferenceObjectLayout(lines: PageLayoutEngine().layout(on: fixture.page).rows,
                                              rules: fixture.rules, crop: fixture.page.bounds(for: .cropBox))
             .object(kind: .table, number: number, near: point))
     }

@@ -85,7 +85,7 @@ struct PDFEquationGroupPreviewTests {
     }
 
     private func resolvedRegion(_ fixture: Fixture) throws -> PDFReferencePreview.Region {
-        guard case .region(let region) = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) else {
+        guard let region = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: PageLayoutEngine()) else {
             Issue.record("The equation reference should resolve to its matching formula or group")
             throw MissingRegion()
         }

@@ -1,25 +1,10 @@
 @preconcurrency import PDFKit
 
-@MainActor
-enum PDFReferenceTextLayout {
-    static let objectNumberPattern = #"(?:(?:[A-Z]\.?)?\d+(?:\.\d+)*[a-z]?|[A-Z](?:\.\d+)*)(?![A-Za-z\p{N}])"#
-
-    struct Line {
-        let bounds: CGRect
-        let text: String
-        var fontSize: CGFloat = 0
-        var characters: [VisualLineCharacter] = []
-    }
-
-    static func lines(on page: PDFPage) -> [Line] {
-        PageLayoutEngine().layout(on: page).rows
-    }
-
-    static func extract(on page: PDFPage, text source: NSString, crop: CGRect) -> [Line] {
+extension PageLayout {
+    static func extract(on page: PDFPage, text source: NSString, count: Int, crop: CGRect) -> [Line] {
         guard source.length > 0 else { return [] }
         let text = source as String
         let attributed = page.attributedString
-        let count = page.numberOfCharacters
         var glyphs: [(range: NSRange, bounds: CGRect, alignment: CGRect, line: Int, fontSize: CGFloat)] = []
         var nativeOffset = 0
         var logicalLine = 0

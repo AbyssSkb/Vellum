@@ -6,6 +6,8 @@ import Testing
 @MainActor
 @Suite("Reference identity and missing coordinates")
 struct PDFReferenceIdentityTests {
+    private let engine = PageLayoutEngine()
+
     @Test(arguments: ["and", ",", "&"])
     func everyExplicitTableInASequenceRetainsItsIdentity(separator: String) throws {
         let fixture = try fixture(source: "Tables 2 \(separator) 3 compare the results.", linked: "3", name: "table.99", content: """
@@ -75,7 +77,7 @@ struct PDFReferenceIdentityTests {
         12 -16 Td (Another publication, 2021.) Tj ET
         """, point: CGPoint(x: CGFloat.infinity, y: CGFloat.infinity))
 
-        guard case .pageContext = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) else {
+        guard PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: engine) == nil else {
             Issue.record("Missing coordinates require a unique explicit identity")
             return
         }
@@ -153,7 +155,7 @@ struct PDFReferenceIdentityTests {
     }
 
     private func resolved(_ fixture: Fixture) throws -> PDFReferencePreview.Region {
-        guard case .region(let region) = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) else {
+        guard let region = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: engine) else {
             Issue.record("An explicit reference must produce its intended object crop")
             throw MissingRegion()
         }

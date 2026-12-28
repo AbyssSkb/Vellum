@@ -142,7 +142,7 @@ struct PDFTablePreviewBoundaryTests {
     }
 
     private func resolvedBounds(_ fixture: Fixture) throws -> CGRect {
-        guard case .region(let region) = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) else {
+        guard let region = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: PageLayoutEngine()) else {
             Issue.record("A table should resolve to a local content region")
             throw MissingRegion()
         }

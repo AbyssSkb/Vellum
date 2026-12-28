@@ -12,31 +12,8 @@ extension VellumPDFView {
             showNotification(AppUILanguage.saved().text(.referenceUnavailable), kind: .warning)
             return
         }
-        let crop: NSRect?
-        let fitsEntireCrop: Bool
-        let title: AppText?
-        let resolvedDestination: PDFDestination
-        let continuation: (page: PDFPage, bounds: CGRect)?
-        let additionalFragments: [(page: PDFPage, bounds: CGRect)]
-        switch PDFReferencePreview.resolve(for: annotation, destination: destination, engine: selectionController.cache) {
-        case .region(let region):
-            crop = region.bounds
-            fitsEntireCrop = true
-            title = region.title
-            resolvedDestination = region.destination ?? destination
-            continuation = region.continuation
-            additionalFragments = region.additionalFragments
-        case .pageContext:
-            crop = nil
-            fitsEntireCrop = false
-            title = nil
-            resolvedDestination = destination
-            continuation = nil
-            additionalFragments = []
-        }
-        guard let content = PDFReferenceContent(document: document, destination: resolvedDestination, crop: crop,
-                                                fitsEntireCrop: fitsEntireCrop, title: title,
-                                                continuation: continuation, additionalFragments: additionalFragments) else {
+        let region = PDFReferencePreview.resolve(for: annotation, destination: destination, engine: selectionController.cache)
+        guard let content = PDFReferenceContent(document: document, destination: destination, region: region) else {
             showNotification(AppUILanguage.saved().text(.referenceUnavailable), kind: .warning)
             return
         }
@@ -72,23 +49,20 @@ final class PDFReferenceContent {
     let title: AppText?
     private let continuationPages: [PDFPage]
 
-    init?(document: PDFDocument, destination: PDFDestination, crop: NSRect? = nil,
-          fitsEntireCrop: Bool = false, title: AppText? = nil,
-          continuation: (page: PDFPage, bounds: CGRect)? = nil,
-          additionalFragments: [(page: PDFPage, bounds: CGRect)] = []) {
-        guard let page = destination.page, page.document === document,
+    init?(document: PDFDocument, destination: PDFDestination, region: PDFReferencePreview.Region?) {
+        let resolved = region?.destination ?? destination
+        guard let page = resolved.page, page.document === document,
               document.index(for: page) != NSNotFound else { return nil }
         let previewDocument: PDFDocument
-        let continuations = continuation.map { [$0] } ?? []
-        let fragments = continuations + additionalFragments
-        if !fragments.isEmpty {
+        if let region, !region.continuations.isEmpty {
             let alignsFragments: Bool
-            switch title {
+            switch region.title {
             case .some(.sectionPreview), .some(.tablePreview): alignsFragments = true
             default: alignsFragments = false
             }
-            guard let crop, fragments.allSatisfy({ $0.page.document === document && document.index(for: $0.page) != NSNotFound }),
-                  let combined = Self.combinedDocument(fragments: [(page, crop)] + fragments, alignsFragments: alignsFragments) else { return nil }
+            guard region.continuations.allSatisfy({ $0.page.document === document && document.index(for: $0.page) != NSNotFound }),
+                  let combined = Self.combinedDocument(fragments: [(page, region.bounds)] + region.continuations,
+                                                       alignsFragments: alignsFragments) else { return nil }
             previewDocument = combined
         } else {
             guard let data = page.dataRepresentation,
@@ -96,8 +70,8 @@ final class PDFReferenceContent {
                   let copy = independent.page(at: 0) else { return nil }
             let bounds = page.bounds(for: .cropBox)
             guard !bounds.isEmpty else { return nil }
-            if let crop {
-                let visible = crop.intersection(bounds)
+            if let region {
+                let visible = region.bounds.intersection(bounds)
                 guard !visible.isEmpty else { return nil }
                 // PDFPage.copy() shares its CGPDFPage; cropping requires an independent document.
                 copy.setBounds(visible, for: .cropBox)
@@ -107,11 +81,11 @@ final class PDFReferenceContent {
         guard let copy = previewDocument.page(at: 0) else { return nil }
         sourceDocument = document
         sourcePage = page
-        continuationPages = fragments.map(\.page)
-        self.fitsEntireCrop = fitsEntireCrop
-        self.title = title
+        continuationPages = region?.continuations.map(\.page) ?? []
+        fitsEntireCrop = region != nil
+        title = region?.title
         pageNumber = document.index(for: page) + 1
-        self.destination = PDFDestination(page: page, at: Self.normalizedPoint(destination.point, on: page))
+        self.destination = PDFDestination(page: page, at: Self.normalizedPoint(resolved.point, on: page))
         displayPage = copy
         displayDocument = previewDocument
     }

@@ -5,6 +5,8 @@ import Testing
 @MainActor
 @Suite("PDF figure caption ownership")
 struct PDFFigureOwnershipTests {
+    private let engine = PageLayoutEngine()
+
     @Test
     func aBodyMentionBesideTheGraphicCannotReplaceItsCaption() throws {
         let document = try fixture(content: """
@@ -14,8 +16,8 @@ struct PDFFigureOwnershipTests {
             BT /F1 12 Tf 60 350 Td (Unrelated body after the caption.) Tj ET
             """, graphic: CGRect(x: 60, y: 452, width: 440, height: 198))
         let page = try #require(document.page(at: 0))
-        let crop = try #require(PDFFigurePreview.crop(number: "2", destination:
-            PDFDestination(page: page, at: CGPoint(x: 60, y: 650))))
+        let crop = try #require(PDFFigurePreview.preview(number: "2", destination:
+            PDFDestination(page: page, at: CGPoint(x: 60, y: 650)), engine: engine)).bounds
 
         #expect(crop.contains(try bounds("Figure 2: Complete comparison.", page: page)))
         #expect(crop.contains(try bounds("The caption continues here.", page: page)))
@@ -30,8 +32,8 @@ struct PDFFigureOwnershipTests {
             BT /F1 12 Tf 60 408 Td (   Figure 2: Complete comparison.) Tj ET
             """, graphic: CGRect(x: 60, y: 452, width: 440, height: 198))
         let page = try #require(document.page(at: 0))
-        let crop = try #require(PDFFigurePreview.crop(number: "2", destination:
-            PDFDestination(page: page, at: CGPoint(x: 60, y: 650))))
+        let crop = try #require(PDFFigurePreview.preview(number: "2", destination:
+            PDFDestination(page: page, at: CGPoint(x: 60, y: 650)), engine: engine)).bounds
 
         #expect(crop.contains(try bounds("Figure 2: Complete comparison.", page: page)))
     }
@@ -46,8 +48,8 @@ struct PDFFigureOwnershipTests {
             BT /F1 12 Tf 60 375 Td (More unrelated prose follows.) Tj ET
             """, graphic: CGRect(x: 60, y: 452, width: 440, height: 198))
         let page = try #require(document.page(at: 0))
-        let crop = try #require(PDFFigurePreview.crop(number: "2", destination:
-            PDFDestination(page: page, at: CGPoint(x: 60, y: 650))))
+        let crop = try #require(PDFFigurePreview.preview(number: "2", destination:
+            PDFDestination(page: page, at: CGPoint(x: 60, y: 650)), engine: engine)).bounds
 
         #expect(crop.contains(try bounds("The final caption line stays visible.", page: page)))
         #expect(!crop.intersects(try bounds("Unrelated prose in the first column.", page: page)))

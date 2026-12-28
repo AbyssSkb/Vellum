@@ -6,6 +6,8 @@ import Testing
 @MainActor
 @Suite("PDF reference preview resolver")
 struct PDFReferencePreviewResolverTests {
+    private let engine = PageLayoutEngine()
+
     @Test(arguments: [true, false])
     func textTablesIncludeTheirCaptionAndCellsWithoutTheAdjacentColumn(captionAbove: Bool) throws {
         let captionY: CGFloat = captionAbove ? 630 : 516
@@ -246,7 +248,7 @@ struct PDFReferencePreviewResolverTests {
     func aNamedSectionWhoseHeadingIsOnAnotherPageKeepsPageContext() throws {
         let fixture = try makeNamedFixture(name: "subsection.2.2", action: true, hasHeading: false)
 
-        guard case .pageContext = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) else {
+        guard PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: engine) == nil else {
             Issue.record("A section anchor before a page break must not crop the preceding paragraph")
             return
         }
@@ -329,7 +331,7 @@ struct PDFReferencePreviewResolverTests {
         fixture.document.insert(nextPage, at: 2)
 
         let region = try resolvedRegion(fixture)
-        let continuation = try #require(region.continuation)
+        let continuation = try #require(region.continuations.first)
 
         #expect(continuation.page === nextPage)
         #expect(continuation.bounds.contains(try textBounds("Transformer blocks and their complete result.", on: nextPage)))
@@ -433,7 +435,7 @@ struct PDFReferencePreviewResolverTests {
             ("Its continuation does not contain the target.", NSPoint(x: 72, y: 576))
         ], point: CGPoint(x: 72, y: 612))
 
-        guard case .pageContext = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) else {
+        guard PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: engine) == nil else {
             Issue.record("An unclassified numbered object must not preview an arbitrary paragraph")
             return
         }
@@ -499,7 +501,7 @@ struct PDFReferencePreviewResolverTests {
         let fixture = try makeFixture(source: "See the discussion.", linked: "discussion", lines: lines,
                                       point: CGPoint(x: 300, y: 650))
 
-        guard case .pageContext = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) else {
+        guard PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: engine) == nil else {
             Issue.record("A target without local text should retain its page context")
             return
         }
@@ -509,7 +511,7 @@ struct PDFReferencePreviewResolverTests {
     func aFigureTargetWithoutATextLayerKeepsItsPageContext() throws {
         let fixture = try makeFixture(source: "See Figure 1.", linked: "1", lines: [], point: CGPoint(x: 300, y: 650))
 
-        guard case .pageContext = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) else {
+        guard PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: engine) == nil else {
             Issue.record("A page without a text layer should remain previewable")
             return
         }
@@ -522,7 +524,7 @@ struct PDFReferencePreviewResolverTests {
             ("It is not the named target.", NSPoint(x: 72, y: 576))
         ], point: CGPoint(x: 100, y: 612))
 
-        guard case .pageContext = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) else {
+        guard PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: engine) == nil else {
             Issue.record("An uncertain boundary should retain target page context instead of blocking preview or cropping unrelated text")
             return
         }
@@ -579,7 +581,7 @@ struct PDFReferencePreviewResolverTests {
     }
 
     private func resolvedRegion(_ fixture: Fixture) throws -> PDFReferencePreview.Region {
-        guard case .region(let region) = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) else {
+        guard let region = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: engine) else {
             Issue.record("The reference should resolve to a local content region")
             throw MissingRegion()
         }

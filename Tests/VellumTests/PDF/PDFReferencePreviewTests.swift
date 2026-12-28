@@ -142,8 +142,8 @@ struct PDFReferencePreviewTests {
         let continuation = try #require(document.page(at: 2))
         let destination = PDFDestination(page: target, at: NSPoint(x: 100, y: 430))
         let content = try #require(PDFReferenceContent(document: document, destination: destination,
-            crop: NSRect(x: 72, y: 350, width: 460, height: 100), fitsEntireCrop: true,
-            continuation: (continuation, NSRect(x: 72, y: 600, width: 460, height: 100))))
+            region: .init(bounds: NSRect(x: 72, y: 350, width: 460, height: 100),
+                          continuations: [(continuation, NSRect(x: 72, y: 600, width: 460, height: 100))])))
         let controller = PDFReferenceController(reader: reader)
         reader.overlays.referenceController = controller
         let before = try #require(reader.snapshot())
@@ -198,7 +198,7 @@ struct PDFReferencePreviewTests {
         }
         let content = try #require(PDFReferenceContent(document: document,
             destination: PDFDestination(page: page, at: NSPoint(x: 72, y: 700)),
-            crop: crop, fitsEntireCrop: true, title: title))
+            region: .init(bounds: crop, title: title)))
         let controller = PDFReferenceController(reader: reader)
         reader.overlays.referenceController = controller
         controller.show(content, sourceRect: nil)
@@ -241,7 +241,7 @@ struct PDFReferencePreviewTests {
         }
         let content = try #require(PDFReferenceContent(document: document,
             destination: PDFDestination(page: page, at: NSPoint(x: 120, y: 350)),
-            crop: crop, fitsEntireCrop: crop != nil))
+            region: crop.map { .init(bounds: $0) }))
         let controller = PDFReferenceController(reader: reader)
         reader.overlays.referenceController = controller
         let sourcePosition = try #require(reader.snapshot())

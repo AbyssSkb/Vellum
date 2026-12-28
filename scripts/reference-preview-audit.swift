@@ -1,6 +1,7 @@
 import AppKit
 import PDFKit
 import CryptoKit
+@testable import VellumCore
 
 @main
 @MainActor
@@ -53,7 +54,7 @@ enum ReferencePreviewAudit {
                 }
             }
             return (index, CGRect(x: values[0], y: values[1], width: values[2] - values[0], height: values[3] - values[1]).standardized,
-                    internalLink, destination.flatMap(rawDestination))
+                    internalLink, destination.flatMap { rawDestination($0) })
         }
     }
 
@@ -102,8 +103,8 @@ enum ReferencePreviewAudit {
             let units = (0..<string.length).map { string.character(at: $0) }
             return String(decoding: units, as: UTF16.self)
         }
-        if let array = value as? [Any] { return array.map(jsonSafe) }
-        if let object = value as? [String: Any] { return object.mapValues(jsonSafe) }
+        if let array = value as? [Any] { return array.map { jsonSafe($0) } }
+        if let object = value as? [String: Any] { return object.mapValues { jsonSafe($0) } }
         return value
     }
 
@@ -116,6 +117,7 @@ enum ReferencePreviewAudit {
         for directory in ["crops", "source-pages"] { try fm.createDirectory(at: output.appendingPathComponent(directory), withIntermediateDirectories: true) }
         guard let document = PDFDocument(url: source) else { fatalError("Cannot open PDF: \(source.path)") }
         let start = Date()
+        let engine = PageLayoutEngine()
         var rows: [[String: Any]] = [], pages: [[String: Any]] = []
         var cache: [String: String] = [:]
         var externalLinks = 0, rawCount = 0
@@ -159,38 +161,27 @@ enum ReferencePreviewAudit {
                         if let destination = PDFLinkNavigation.previewDestination(for: annotation, in: document), let target = destination.page {
                             row["targetPage"] = document.index(for: target) + 1
                             row["destinationPoint"] = point(destination.point)
-                            var crop: CGRect?, continuation: (page: PDFPage, bounds: CGRect)?, title: AppText?
-                            var additional: [(page: PDFPage, bounds: CGRect)] = []
-                            var resolved = destination
-                            var entire = false
-                            switch PDFReferencePreview.resolve(for: annotation, destination: destination) {
-                            case .region(let region):
-                                crop = region.bounds; continuation = region.continuation; title = region.title
-                                #if AUDIT_ADDITIONAL_FRAGMENTS
-                                additional = region.additionalFragments
-                                #endif
-                                resolved = region.destination ?? destination; entire = true
-                                row["resolution"] = "region"
-                            case .pageContext: row["resolution"] = "pageContext"
-                            }
+                            let region = PDFReferencePreview.resolve(for: annotation, destination: destination, engine: engine)
+                            let resolved = region?.destination ?? destination
                             let page = resolved.page ?? target
+                            let title = region?.title?.localized(in: .english) ?? ""
                             var fragments: [[String: Any]] = [["page": document.index(for: page) + 1,
-                                "bounds": rect(crop ?? page.bounds(for: .cropBox))]]
-                            if let continuation { fragments.append(["page": document.index(for: continuation.page) + 1, "bounds": rect(continuation.bounds)]) }
-                            fragments += additional.map { ["page": document.index(for: $0.page) + 1, "bounds": rect($0.bounds)] }
-                            row["fragments"] = fragments; row["title"] = title?.description ?? ""
+                                "bounds": rect(region?.bounds ?? page.bounds(for: .cropBox))]]
+                            if let region {
+                                for fragment in region.continuations {
+                                    fragments.append(["page": document.index(for: fragment.page) + 1, "bounds": rect(fragment.bounds)])
+                                }
+                            }
+                            row["resolution"] = region == nil ? "pageContext" : "region"
+                            row["fragments"] = fragments
+                            row["title"] = title
                             row["resolvedPage"] = document.index(for: page) + 1
                             row["resolvedDestinationPoint"] = point(resolved.point)
-                            #if AUDIT_ADDITIONAL_FRAGMENTS
-                            let content = PDFReferenceContent(document: document, destination: resolved, crop: crop,
-                                fitsEntireCrop: entire, title: title, continuation: continuation, additionalFragments: additional)
-                            #else
-                            let content = PDFReferenceContent(document: document, destination: resolved, crop: crop,
-                                fitsEntireCrop: entire, title: title, continuation: continuation)
-                            #endif
-                            if let content {
+                            if let content = PDFReferenceContent(document: document, destination: destination, region: region) {
                                 row["contentDestinationPoint"] = point(content.destination.point)
-                                let keyData = try JSONSerialization.data(withJSONObject: ["fragments": fragments, "title": title?.description ?? "", "entire": entire], options: [.sortedKeys])
+                                let keyData = try JSONSerialization.data(withJSONObject: [
+                                    "fragments": fragments, "title": title, "entire": content.fitsEntireCrop
+                                ], options: [.sortedKeys])
                                 let key = SHA256.hash(data: keyData).map { String(format: "%02x", $0) }.joined()
                                 let file = "crops/\(id).png"
                                 if let previous = cache[key] {
@@ -209,7 +200,7 @@ enum ReferencePreviewAudit {
                     rows.append(row)
                 }
                 print("\(source.lastPathComponent) page \(pageIndex + 1)/\(document.pageCount): \(links.count) internal")
-                fflush(stdout)
+                fflush(nil)
             }
         }
         // Do not attach a quality grade here: rendering is coverage, not correctness.

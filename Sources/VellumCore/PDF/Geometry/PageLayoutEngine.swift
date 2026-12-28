@@ -32,6 +32,7 @@ final class PageLayoutEngine {
     }
 
     func extending(_ pages: Range<Int>, direction: Int, in document: PDFDocument) -> Range<Int>? {
+        prepare(document)
         var index = direction > 0 ? pages.upperBound : pages.lowerBound - 1
         while (0..<document.pageCount).contains(index) {
             if length(of: index, in: document) > 0 {
@@ -83,7 +84,7 @@ final class PageLayoutEngine {
 
     private func entry(on page: PDFPage, index: Int) -> Entry {
         let key = NSNumber(value: index)
-        if let cached = pages.object(forKey: key), cached.identity == ObjectIdentifier(page) {
+        if let cached = pages.object(forKey: key), cached.page === page {
             return cached
         }
         let entry = Entry(page: page)
@@ -112,12 +113,12 @@ final class PageLayoutEngine {
     }
 
     private final class Entry {
-        let identity: ObjectIdentifier
+        weak var page: PDFPage?
         let text: NSString?
         var layout: PageLayout?
 
         init(page: PDFPage) {
-            identity = ObjectIdentifier(page)
+            self.page = page
             text = page.string as NSString?
         }
     }

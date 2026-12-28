@@ -6,6 +6,8 @@ import Testing
 @Suite(.serialized)
 @MainActor
 struct PDFStructuredSectionPreviewTests {
+    private let engine = PageLayoutEngine()
+
     @Test(arguments: [false, true])
     func aColonIntroducesACompleteFormattedListAcrossAPageBreak(colonBeforeBreak: Bool) throws {
         let first = [
@@ -24,7 +26,7 @@ struct PDFStructuredSectionPreviewTests {
         ]
         let fixture = try fixture(source: "See Section 2.", linked: "2", pages: [first, next], point: CGPoint(x: 72, y: 145))
         let region = try resolved(fixture)
-        let continuation = try #require(region.continuation)
+        let continuation = try #require(region.continuations.first)
         let nextPage = try #require(fixture.document.page(at: 2))
 
         #expect(continuation.page === nextPage)
@@ -74,7 +76,7 @@ struct PDFStructuredSectionPreviewTests {
             ("Its continuation belongs in the next column.", 480, 684, false)
         ]], point: CGPoint(x: 72, y: 145))
         let region = try resolved(fixture)
-        let continuation = try #require(region.continuation)
+        let continuation = try #require(region.continuations.first)
         let page = try #require(fixture.document.page(at: 2))
         let hanging = try bounds(longItem, on: page)
 
@@ -102,7 +104,7 @@ struct PDFStructuredSectionPreviewTests {
             ("The new section must remain outside.", 72, 620, false)
         ]], point: CGPoint(x: 72, y: 145))
         let region = try resolved(fixture)
-        let continuation = try #require(region.continuation)
+        let continuation = try #require(region.continuations.first)
         let page = try #require(fixture.document.page(at: 2))
 
         #expect(continuation.bounds.contains(try bounds("First category", on: page)))
@@ -211,7 +213,7 @@ struct PDFStructuredSectionPreviewTests {
             ("Annotation contributor", 72, 604, false)
         ]], point: CGPoint(x: 72, y: 202))
         let region = try resolved(fixture)
-        let continuation = try #require(region.continuation)
+        let continuation = try #require(region.continuations.first)
         let nextPage = try #require(fixture.document.page(at: 2))
 
         #expect(continuation.page === nextPage)
@@ -302,7 +304,7 @@ struct PDFStructuredSectionPreviewTests {
             ("x = y + z", 72, 700, false), ("(1)", 260, 700, false)
         ]], point: CGPoint(x: 72, y: 715))
 
-        guard case .pageContext = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) else {
+        guard PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: engine) == nil else {
             Issue.record("A suffixed equation must not select a different, unsuffixed equation")
             return
         }
@@ -317,7 +319,7 @@ struct PDFStructuredSectionPreviewTests {
             ("Its continuation stays together.", 72, 660, false)
         ]], point: CGPoint(x: 72, y: 715))
 
-        if case .region(let region) = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) {
+        if let region = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: engine) {
             #expect(region.title == nil)
         }
     }
@@ -329,7 +331,7 @@ struct PDFStructuredSectionPreviewTests {
             ("Its continuation must not be mistaken for a target.", 72, 684, false)
         ]], point: CGPoint(x: 72, y: 715))
 
-        guard case .pageContext = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) else {
+        guard PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: engine) == nil else {
             Issue.record("A separate sentence must not inherit the preceding range's target kind")
             return
         }
@@ -370,7 +372,7 @@ struct PDFStructuredSectionPreviewTests {
     }
 
     private func resolved(_ fixture: Fixture) throws -> PDFReferencePreview.Region {
-        guard case .region(let region) = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination) else {
+        guard let region = PDFReferencePreview.resolve(for: fixture.annotation, destination: fixture.destination, engine: engine) else {
             Issue.record("A structured target should resolve to its complete local object")
             throw MissingRegion()
         }
