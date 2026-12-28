@@ -28,7 +28,7 @@ struct BundledReleaseNotesTests {
         let suite = try TestPreferences()
         defer { suite.cleanup() }
         let index = SettingsSearchIndex(preferences: SettingsPreferences(defaults: suite.defaults),
-                                        language: .chinese, bundle: bundle)
+                                        bindings: ReaderKeyBindings(), language: .chinese, bundle: bundle)
         #expect(index.matches("change 12.").map(\.id) == [SettingsDestination(page: .about, anchor: .releaseNotes)])
         #expect(index.matches("Obsolete").isEmpty)
     }

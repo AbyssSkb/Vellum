@@ -2,6 +2,23 @@ import AppKit
 import UniformTypeIdentifiers
 
 extension SettingsNavigation {
+    private func dictionariesChanged(_ urls: [URL]) {
+        AppPreferences.setDictionaryLocations(urls, in: preferences.defaults)
+        DictionaryPopoverView.reusable = nil
+        refresh()
+    }
+
+    @discardableResult
+    func moveDictionary(_ url: URL, by offset: Int) -> Bool {
+        var locations = AppPreferences.dictionaryLocations(in: preferences.defaults)
+        guard let index = locations.firstIndex(of: url), offset != 0,
+              offset >= -index, offset < locations.count - index else { return false }
+        locations.remove(at: index)
+        locations.insert(url, at: index + offset)
+        dictionariesChanged(locations)
+        return true
+    }
+
     func chooseDictionaries() {
         guard let window else { return }
         let panel = NSOpenPanel()

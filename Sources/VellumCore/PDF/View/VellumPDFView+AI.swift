@@ -75,7 +75,7 @@ extension VellumPDFView {
         hoverKey: String
     ) {
         let model = AIExplanationPopoverModel(
-            title: AppUILanguage.saved().text(.aiSavedExplanation),
+            title: readerLanguage.text(.aiSavedExplanation),
             text: explanation,
             initialHeight: AIExplanationPopoverMetrics.estimatedHoverHeight(for: explanation),
             pronunciationSpeechText: pronunciationSpeechText(for: annotation, explanation: explanation)

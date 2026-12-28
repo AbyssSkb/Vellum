@@ -59,7 +59,7 @@ struct EmptyReader: View {
             }
 
             Button {
-                appState.openPanel(mode: AppPreferences.defaultPDFOpenMode())
+                appState.openPanel()
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "folder")

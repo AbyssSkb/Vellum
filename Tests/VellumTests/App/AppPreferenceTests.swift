@@ -11,15 +11,18 @@ struct AppPreferenceTests {
         let defaults = preferences.defaults
         let first = URL(fileURLWithPath: "/tmp/first.mdx")
         let second = URL(fileURLWithPath: "/tmp/second.mdx")
-        defaults.set(first.path, forKey: AppPreferenceKeys.dictionaryPath)
+        defaults.set(first.path, forKey: "VellumDictionaryPath")
+        AppPreferences.importPreviousSettings(in: defaults)
         #expect(AppPreferences.dictionaryLocations(in: defaults) == [first])
+        #expect(defaults.object(forKey: "VellumDictionaryPath") == nil)
         AppPreferences.setDictionaryLocations([second, first, second], in: defaults)
         #expect(AppPreferences.dictionaryLocations(in: defaults) == [second, first])
-        #expect(AppPreferences.dictionaryLocation(in: defaults) == second)
         AppPreferences.setDictionaryLocations([], in: defaults)
+        defaults.set(first.path, forKey: "VellumDictionaryPath")
+        AppPreferences.importPreviousSettings(in: defaults)
         #expect(AppPreferences.dictionaryLocations(in: defaults).isEmpty)
-        #expect(defaults.string(forKey: AppPreferenceKeys.dictionaryPath) == first.path)
         defaults.set("{invalid", forKey: AppPreferenceKeys.dictionaryPaths)
+        AppPreferences.importPreviousSettings(in: defaults)
         #expect(AppPreferences.dictionaryLocations(in: defaults).isEmpty)
         #expect(defaults.string(forKey: AppPreferenceKeys.dictionaryPaths) == "{invalid")
     }
@@ -30,11 +33,10 @@ struct AppPreferenceTests {
         defer { preferences.cleanup() }
         let defaults = preferences.defaults
 
-        #expect(DefaultPDFOpenModePreference.saved(in: defaults) == .currentTab)
         #expect(AppPreferences.defaultPDFOpenMode(in: defaults) == .currentTab)
-
-        defaults.set(DefaultPDFOpenModePreference.newTabs.rawValue, forKey: AppPreferenceKeys.defaultPDFOpenMode)
-        #expect(DefaultPDFOpenModePreference.saved(in: defaults) == .newTabs)
+        defaults.set("unknown", forKey: AppPreferenceKeys.defaultPDFOpenMode)
+        #expect(AppPreferences.defaultPDFOpenMode(in: defaults) == .currentTab)
+        defaults.set(PDFOpenMode.newTabs.rawValue, forKey: AppPreferenceKeys.defaultPDFOpenMode)
         #expect(AppPreferences.defaultPDFOpenMode(in: defaults) == .newTabs)
     }
 
@@ -60,10 +62,10 @@ struct AppPreferenceTests {
         let defaults = preferences.defaults
 
         #expect(AppPreferences.aiExplanationAutoPronunciationAccent(in: defaults) == .american)
-        #expect(AIPronunciationAccentPreference.american.languageCode == "en-US")
-        #expect(AIPronunciationAccentPreference.british.languageCode == "en-GB")
+        #expect(PronunciationAccent.american.languageCode == "en-US")
+        #expect(PronunciationAccent.british.languageCode == "en-GB")
 
-        defaults.set(AIPronunciationAccentPreference.british.rawValue, forKey: AppPreferenceKeys.aiExplanationAutoPronunciationAccent)
+        defaults.set(PronunciationAccent.british.rawValue, forKey: AppPreferenceKeys.aiExplanationAutoPronunciationAccent)
         #expect(AppPreferences.aiExplanationAutoPronunciationAccent(in: defaults) == .british)
 
         defaults.set("australian", forKey: AppPreferenceKeys.aiExplanationAutoPronunciationAccent)
@@ -77,30 +79,39 @@ struct AppPreferenceTests {
         let defaults = preferences.defaults
 
         #expect(AppPreferences.automaticallyChecksForUpdates(in: defaults))
-        #expect(AppPreferences.doubleClickTranslatesSelection(in: defaults))
+        #expect(AppPreferences.doubleClickAction(in: defaults) == .none)
         #expect(!AppPreferences.automaticallyPronouncesAIExplanation(in: defaults))
         #expect(!AppPreferences.restoresPreviousTabs(in: defaults))
     }
 
     @Test
-    func doubleClickActionPreservesExplicitLegacyPreference() throws {
+    func invalidPreferencesCannotEnableAutomaticFileAccessOrSpeech() throws {
         let preferences = try TestPreferences()
         defer { preferences.cleanup() }
         let defaults = preferences.defaults
+        defaults.set("yes", forKey: AppPreferenceKeys.restorePreviousTabs)
+        defaults.set("yes", forKey: AppPreferenceKeys.aiExplanationAutoPronunciationEnabled)
 
-        #expect(AppPreferences.doubleClickAction(in: defaults) == .none)
-        defaults.set(true, forKey: AppPreferenceKeys.doubleClickTranslatesSelection)
-        #expect(AppPreferences.doubleClickAction(in: defaults) == .ai)
-        defaults.set(false, forKey: AppPreferenceKeys.doubleClickTranslatesSelection)
-        #expect(AppPreferences.doubleClickAction(in: defaults) == .none)
+        #expect(!AppPreferences.restoresPreviousTabs(in: defaults))
+        #expect(!AppPreferences.automaticallyPronouncesAIExplanation(in: defaults))
+    }
+
+    @Test(arguments: [true, false])
+    func doubleClickImportKeepsExplicitChoicesAndDoesNotOverrideNewSettings(enabled: Bool) throws {
+        let preferences = try TestPreferences()
+        defer { preferences.cleanup() }
+        let defaults = preferences.defaults
+        let key = "VellumDoubleClickTranslatesSelection"
+        defaults.set(enabled, forKey: key)
+        AppPreferences.importPreviousSettings(in: defaults)
+        #expect(AppPreferences.doubleClickAction(in: defaults) == (enabled ? .ai : .none))
+        #expect(defaults.object(forKey: key) == nil)
 
         defaults.set(DoubleClickActionPreference.dictionary.rawValue, forKey: AppPreferenceKeys.doubleClickAction)
+        defaults.set(!enabled, forKey: key)
+        AppPreferences.importPreviousSettings(in: defaults)
         #expect(AppPreferences.doubleClickAction(in: defaults) == .dictionary)
-        defaults.set(DoubleClickActionPreference.ai.rawValue, forKey: AppPreferenceKeys.doubleClickAction)
-        #expect(AppPreferences.doubleClickAction(in: defaults) == .ai)
         defaults.set("invalid", forKey: AppPreferenceKeys.doubleClickAction)
-        #expect(AppPreferences.doubleClickAction(in: defaults) == .none)
-        defaults.removeObject(forKey: AppPreferenceKeys.doubleClickTranslatesSelection)
         #expect(AppPreferences.doubleClickAction(in: defaults) == .none)
     }
 
@@ -113,7 +124,7 @@ struct AppPreferenceTests {
         #expect(AppPreferences.automaticallyPronouncesDictionary(in: defaults))
         #expect(AppPreferences.dictionaryPronunciationAccent(in: defaults) == .american)
         defaults.set(false, forKey: AppPreferenceKeys.dictionaryAutoPronunciationEnabled)
-        defaults.set(AIPronunciationAccentPreference.british.rawValue, forKey: AppPreferenceKeys.dictionaryPronunciationAccent)
+        defaults.set(PronunciationAccent.british.rawValue, forKey: AppPreferenceKeys.dictionaryPronunciationAccent)
         #expect(!AppPreferences.automaticallyPronouncesDictionary(in: defaults))
         #expect(AppPreferences.dictionaryPronunciationAccent(in: defaults) == .british)
         defaults.set("invalid", forKey: AppPreferenceKeys.dictionaryPronunciationAccent)
@@ -127,13 +138,12 @@ struct AppPreferenceTests {
         let defaults = preferences.defaults
         let home = FileManager.default.homeDirectoryForCurrentUser
 
-        #expect(AppPreferences.dictionaryLocation(in: defaults) == nil)
-        defaults.set("~/Dictionaries/example.mdx", forKey: AppPreferenceKeys.dictionaryPath)
-        #expect(AppPreferences.dictionaryLocation(in: defaults)?.path == home.appendingPathComponent("Dictionaries/example.mdx").path)
-        defaults.set("/tmp/dictionary/example.mdx", forKey: AppPreferenceKeys.dictionaryPath)
-        #expect(AppPreferences.dictionaryLocation(in: defaults)?.path == "/tmp/dictionary/example.mdx")
-        defaults.set("", forKey: AppPreferenceKeys.dictionaryPath)
-        #expect(AppPreferences.dictionaryLocation(in: defaults) == nil)
+        #expect(AppPreferences.dictionaryLocations(in: defaults).isEmpty)
+        defaults.set(#"["~/Dictionaries/example.mdx","","/tmp/dictionary/example.mdx"]"#,
+                     forKey: AppPreferenceKeys.dictionaryPaths)
+        #expect(AppPreferences.dictionaryLocations(in: defaults).map(\.path) == [
+            home.appendingPathComponent("Dictionaries/example.mdx").path, "/tmp/dictionary/example.mdx"
+        ])
     }
 
     @Test
@@ -146,19 +156,19 @@ struct AppPreferenceTests {
         #expect(AppUILanguage.systemDefault(preferredLanguages: ["en-US"]) == .english)
 
         defaults.set(AppUILanguage.chinese.rawValue, forKey: AppPreferenceKeys.appLanguage)
-        #expect(AppPreferences.appLanguage(in: defaults) == .chinese)
+        #expect(AppUILanguage.saved(in: defaults) == .chinese)
 
         defaults.set("fr", forKey: AppPreferenceKeys.appLanguage)
-        #expect(AppPreferences.appLanguage(in: defaults) == AppUILanguage.systemDefault())
+        #expect(AppUILanguage.saved(in: defaults) == AppUILanguage.systemDefault())
     }
 
     @Test
     func appLanguageLocalizesCommonInterfaceText() {
         #expect(AppUILanguage.english.text(.settings) == "Settings")
         #expect(AppUILanguage.chinese.text(.settings) == "设置")
-        #expect(DefaultPDFOpenModePreference.newTabs.title(language: .chinese) == "新标签页")
+        #expect(PDFOpenMode.newTabs.title(language: .chinese) == "新标签页")
         #expect(OpenFileZoomPreference.fitWidth.title(language: .chinese) == "适合宽度")
-        #expect(AIPronunciationAccentPreference.british.title(language: .chinese) == "英式")
+        #expect(PronunciationAccent.british.title(language: .chinese) == "英式")
         #expect(DoubleClickActionPreference.none.title(language: .english) == "Off")
         #expect(AppUILanguage.english.text(.dictionaryNotFound("test")).contains("test"))
         #expect(AppUILanguage.chinese.text(.dictionaryNoSelection) == "请先选中要查询的单词。")

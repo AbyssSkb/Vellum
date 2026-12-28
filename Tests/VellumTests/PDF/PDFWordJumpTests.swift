@@ -534,7 +534,7 @@ struct PDFWordJumpTests {
         case "escape": try send("\u{1b}", to: view)
         case "viewport": view.setFrameSize(NSSize(width: 700, height: 400)); view.layout()
         case "replacement":
-            view.showNotification("Another operation finished")
+            view.showNotification(ToastMessage("Another operation finished"))
             #expect(hint.superview != nil)
             view.cancelWordJump()
         default: view.cancelWordJump()

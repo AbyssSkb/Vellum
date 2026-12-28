@@ -5,8 +5,6 @@ enum AIExplanationError: LocalizedError {
     case missingModel
     case missingAPIKey
     case missingCodexExecutable
-    case noSelection
-    case noHighlightedText
     case emptyResponse
     case responseTruncated
     case streamEndedPrematurely
@@ -27,10 +25,6 @@ enum AIExplanationError: LocalizedError {
             return language.text(.aiMissingAPIKey)
         case .missingCodexExecutable:
             return language.text(.aiMissingCodexExecutable)
-        case .noSelection:
-            return language.text(.aiNoSelection)
-        case .noHighlightedText:
-            return language.text(.aiNoHighlightedText)
         case .emptyResponse:
             return language.text(.aiEmptyResponse)
         case .responseTruncated:

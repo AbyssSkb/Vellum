@@ -8,20 +8,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self?.prepareToTerminate() ?? true
     })
     private var settingsWindowController: SettingsWindowController?
-    private var checkForUpdatesObserver: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.appearance = NSAppearance(named: .darkAqua)
         UserDefaults.standard.set(false, forKey: "NSQuitAlwaysKeepsWindows")
-        checkForUpdatesObserver = NotificationCenter.default.addObserver(
-            forName: VellumAppNotification.checkForUpdatesRequested,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.checkForUpdates()
-            }
-        }
         updateChecker.start()
         DispatchQueue.main.async {
             self.closeDuplicateMainWindows()
@@ -69,15 +59,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sender.reply(toOpenOrPrint: .success)
     }
 
-    @objc func checkForUpdates() {
+    func checkForUpdates() {
         updateChecker.checkForUpdates()
     }
 
     func openSettings(page: SettingsPage? = nil) {
         if settingsWindowController == nil {
-            settingsWindowController = SettingsWindowController { [weak self] in
-                self?.settingsWindowController = nil
-            }
+            settingsWindowController = SettingsWindowController(
+                checkForUpdates: { [weak self] in self?.checkForUpdates() },
+                onClose: { [weak self] in self?.settingsWindowController = nil }
+            )
         }
         settingsWindowController?.show(page: page)
     }
@@ -89,12 +80,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         for window in mainWindows.dropFirst() {
             window.close()
-        }
-    }
-
-    deinit {
-        if let checkForUpdatesObserver {
-            NotificationCenter.default.removeObserver(checkForUpdatesObserver)
         }
     }
 }

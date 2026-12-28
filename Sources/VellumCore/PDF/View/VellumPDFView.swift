@@ -207,15 +207,15 @@ final class VellumPDFView: PDFView {
         guard let selectedText = selectionText ?? searchController?.activeSearchSelection.flatMap({
             selectionController.copyText(for: $0)
         })?.nilIfEmpty else {
-            showNotification(AppUILanguage.saved().text(.noTextToCopy), kind: .warning)
+            showNotification(.noTextToCopy, kind: .warning)
             return
         }
 
-        let result = NSPasteboard.general.copyText(selectedText, confirmation: .textCopied, language: .saved())
+        let result = NSPasteboard.general.copyText(selectedText, confirmation: .textCopied, language: readerLanguage)
         if result.kind == .success, selectionText != nil {
             clearTextSelectionForVimNavigation()
         }
-        VellumToast.show(result, in: window)
+        showNotification(result)
     }
 
     override func keyDown(with event: NSEvent) {
@@ -308,9 +308,8 @@ final class VellumPDFView: PDFView {
             menu.addItem(.separator())
         }
 
-        let language = AppUILanguage.saved()
         let chatItem = NSMenuItem(
-            title: language.text(.aiConversation),
+            title: readerLanguage.text(.aiConversation),
             action: #selector(openAIConversationFromContextMenu),
             keyEquivalent: "i"
         )

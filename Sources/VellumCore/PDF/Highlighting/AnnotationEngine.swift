@@ -127,7 +127,7 @@ final class AnnotationEngine {
             // Foundation is still building the inverse group. Resetting the
             // manager here would discard the group before it can be closed.
             undoManager.removeAllActions(withTarget: self)
-            state?.showNotification(AppUILanguage.saved().text(.annotationUndoConflict), kind: .warning)
+            state?.showNotification(.annotationUndoConflict, kind: .warning)
             return
         }
         let opposite = edit.reversed()

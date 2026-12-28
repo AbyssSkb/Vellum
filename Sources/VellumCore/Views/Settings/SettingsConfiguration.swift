@@ -9,12 +9,12 @@ final class SettingsConfiguration {
     let file: SettingsFile
     let preferences: SettingsPreferences
     let prompts: SettingsPrompts
-    let changes = PassthroughSubject<Void, Never>()
+    let changes = PassthroughSubject<Set<SettingOption>, Never>()
     // The open settings form owns persistent diagnostics. A reader may already have
     // a startup notice for the same problem when the form takes over.
     weak var settingsWindow: NSWindow? {
         didSet {
-            if settingsWindow != nil, diagnostic != nil { changes.send() }
+            if settingsWindow != nil, diagnostic != nil { changes.send([]) }
         }
     }
     private(set) var source: SettingsSource?
@@ -34,8 +34,7 @@ final class SettingsConfiguration {
         self.applyTheme = applyTheme
         preferences = SettingsPreferences(defaults: defaults)
         prompts = SettingsPrompts(directory: file.url.deletingLastPathComponent(), defaults: defaults)
-        preferences.configuration = self
-        prompts.onChange = { [weak self] in self?.changes.send() }
+        prompts.onChange = { [weak self] in self?.changes.send([]) }
         file.observe { [weak self] in self?.reload() }
         reload()
     }
@@ -77,7 +76,7 @@ final class SettingsConfiguration {
             let failure = diagnostic(error)
             guard failure.message != issue?.message else { return }
             issue = failure
-            changes.send()
+            changes.send([])
         }
     }
 
@@ -93,10 +92,6 @@ final class SettingsConfiguration {
             guard preferences.value(option) != value || issue != nil else { return }
             try save(nil, defaults: [option: value])
         }
-    }
-
-    func selectHighlight(_ color: HighlightColor) throws {
-        try set(.highlight, value: color.rawValue)
     }
 
     func setMapping(_ key: String, target: String?) throws {
@@ -149,8 +144,8 @@ final class SettingsConfiguration {
         themeDocument = document
         if applyTheme { theme.apply() }
         issue = nil
-        preferences.applyConfiguration(updated?.values ?? defaults, resetOmitted: updated != nil)
-        changes.send()
+        let changed = preferences.applyConfiguration(updated?.values ?? defaults, resetOmitted: updated != nil)
+        changes.send(changed)
     }
 
     private var themesDirectory: URL {
@@ -244,7 +239,7 @@ final class SettingsConfiguration {
             try themeFile.write(text, replacing: themeDocument.text)
             self.themeDocument = updated
             if applyTheme { theme.apply() }
-            changes.send()
+            changes.send([])
         } catch { throw themeDiagnostic(error, file: themeFile) }
     }
 

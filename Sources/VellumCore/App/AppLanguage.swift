@@ -1,11 +1,9 @@
 import Foundation
 import SwiftUI
 
-public enum AppUILanguage: String, CaseIterable, Identifiable, Sendable {
+public enum AppUILanguage: String, CaseIterable, Sendable {
     case english = "en"
     case chinese = "zh-Hans"
-
-    public var id: String { rawValue }
 
     public var displayName: String {
         switch self {
@@ -16,21 +14,8 @@ public enum AppUILanguage: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    public var systemImage: String {
-        switch self {
-        case .english:
-            return "textformat.abc"
-        case .chinese:
-            return "character.book.closed"
-        }
-    }
-
     public static func saved(in defaults: UserDefaults = .standard) -> AppUILanguage {
-        if let rawValue = defaults.string(forKey: AppPreferenceKeys.appLanguage),
-           let language = AppUILanguage(rawValue: rawValue) {
-            return language
-        }
-        return systemDefault()
+        saved(rawValue: defaults.string(forKey: AppPreferenceKeys.appLanguage) ?? "")
     }
 
     public static func saved(rawValue: String) -> AppUILanguage {
@@ -93,7 +78,6 @@ public enum AppText {
     case aiMissingAPIKey
     case aiMissingCodexExecutable
     case aiNoSelection
-    case aiNoHighlightedText
     case aiEmptyResponse
     case aiResponseTruncated
     case aiStreamEndedPrematurely
@@ -599,7 +583,6 @@ public extension AppText {
         case .aiMissingAPIKey: return "No AI API key is configured."
         case .aiMissingCodexExecutable: return "No Codex executable path is configured."
         case .aiNoSelection: return "No text is selected."
-        case .aiNoHighlightedText: return "No highlights in the selection."
         case .aiEmptyResponse: return "AI returned no usable explanation."
         case .aiResponseTruncated: return "The server truncated the AI response. The content may be incomplete."
         case .aiStreamEndedPrematurely: return "The AI response stream ended early. The content may be incomplete."
@@ -1122,7 +1105,6 @@ public extension AppText {
         case .aiMissingAPIKey: return "未配置 AI API 密钥。"
         case .aiMissingCodexExecutable: return "未配置 Codex 可执行文件路径。"
         case .aiNoSelection: return "未选中文字。"
-        case .aiNoHighlightedText: return "选区内没有高亮。"
         case .aiEmptyResponse: return "AI 没有返回可用解释。"
         case .aiResponseTruncated: return "AI 输出被服务端截断，内容可能不完整。"
         case .aiStreamEndedPrematurely: return "AI 流式响应提前结束，内容可能不完整。"

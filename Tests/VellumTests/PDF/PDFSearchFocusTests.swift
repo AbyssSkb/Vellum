@@ -9,7 +9,7 @@ struct PDFSearchFocusTests {
     @Test(arguments: [false, true])
     func longResultCountsHaveRoomBesideTheProgressIndicator(mini: Bool) async throws {
         _ = NSApplication.shared
-        let overlay = SearchCommandOverlayView(query: "alpha")
+        let overlay = SearchCommandOverlayView(query: "alpha", language: .english)
         overlay.frame = NSRect(x: 0, y: 0, width: 700, height: 600)
         if mini { overlay.showMini(query: "alpha") }
         let surface = try #require(overlay.subviews.first as? NSVisualEffectView)
@@ -61,7 +61,7 @@ struct PDFSearchFocusTests {
     func compactSearchShowsAnOrdinaryPhraseWithoutTruncation() throws {
         _ = NSApplication.shared
         let phrase = "reading behavior"
-        let overlay = SearchCommandOverlayView(query: phrase)
+        let overlay = SearchCommandOverlayView(query: phrase, language: .english)
         overlay.frame = NSRect(x: 0, y: 0, width: 720, height: 540)
         overlay.showMini(query: phrase)
         overlay.update(status: .count(current: 1, total: 1))
@@ -77,7 +77,7 @@ struct PDFSearchFocusTests {
     @Test
     func compactSearchFitsTheQueryWithoutShiftingAcrossDigitBoundaries() throws {
         _ = NSApplication.shared
-        let overlay = SearchCommandOverlayView(query: "ink")
+        let overlay = SearchCommandOverlayView(query: "ink", language: .english)
         overlay.frame = NSRect(x: 0, y: 0, width: 700, height: 540)
         let surface = try #require(overlay.subviews.first)
         overlay.showMini(query: "ink")
@@ -143,6 +143,22 @@ struct PDFSearchFocusTests {
                 #expect(status.textColor == NSColor.systemOrange)
             }
         }
+    }
+
+    @Test(arguments: [AppUILanguage.english, .chinese])
+    func searchAndStartupFeedbackUseTheReadersLanguage(language: AppUILanguage) throws {
+        let preferences = try TestPreferences()
+        defer { preferences.cleanup() }
+        preferences.defaults.set(language.rawValue, forKey: AppPreferenceKeys.appLanguage)
+        let state = makeTestAppState(defaults: preferences.defaults)
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        fixture.reader.appState = state
+        let field = try fixture.begin()
+        #expect(field.placeholderAttributedString?.string == language.text(.search))
+        #expect(field.accessibilityLabel() == language.text(.search))
+        state.restoreClosedPDFTab()
+        #expect(state.pendingNotification?.text == language.text(.noClosedTabs))
     }
 
     @Test

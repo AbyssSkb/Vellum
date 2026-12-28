@@ -168,16 +168,28 @@ public enum VellumToast {
     }
 }
 
-extension VellumPDFView {
-    func showNotification(_ message: String, kind: ToastKind = .info) {
-        VellumToast.show(message, kind: kind, in: window)
+@MainActor
+protocol ReaderFeedback: AnyObject {
+    var readerLanguage: AppUILanguage { get }
+    func showNotification(_ event: ToastMessage)
+}
+
+extension ReaderFeedback {
+    func showNotification(_ key: AppText, kind: ToastKind) {
+        showNotification(ToastMessage(readerLanguage.text(key), kind: kind))
     }
 }
 
-extension AppState {
-    func showNotification(_ message: String, kind: ToastKind, actionTitle: String? = nil, action: (@MainActor () -> Void)? = nil) {
-        showNotification(ToastMessage(message, kind: kind, actionTitle: actionTitle, action: action))
+extension VellumPDFView: ReaderFeedback {
+    var readerLanguage: AppUILanguage { appState?.readerLanguage ?? .saved() }
+
+    func showNotification(_ event: ToastMessage) {
+        VellumToast.show(event, in: window)
     }
+}
+
+extension AppState: ReaderFeedback {
+    var readerLanguage: AppUILanguage { .saved(in: sessionDefaults) }
 
     func showNotification(_ event: ToastMessage) {
         guard let readerWindow else {

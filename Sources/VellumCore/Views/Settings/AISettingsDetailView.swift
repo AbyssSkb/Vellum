@@ -23,7 +23,7 @@ struct AISettingsTarget {
         case .aiConversation: profile = .conversation; providerOption = .conversationProvider
         default: preconditionFailure("Expected an AI settings page")
         }
-        preset = AIProviderPreset.preset(for: preferences.value(providerOption))
+        preset = profile?.provider(in: preferences.defaults) ?? .preset(for: preferences.value(.provider))
     }
 
     var modelOption: SettingOption? {
@@ -39,8 +39,8 @@ struct AISettingsTarget {
 
     fileprivate func credentialSummary(_ language: AppUILanguage) -> String {
         guard isCodex else { return language.text(.aiKeyHint) }
-        let saved = preferences.defaults.string(forKey: AISettingsKeys.apiKeyKey(for: preset.id))
-        return saved?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? language.text(.defaultStatus)
+        return AIConfiguration.storedCodexProfile(for: preset, defaults: preferences.defaults)
+            .trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? language.text(.defaultStatus)
     }
 
     /// The URL editor alone shows the complete stored address. An old, invalid
@@ -53,14 +53,8 @@ struct AISettingsTarget {
     }
 
     func configuration(fetchingModels: Bool) throws -> AIConfiguration {
-        if let profile {
-            return try AIConfiguration.current(
-                profile: profile, requireModel: !fetchingModels && !isCodex, defaults: preferences.defaults
-            )
-        }
-        let (address, key) = try AIConfiguration.connection(for: preset, defaults: preferences.defaults)
-        return try AIConfiguration(baseURLString: address, model: preset.defaultModel, apiKey: key,
-                                   providerFormat: preset.format, requireModel: false)
+        try AIConfiguration(for: preset, profile: profile, requireModel: profile != nil && !fetchingModels,
+                            defaults: preferences.defaults)
     }
 
     func title(for detail: SettingsAIDetail, language: AppUILanguage) -> String {

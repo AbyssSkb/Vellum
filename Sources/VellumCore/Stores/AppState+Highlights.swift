@@ -21,7 +21,7 @@ extension AppState {
               let tab = selectedTab, let document = tab.document,
               let window = readerWindow, window.attachedSheet == nil else { return }
         guard document.allowsCopying else {
-            showNotification(language.text(.highlightExportRestricted), kind: .warning)
+            showNotification(.highlightExportRestricted, kind: .warning)
             return
         }
         let title = tab.url == nil ? language.text(.untitled) : tab.title
@@ -33,9 +33,9 @@ extension AppState {
             Task {
                 do {
                     try await HighlightMarkdown.write(items, title: title, language: language, to: url)
-                    self?.showNotification(language.text(.highlightsExported(items.count)), kind: .success)
+                    self?.showNotification(.highlightsExported(items.count), kind: .success)
                 } catch {
-                    self?.showNotification(language.text(.highlightExportFailed(error.localizedDescription)), kind: .error)
+                    self?.showNotification(.highlightExportFailed(error.localizedDescription), kind: .error)
                 }
             }
         }

@@ -51,7 +51,7 @@ extension AppState {
         defer { persistence.isPresentingRecovery = false }
         var copyFailure: String?
         while persistence.hasUnprotectedChanges {
-            let language = AppUILanguage.saved()
+            let language = readerLanguage
             let alert = NSAlert()
             alert.alertStyle = .warning
             alert.messageText = language.text(.annotationSaveFailed(document.documentURL?.lastPathComponent ?? "PDF"))

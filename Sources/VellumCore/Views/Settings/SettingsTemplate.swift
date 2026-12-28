@@ -4,7 +4,7 @@ import Foundation
 struct SettingsTemplate {
     let preferences: SettingsPreferences
     private static let groups: [SettingsPage] = [.general, .reading, .appearance, .dictionary, .aiExplanation, .advanced, .about]
-    static let options = SettingOption.allCases.filter { !$0.usesNativeTool }
+    static let options = SettingOption.allCases.filter { $0.filePreferenceKey != nil }
 
     func make(bindings: ReaderKeyBindings) -> String {
         let language = AppUILanguage.saved(in: preferences.defaults)

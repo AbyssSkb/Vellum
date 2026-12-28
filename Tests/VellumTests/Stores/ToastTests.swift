@@ -297,8 +297,8 @@ struct ToastTests {
         defer { preferences.cleanup() }
         let state = makeTestAppState(defaults: preferences.defaults)
         var opened = false
-        state.showNotification("Restore failed", kind: .error, actionTitle: "Details") { opened = true }
-        state.showNotification("Loading", kind: .info)
+        state.showNotification(ToastMessage("Restore failed", kind: .error, actionTitle: "Details") { opened = true })
+        state.showNotification(.loading, kind: .info)
         let window = makeWindow()
         defer { window.close() }
         state.readerWindow = window
@@ -315,7 +315,7 @@ struct ToastTests {
         let preferences = try TestPreferences()
         defer { preferences.cleanup() }
         let state = makeTestAppState(defaults: preferences.defaults)
-        state.showNotification("Restore failed", kind: .error)
+        state.showNotification(ToastMessage("Restore failed", kind: .error))
         #expect(state.pendingNotification?.text == "Restore failed")
         let window = makeWindow()
         defer { window.close() }

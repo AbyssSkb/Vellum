@@ -172,17 +172,17 @@ final class PDFWordJumpController {
         guard !targets.isEmpty else {
             cancel()
             let reason: AppText = mode.selectsWords ? .wordJumpNoText : (mode == .previewLinks ? .linkPreviewNoLinks : .linkJumpNoLinks)
-            pdfView.showNotification(AppUILanguage.saved().text(reason), kind: .warning)
+            pdfView.showNotification(reason, kind: .warning)
             return
         }
         session = WordJumpSession(words: targets.map(\.word), labelsOnly: !mode.selectsWords)
-        let overlay = WordJumpOverlayView(frame: pdfView.bounds)
+        let overlay = WordJumpOverlayView(frame: pdfView.bounds, language: pdfView.readerLanguage)
         overlay.autoresizingMask = [.width, .height]
         pdfView.addSubview(overlay)
         self.overlay = overlay
         refreshOverlay()
         let hint: AppText = mode.selectsWords ? .wordJumpTypeHint : .linkJumpTypeHint
-        entryHint = VellumToast.hint(AppUILanguage.saved().text(hint), in: pdfView.window)
+        entryHint = VellumToast.hint(overlay.language.text(hint), in: pdfView.window)
         overlay.entryHint = entryHint
         overlay.needsDisplay = true
     }
@@ -197,7 +197,7 @@ final class PDFWordJumpController {
            key.unicodeScalars.allSatisfy({ CharacterSet.letters.contains($0) }),
            !session.matches.contains(where: { $0.label.hasPrefix(session.labelPrefix + key.lowercased()) }) {
             cancel()
-            pdfView?.showNotification(AppUILanguage.saved().text(.linkJumpNoMatch), kind: .warning)
+            pdfView?.showNotification(.linkJumpNoMatch, kind: .warning)
             return true
         }
         switch session.input(key) {
@@ -205,7 +205,7 @@ final class PDFWordJumpController {
             if mode.selectsWords, !session.query.isEmpty {
                 guard !session.matches.isEmpty else {
                     cancel()
-                    pdfView?.showNotification(AppUILanguage.saved().text(.wordJumpNoMatch), kind: .warning)
+                    pdfView?.showNotification(.wordJumpNoMatch, kind: .warning)
                     return true
                 }
                 entryHint?.dismiss(animated: false)
@@ -290,7 +290,7 @@ final class PDFWordJumpController {
                       rect.intersects(viewport) else { return nil }
                 let text = page.selection(for: bounds)?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
                 let title = text.flatMap { $0.isEmpty ? nil : $0 }
-                    ?? annotation.url?.absoluteString ?? AppUILanguage.saved().text(.linkJump)
+                    ?? annotation.url?.absoluteString ?? pdfView.readerLanguage.text(.linkJump)
                 return PDFWordJumpTarget(selection: nil, word: title,
                                          rects: [rect.intersection(viewport)], link: annotation)
             }
@@ -302,7 +302,7 @@ final class PDFWordJumpController {
         overlay.targets = targets
         overlay.session = session
         overlay.isLinkPreview = mode == .previewLinks
-        overlay.setAccessibilityLabel(AppUILanguage.saved().text(mode.selectsWords ? .wordJump : (mode == .previewLinks ? .linkPreview : .linkJump)))
+        overlay.setAccessibilityLabel(overlay.language.text(mode.selectsWords ? .wordJump : (mode == .previewLinks ? .linkPreview : .linkJump)))
         overlay.needsDisplay = true
         overlay.setAccessibilityValue(overlay.statusText + ". " + session.displayedMatches.map {
             "\($0.label): \(targets[$0.wordIndex].word)"
@@ -312,6 +312,7 @@ final class PDFWordJumpController {
 
 @MainActor
 private final class WordJumpOverlayView: NSView {
+    let language: AppUILanguage
     var targets: [PDFWordJumpTarget] = []
     var session = WordJumpSession(words: [])
     var isLinkPreview = false
@@ -324,7 +325,6 @@ private final class WordJumpOverlayView: NSView {
     }
 
     private func statusText(labelPrefix: String, count: Int) -> String {
-        let language = AppUILanguage.saved()
         if session.labelsOnly {
             let detail = language.text(.linkJumpTypeHint) + (labelPrefix.isEmpty ? "" : "  →  " + labelPrefix)
                 + "  ·  " + String(count)
@@ -336,11 +336,11 @@ private final class WordJumpOverlayView: NSView {
         return "\(language.text(.wordJump))   \(detail)"
     }
 
-    override init(frame: NSRect) {
+    init(frame: NSRect, language: AppUILanguage) {
+        self.language = language
         super.init(frame: frame)
         setAccessibilityElement(true)
         setAccessibilityRole(.staticText)
-        setAccessibilityLabel(AppUILanguage.saved().text(.wordJump))
     }
 
     required init?(coder: NSCoder) { nil }

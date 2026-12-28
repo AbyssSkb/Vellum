@@ -9,12 +9,12 @@ extension VellumPDFView {
     func showLinkPreview(for annotation: PDFAnnotation) {
         guard let document,
               let destination = PDFLinkNavigation.previewDestination(for: annotation, in: document) else {
-            showNotification(AppUILanguage.saved().text(.referenceUnavailable), kind: .warning)
+            showNotification(.referenceUnavailable, kind: .warning)
             return
         }
         let region = PDFReferencePreview.resolve(for: annotation, destination: destination, engine: selectionController.cache)
         guard let content = PDFReferenceContent(document: document, destination: destination, region: region) else {
-            showNotification(AppUILanguage.saved().text(.referenceUnavailable), kind: .warning)
+            showNotification(.referenceUnavailable, kind: .warning)
             return
         }
         let sourceRect = annotation.page.flatMap { viewRect(for: annotation.bounds, on: $0) }
@@ -171,7 +171,7 @@ final class PDFReferenceController {
         closePreview()
         guard let reader else { return }
         self.sourceRect = sourceRect
-        let panel = PDFReferencePanel(content: content)
+        let panel = PDFReferencePanel(content: content, language: reader.readerLanguage)
         preview = panel
         reader.addSubview(panel)
         layoutPreview()
@@ -229,7 +229,7 @@ final class PDFReferenceController {
         guard let panel = preview else { return false }
         guard panel.content.isValid(in: reader.document) else {
             closePreview()
-            reader.showNotification(AppUILanguage.saved().text(.referenceUnavailable), kind: .warning)
+            reader.showNotification(.referenceUnavailable, kind: .warning)
             return true
         }
         guard event.type == .keyDown else { return true }
@@ -263,7 +263,7 @@ final class PDFReferenceController {
         guard let reader else { return }
         closePreview()
         guard content.isValid(in: reader.document) else {
-            reader.showNotification(AppUILanguage.saved().text(.referenceUnavailable), kind: .warning)
+            reader.showNotification(.referenceUnavailable, kind: .warning)
             return
         }
         reader.clearTextSelectionForVimNavigation()

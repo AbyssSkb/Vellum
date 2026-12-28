@@ -39,13 +39,15 @@ extension SettingsPreferences {
             booleans = [SettingChoice(value: "false", title: language.text(.settingDisabled)),
                         SettingChoice(value: "true", title: language.text(.settingEnabled))]
             languages = AppUILanguage.allCases.map {
-                SettingChoice(value: $0 == .english ? "en" : "zh", title: $0.displayName)
+                SettingChoice(value: $0 == .english ? "en" : "zh", title: $0.displayName, storedValue: $0.rawValue)
             }
-            openModes = DefaultPDFOpenModePreference.allCases.map {
-                SettingChoice(value: $0 == .currentTab ? "current" : "newtab", title: $0.title(language: language))
+            openModes = PDFOpenMode.allCases.map {
+                SettingChoice(value: $0 == .currentTab ? "current" : "newtab",
+                              title: $0.title(language: language), storedValue: $0.rawValue)
             }
             zooms = OpenFileZoomPreference.allCases.map {
-                SettingChoice(value: $0 == .fitWidth ? "width" : "page", title: $0.title(language: language))
+                SettingChoice(value: $0 == .fitWidth ? "width" : "page",
+                              title: $0.title(language: language), storedValue: $0.rawValue)
             }
             actions = DoubleClickActionPreference.allCases.map {
                 SettingChoice(value: $0.rawValue, title: $0.title(language: language))
@@ -53,7 +55,7 @@ extension SettingsPreferences {
             colors = HighlightColor.allCases.map {
                 SettingChoice(value: $0.rawValue, title: $0.helpText(language: language))
             }
-            accents = AIPronunciationAccentPreference.allCases.map {
+            accents = PronunciationAccent.allCases.map {
                 SettingChoice(value: $0.rawValue, title: $0.title(language: language))
             }
             providers = AIProviderPreset.presets.map {
@@ -90,7 +92,9 @@ extension SettingsPreferences {
     func display(_ option: SettingOption, language: AppUILanguage) -> String {
         let current = value(option)
         if current.isEmpty {
-            return language.text(defaultValue(option).isEmpty ? .useCodexDefault : .notSet)
+            let usesCodexDefault = (option == .conversationModel || option == .explanationModel)
+                && option.profile.provider(in: defaults).format.usesCodexExecutable
+            return language.text(usesCodexDefault ? .useCodexDefault : .notSet)
         }
         return choices(option, language: language).first { $0.value == current }?.title ?? current
     }

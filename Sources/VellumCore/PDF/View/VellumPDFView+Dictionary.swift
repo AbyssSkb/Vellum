@@ -18,7 +18,7 @@ extension VellumPDFView {
         guard !locations.isEmpty else {
             overlays.cancelDictionaryLookup(in: self)
             clearTextSelectionForVimNavigation()
-            showNotification(AppUILanguage.saved().text(.dictionaryUnavailable), kind: .warning)
+            showNotification(.dictionaryUnavailable, kind: .warning)
             return
         }
         let text = AISelectedTextNormalizer.normalized(currentSelection?.string ?? "")
@@ -75,7 +75,7 @@ extension VellumPDFView {
                 self.dismissDictionaryPopover(restoreFocus: false)
                 self.clearTextSelectionForVimNavigation()
             }
-            self.showNotification(message.text, kind: message.kind)
+            self.showNotification(message)
         }
         trail.onPreferredHeightChange = { [weak self, weak trail] height in
             guard let self, self.overlays.dictionaryTrail === trail else { return }

@@ -26,7 +26,7 @@ extension SelectionController {
               saved.document === document, !saved.selection.pages.isEmpty,
               saved.selection.pages.allSatisfy({ $0.document === document }) else {
             self.saved = nil
-            view.showNotification(AppUILanguage.saved().text(.noPreviousTextSelection), kind: .warning)
+            view.showNotification(.noPreviousTextSelection, kind: .warning)
             return
         }
 

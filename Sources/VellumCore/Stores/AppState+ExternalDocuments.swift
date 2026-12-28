@@ -32,12 +32,12 @@ extension AppState {
         guard canEditHighlightNote, let tab = selectedTab, let url = tab.url,
               let reader = activeReaderController as? VellumPDFView, reader.document === tab.document,
               let annotation = reader.selectedHighlightNoteTarget else {
-            showNotification(AppUILanguage.saved().text(.selectOneHighlight), kind: .warning)
+            showNotification(.selectOneHighlight, kind: .warning)
             return
         }
         do {
             guard let draft = try externalDocuments.prepareDraft(for: annotation, at: url, confirm: {
-                let language = AppUILanguage.saved()
+                let language = self.readerLanguage
                 let alert = NSAlert()
                 alert.messageText = language.text(.highlightDraftDiffers)
                 alert.addButton(withTitle: language.text(.cancel))
@@ -61,6 +61,6 @@ extension AppState {
     }
 
     private func reportNoteError(_ error: Error) {
-        showNotification(AppUILanguage.saved().text(.noteOpenFailed(error.localizedDescription)), kind: .error)
+        showNotification(.noteOpenFailed(error.localizedDescription), kind: .error)
     }
 }

@@ -37,7 +37,7 @@ struct AIConfigurationMigrationTests {
             Issue.record(error)
         }
         #expect(defaults.object(forKey: AISettingsKeys.baseURLKey(for: "anthropic")) == nil)
-        #expect(defaults.object(forKey: AISettingsKeys.modelKey(for: "anthropic")) == nil)
+        #expect(defaults.object(forKey: AIConfigurationProfile.explanation.modelKey(for: "anthropic")) == nil)
         #expect(defaults.object(forKey: AISettingsKeys.apiKeyKey(for: "anthropic")) == nil)
 
         defaults.set("new-key", forKey: AISettingsKeys.apiKeyKey(for: "anthropic"))
@@ -84,7 +84,7 @@ struct AIConfigurationMigrationTests {
         defaults.set("anthropic", forKey: AISettingsKeys.providerID)
         let keys = [
             (AISettingsKeys.baseURL, AISettingsKeys.baseURLKey(for: "anthropic")),
-            (AISettingsKeys.model, AISettingsKeys.modelKey(for: "anthropic")),
+            (AISettingsKeys.model, AIConfigurationProfile.explanation.modelKey(for: "anthropic")),
             (AISettingsKeys.apiKey, AISettingsKeys.apiKeyKey(for: "anthropic"))
         ]
         let preset = AIProviderPreset.preset(for: "anthropic")
@@ -117,7 +117,7 @@ struct AIConfigurationMigrationTests {
         for preset in AIProviderPreset.presets {
             defaults.set("https://\(preset.id).example/v1", forKey: AISettingsKeys.conversationBaseURLKey(for: preset.id))
             defaults.set("\(preset.id)-key", forKey: AISettingsKeys.conversationAPIKeyKey(for: preset.id))
-            defaults.set("\(preset.id)-chat", forKey: AISettingsKeys.conversationModelKey(for: preset.id))
+            defaults.set("\(preset.id)-chat", forKey: AIConfigurationProfile.conversation.modelKey(for: preset.id))
         }
 
         for preset in AIProviderPreset.presets {
@@ -128,8 +128,8 @@ struct AIConfigurationMigrationTests {
             #expect(connection.credential == "\(preset.id)-key")
             #expect(defaults.object(forKey: AISettingsKeys.conversationBaseURLKey(for: preset.id)) == nil)
             #expect(defaults.object(forKey: AISettingsKeys.conversationAPIKeyKey(for: preset.id)) == nil)
-            #expect(defaults.string(forKey: AISettingsKeys.conversationModelKey(for: preset.id)) == "\(preset.id)-chat")
-            #expect(defaults.object(forKey: AISettingsKeys.modelKey(for: preset.id)) == nil)
+            #expect(defaults.string(forKey: AIConfigurationProfile.conversation.modelKey(for: preset.id)) == "\(preset.id)-chat")
+            #expect(defaults.object(forKey: AIConfigurationProfile.explanation.modelKey(for: preset.id)) == nil)
         }
     }
 
@@ -163,7 +163,7 @@ struct AIConfigurationMigrationTests {
         defaults.set("original-key", forKey: AISettingsKeys.apiKey)
         defaults.set("https://chat.example/v1", forKey: AISettingsKeys.conversationBaseURLKey(for: "anthropic"))
         defaults.set("chat-key", forKey: AISettingsKeys.conversationAPIKeyKey(for: "anthropic"))
-        defaults.set("chat-model", forKey: AISettingsKeys.conversationModelKey(for: "anthropic"))
+        defaults.set("chat-model", forKey: AIConfigurationProfile.conversation.modelKey(for: "anthropic"))
 
         let conversation = try AIConfiguration.current(profile: .conversation, defaults: defaults, credentials: preferences.credentials)
         let explanation = try AIConfiguration.current(defaults: defaults, credentials: preferences.credentials)
@@ -247,6 +247,22 @@ struct AIConfigurationMigrationTests {
         store.unavailable = false
         #expect(try AIConfiguration.connection(for: original, defaults: defaults, credentials: store).credential == "legacy")
         #expect(defaults.string(forKey: AISettingsKeys.apiKey) == nil)
+    }
+
+    @Test
+    func correctingAnInvalidLegacyAddressKeepsItsCredentialUnbound() throws {
+        let preferences = try TestPreferences()
+        defer { preferences.cleanup() }
+        let defaults = preferences.defaults, store = preferences.credentials
+        let preset = AIProviderPreset.preset(for: "custom")
+        defaults.set("https://user:password@invalid.example/v1", forKey: AISettingsKeys.baseURLKey(for: preset.id))
+        store.set("old-key", for: preset.id)
+
+        try AIConfiguration.setBaseURL("https://invalid.example/v1", for: preset, defaults: defaults, credentials: store)
+        let connection = try AIConfiguration.connection(for: preset, defaults: defaults, credentials: store)
+        #expect(connection.credential.isEmpty)
+        #expect(store.read("custom@unbound") == "old-key")
+        #expect(store.read(preset.id) == nil)
     }
 
     @Test(arguments: [false, true])

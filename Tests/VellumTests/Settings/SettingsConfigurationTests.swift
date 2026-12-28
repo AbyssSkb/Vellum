@@ -34,9 +34,9 @@ struct SettingsConfigurationTests {
         let f = try ConfigurationFixture(language: language)
         defer { f.cleanup() }
         #expect(try f.file.read() == nil)
-        f.defaults.set(true, forKey: AppPreferenceKeys.doubleClickTranslatesSelection)
+        f.defaults.set(DoubleClickActionPreference.ai.rawValue, forKey: AppPreferenceKeys.doubleClickAction)
         f.defaults.set("fitPage", forKey: AppPreferenceKeys.openFileZoomBehavior)
-        f.defaults.set("/private-location/dict.mdx", forKey: AppPreferenceKeys.dictionaryPath)
+        AppPreferences.setDictionaryLocations([URL(fileURLWithPath: "/private-location/dict.mdx", isDirectory: false)], in: f.defaults)
         f.defaults.set("private-key", forKey: AISettingsKeys.apiKey)
         f.defaults.set("private-template", forKey: AIPromptProfile.explanation.promptTemplateKey)
         let before = f.defaults.persistentDomain(forName: f.preferences.suiteName) as NSDictionary?
@@ -94,10 +94,11 @@ struct SettingsConfigurationTests {
         defer { f.cleanup() }
         let config = f.configuration
         f.defaults.set("private-key", forKey: AISettingsKeys.apiKey)
-        f.defaults.set("/private-dictionary", forKey: AppPreferenceKeys.dictionaryPath)
+        let dictionary = URL(fileURLWithPath: "/private-dictionary", isDirectory: false)
+        AppPreferences.setDictionaryLocations([dictionary], in: f.defaults)
         try config.set(.restore, value: "true")
         try config.set(.zoom, value: "page")
-        try config.selectHighlight(.purple)
+        try config.set(.highlight, value: "purple")
         try config.set(.language, value: "zh")
         try config.setMapping("q", target: nil)
         #expect(try f.file.read() == nil)
@@ -116,7 +117,7 @@ struct SettingsConfigurationTests {
         #expect(saved.values[.zoom] == "page")
         #expect(!contents.contains("private-"))
         #expect(f.defaults.string(forKey: AISettingsKeys.apiKey) == "private-key")
-        #expect(f.defaults.string(forKey: AppPreferenceKeys.dictionaryPath) == "/private-dictionary")
+        #expect(AppPreferences.dictionaryLocations(in: f.defaults) == [dictionary])
     }
 
     @Test
@@ -168,6 +169,30 @@ struct SettingsConfigurationTests {
     }
 
     @Test
+    func highlightingFollowsOnlyItsOwnSettingsAndAppliesInEditOrder() async throws {
+        let first = try ConfigurationFixture(contents: "highlight green\n")
+        defer { first.cleanup() }
+        let second = try ConfigurationFixture(contents: "highlight pink\n")
+        defer { second.cleanup() }
+        func reader(_ f: ConfigurationFixture) -> AppState {
+            AppState(sessionDefaults: f.defaults, keyboardController: KeyboardController(
+                installsKeyMonitor: false, notificationCenter: NotificationCenter()), configuration: f.configuration)
+        }
+        let left = reader(first), right = reader(second)
+        try first.configuration.set(.highlight, value: "purple")
+        #expect(left.selectedHighlightColor == .purple)
+        left.selectHighlightColor(.cyan, preserveFocus: true)
+        try second.configuration.set(.highlight, value: "yellow")
+        await nextTestMainQueueTurn()
+        #expect(left.selectedHighlightColor == .cyan)
+        #expect(right.selectedHighlightColor == .yellow)
+
+        try first.file.write("zoom page\n", replacing: "highlight cyan\n")
+        first.configuration.reload()
+        #expect(left.selectedHighlightColor == .yellow)
+    }
+
+    @Test
     func toolbarEditsOnlyTheHighlightTokenAndConflictsDoNotOverwriteOtherEditors() throws {
         let original = "\u{feff}# personal notes 𠮷\r\n  highlight\t yellow   \r\nzoom page"
         let f = try ConfigurationFixture(contents: original)
@@ -180,7 +205,7 @@ struct SettingsConfigurationTests {
         #expect(f.configuration.preferences.value(.highlight) == "purple")
         let other = "# external\nhighlight cyan\n"
         try Data(other.utf8).write(to: f.file.url, options: .atomic)
-        #expect(throws: SettingsIssue.self) { try f.configuration.selectHighlight(.yellow) }
+        #expect(throws: SettingsIssue.self) { try f.configuration.set(.highlight, value: "yellow") }
         #expect(try f.file.read() == other)
         #expect(f.configuration.preferences.value(.highlight) == "purple")
     }

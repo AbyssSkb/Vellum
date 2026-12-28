@@ -44,11 +44,27 @@ enum SettingOption: String, CaseIterable, Hashable, Identifiable, Sendable {
         }
     }
 
-    var usesNativeTool: Bool {
+    // Only these options may be serialized in vellum.conf. Provider settings
+    // and credentials belong to their individual profiles.
+    var filePreferenceKey: String? {
         switch self {
+        case .editor: AppPreferenceKeys.editor
+        case .terminal: AppPreferenceKeys.terminal
+        case .theme: AppPreferenceKeys.theme
+        case .language: AppPreferenceKeys.appLanguage
+        case .restore: AppPreferenceKeys.restorePreviousTabs
+        case .logContent: AppPreferenceKeys.logAIRequestContent
+        case .openMode: AppPreferenceKeys.defaultPDFOpenMode
+        case .zoom: AppPreferenceKeys.openFileZoomBehavior
+        case .doubleClick: AppPreferenceKeys.doubleClickAction
+        case .highlight: AppPreferenceKeys.defaultHighlightColor
+        case .dictionaryAutoplay: AppPreferenceKeys.dictionaryAutoPronunciationEnabled
+        case .dictionaryAccent: AppPreferenceKeys.dictionaryPronunciationAccent
+        case .aiAutoplay: AppPreferenceKeys.aiExplanationAutoPronunciationEnabled
+        case .aiAccent: AppPreferenceKeys.aiExplanationAutoPronunciationAccent
+        case .updates: AppPreferenceKeys.automaticallyCheckForUpdates
         case .provider, .explanationProvider, .conversationProvider, .explanationModel, .conversationModel,
-             .explanationLanguage, .conversationLanguage, .explanationEffort, .conversationEffort: true
-        default: false
+             .explanationLanguage, .conversationLanguage, .explanationEffort, .conversationEffort: nil
         }
     }
 
@@ -98,4 +114,11 @@ enum SettingOption: String, CaseIterable, Hashable, Identifiable, Sendable {
 struct SettingChoice: Equatable, Sendable {
     let value: String
     let title: String
+    let storedValue: String
+
+    init(value: String, title: String, storedValue: String? = nil) {
+        self.value = value
+        self.title = title
+        self.storedValue = storedValue ?? value
+    }
 }

@@ -11,7 +11,10 @@ extension AppState {
         prepareForSelectedReaderChange(keepingTabSwitcherOpen: keepingTabSwitcherOpen)
     }
 
-    public func openPanel(mode: PDFOpenMode = .currentTab) {
+    var defaultOpenMode: PDFOpenMode { AppPreferences.defaultPDFOpenMode(in: sessionDefaults) }
+
+    public func openPanel(mode: PDFOpenMode? = nil) {
+        let mode = mode ?? defaultOpenMode
         PDFOpenPanelPresenter.present(mode: mode) { [weak self] urls in
             switch mode {
             case .currentTab:
@@ -105,7 +108,7 @@ extension AppState {
     private func wake(_ tab: PDFTab, from url: URL? = nil, failures: inout [String]) -> Bool {
         guard tab.buffer.coldSource != nil, let url = url ?? tab.url else { return true }
         guard tabStore.wake(tab.id, from: url, using: tabLoader) else {
-            failures.append(AppUILanguage.saved().text(.fileReloadFailed(
+            failures.append(readerLanguage.text(.fileReloadFailed(
                 name: url.lastPathComponent, reason: fileFailureReason(for: url)
             )))
             return false
@@ -129,7 +132,7 @@ extension AppState {
               persistence.hasFileChanged(at: url),
               prepareToCloseTab(tab.id) else { return false }
         guard let reloadedDocument = tabLoader.tab(for: url)?.document else {
-            failures.append(AppUILanguage.saved().text(.fileReloadFailed(
+            failures.append(readerLanguage.text(.fileReloadFailed(
                 name: url.lastPathComponent, reason: fileFailureReason(for: url)
             )))
             return false
@@ -174,7 +177,7 @@ extension AppState {
 
     func restoreClosedPDFTab() {
         guard let url = tabStore.nextClosedPDFTabURL else {
-            showNotification(AppUILanguage.saved().text(.noClosedTabs), kind: .warning)
+            showNotification(.noClosedTabs, kind: .warning)
             return
         }
         let previousSelectedTabID = selectedTabID
@@ -186,7 +189,7 @@ extension AppState {
             return
         }
         guard tabStore.restoreClosedPDFTab(loader: tabLoader.tab(for:)) else {
-            showFileFailures([AppUILanguage.saved().text(.fileRestoreFailed(
+            showFileFailures([readerLanguage.text(.fileRestoreFailed(
                 name: url.lastPathComponent, reason: fileFailureReason(for: url)
             ))])
             return
@@ -237,7 +240,7 @@ extension AppState {
             if restored[index].wake(from: url, using: tabLoader) { break }
             let failed = restored.remove(at: index)
             unreadableTabs.append(PersistedPDFTab(path: url.path, snapshot: failed.snapshot))
-            failures.append(AppUILanguage.saved().text(.fileRestoreFailed(
+            failures.append(readerLanguage.text(.fileRestoreFailed(
                 name: url.lastPathComponent, reason: fileFailureReason(for: url)
             )))
             index = 0
@@ -252,7 +255,7 @@ extension AppState {
     }
 
     private func fileFailureReason(for url: URL) -> String {
-        AppUILanguage.saved().text(PDFDocumentLoader.failureReason(for: url))
+        readerLanguage.text(PDFDocumentLoader.failureReason(for: url))
     }
 
     struct FileFailureReport {
@@ -267,10 +270,10 @@ extension AppState {
     private func showFileFailures(_ failures: [String], summary: AppText? = nil) {
         guard !failures.isEmpty else { return }
         guard let summary else {
-            showNotification(failures.joined(separator: "\n"), kind: .error)
+            showNotification(ToastMessage(failures.joined(separator: "\n"), kind: .error))
             return
         }
-        let language = AppUILanguage.saved()
+        let language = readerLanguage
         let report = FileFailureReport(title: language.text(summary), failures: failures)
         if pendingFileFailureDetails.count == FileFailureReport.retentionLimit {
             pendingFileFailureDetails.removeFirst()
@@ -299,7 +302,7 @@ extension AppState {
         if pendingNotification?.id == id { pendingNotification = nil }
         VellumToast.invalidate(id, in: window)
         let reports = pendingFileFailureDetails[...last]
-        let sheet = FeedbackDetailsWindow(title: AppUILanguage.saved().text(.fileFailureReport)) { storage in
+        let sheet = FeedbackDetailsWindow(title: readerLanguage.text(.fileFailureReport)) { storage in
             for report in reports.reversed() {
                 let separator = report.id == id ? "" : "\n\n"
                 storage.append(NSAttributedString(string: separator + report.title + "\n\n", attributes: [

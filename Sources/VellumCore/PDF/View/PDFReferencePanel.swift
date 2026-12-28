@@ -9,7 +9,7 @@ final class PDFReferencePanel: NSView {
     private var zoomMultiplier: CGFloat = 1
     private var positioned = false
 
-    init(content: PDFReferenceContent) {
+    init(content: PDFReferenceContent, language: AppUILanguage) {
         self.content = content
         super.init(frame: .zero)
         wantsLayer = true
@@ -29,12 +29,6 @@ final class PDFReferencePanel: NSView {
             PDFOverlayScrollerStyleLock.install(on: scrollView)
             scrollView.autohidesScrollers = true
         }
-        updateAppearance()
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    private func updateAppearance() {
         layer?.cornerRadius = 10
         layer?.borderWidth = 1
         layer?.borderColor = VellumColors.border.cgColor
@@ -43,11 +37,12 @@ final class PDFReferencePanel: NSView {
         layer?.shadowRadius = 12
         layer?.shadowOffset = NSSize(width: 0, height: -4)
         setAccessibilityElement(false)
-        let language = AppUILanguage.saved()
         let title = content.title ?? .linkPreview
         setAccessibilityLabel(language.text(title) + " · " + language.text(.referencePage(content.pageNumber)))
         needsLayout = true
     }
+
+    required init?(coder: NSCoder) { nil }
 
     override func layout() {
         super.layout()

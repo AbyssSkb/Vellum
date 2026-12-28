@@ -169,7 +169,7 @@ struct FileFeedbackTests {
         fixture.defaults.set(try JSONEncoder().encode(session), forKey: "VellumPreviousSession")
 
         fixture.state.restorePreviousTabsIfNeeded()
-        fixture.state.showNotification("Another notification", kind: .info)
+        fixture.state.showNotification(ToastMessage("Another notification"))
 
         #expect(fixture.state.hasFileFailureDetails)
         fixture.state.readerWindow = fixture.window

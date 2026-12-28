@@ -43,7 +43,7 @@ extension VellumPDFView {
             self.go(to: destination)
             self.scheduleReadingPositionReport(userNavigated: self.readingPositionChanged(from: previous))
             if pageNumber < 1 || pageNumber > pageCount {
-                self.showNotification(AppUILanguage.saved().text(.pageNumberOutOfRange(pageCount)), kind: .warning)
+                self.showNotification(.pageNumberOutOfRange(pageCount), kind: .warning)
             }
         }
     }
@@ -96,9 +96,7 @@ extension VellumPDFView {
     private func jump(_ direction: NavigationHistory.Direction) {
         let current = snapshot()
         guard let target = session.history.move(direction, from: current) else {
-            let language = AppUILanguage.saved()
-            let message = direction == .back ? language.text(.noEarlierReadingPosition) : language.text(.noLaterReadingPosition)
-            showNotification(message, kind: .warning)
+            showNotification(direction == .back ? .noEarlierReadingPosition : .noLaterReadingPosition, kind: .warning)
             return
         }
         searchController?.markReaderNavigated()

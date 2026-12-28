@@ -40,7 +40,7 @@ struct VellumApp: App {
 
             CommandGroup(replacing: .newItem) {
                 Button(language.text(.openMenu)) {
-                    appState.openPanel(mode: AppPreferences.defaultPDFOpenMode())
+                    appState.openPanel()
                 }
                 .keyboardShortcut("o", modifiers: [.command])
 

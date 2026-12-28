@@ -17,7 +17,7 @@ extension VellumPDFView {
               let selectedText = selection.string?
                 .trimmingCharacters(in: .whitespacesAndNewlines),
               !selectedText.isEmpty else {
-            showNotification(AIExplanationError.noSelection.localizedDescription, kind: .warning)
+            showNotification(.aiNoSelection, kind: .warning)
             return
         }
 
@@ -25,7 +25,7 @@ extension VellumPDFView {
         do {
             configuration = try AIConfiguration.current()
         } catch {
-            showNotification(error.localizedDescription, kind: .error)
+            showNotification(ToastMessage(error.localizedDescription, kind: .error))
             return
         }
 
@@ -34,7 +34,7 @@ extension VellumPDFView {
             selectedText: selectedText,
             document: document
         ) else {
-            showNotification(AIExplanationError.noSelection.localizedDescription, kind: .warning)
+            showNotification(.aiNoSelection, kind: .warning)
             return
         }
 
@@ -97,7 +97,7 @@ extension VellumPDFView {
                       self.document === requestDocument else { return }
                 popoverModel.isStreaming = false
                 popoverModel.requestStatus = .failed
-                popoverModel.title = AppUILanguage.saved().text(.aiExplanationFailed)
+                popoverModel.title = self.readerLanguage.text(.aiExplanationFailed)
                 popoverModel.text = error.localizedDescription
             }
         }
@@ -108,7 +108,7 @@ extension VellumPDFView {
               let selectedText = selection.string?
                 .trimmingCharacters(in: .whitespacesAndNewlines),
               !selectedText.isEmpty else {
-            showNotification(AIExplanationError.noSelection.localizedDescription, kind: .warning)
+            showNotification(.aiNoSelection, kind: .warning)
             return
         }
 
@@ -117,7 +117,7 @@ extension VellumPDFView {
             selectedText: selectedText,
             document: document
         ) else {
-            showNotification(AIExplanationError.noSelection.localizedDescription, kind: .warning)
+            showNotification(.aiNoSelection, kind: .warning)
             return
         }
 

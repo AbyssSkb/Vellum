@@ -108,7 +108,7 @@ extension VellumPDFView {
     private func navigateHighlight(_ direction: Int, in index: AnnotationIndex) {
         let items = index.items()
         guard !items.isEmpty, let document else {
-            showNotification(AppUILanguage.saved().text(.noHighlightsInFile), kind: .warning)
+            showNotification(.noHighlightsInFile, kind: .warning)
             return
         }
         var current: Int?

@@ -9,8 +9,7 @@ struct AILocalizationTests {
     func localErrorsUseTheChosenLanguageAndKeepServerMessages() {
         let errors: [AIExplanationError] = [
             .invalidBaseURL, .missingModel, .missingAPIKey, .missingCodexExecutable,
-            .noSelection, .noHighlightedText, .emptyResponse, .responseTruncated,
-            .streamEndedPrematurely
+            .emptyResponse, .responseTruncated, .streamEndedPrematurely
         ]
         for error in errors {
             #expect(error.message(language: .english) != error.message(language: .chinese))

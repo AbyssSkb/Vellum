@@ -17,7 +17,7 @@ struct DictionaryPronunciationTests {
         try await fixture.waitForPlayback(fixture.american)
         let american = try #require(fixture.view.player)
 
-        UserDefaults.standard.set(AIPronunciationAccentPreference.british.rawValue, forKey: AppPreferenceKeys.dictionaryPronunciationAccent)
+        UserDefaults.standard.set(PronunciationAccent.british.rawValue, forKey: AppPreferenceKeys.dictionaryPronunciationAccent)
         fixture.page.lookup("hello")
         #expect(!american.isPlaying)
         try await fixture.waitForPlayback(fixture.british)
@@ -48,7 +48,7 @@ struct DictionaryPronunciationTests {
             fixture.page.preferredHeight > entryHeight
         }
         #expect(fixture.view.player == nil)
-        UserDefaults.standard.set(AIPronunciationAccentPreference.british.rawValue, forKey: AppPreferenceKeys.dictionaryPronunciationAccent)
+        UserDefaults.standard.set(PronunciationAccent.british.rawValue, forKey: AppPreferenceKeys.dictionaryPronunciationAccent)
         #expect(try fixture.sendPronunciationKey())
         try await fixture.waitForPlayback(fixture.british)
         #expect(fixture.page.preferredHeight == entryHeight)
@@ -71,7 +71,7 @@ struct DictionaryPronunciationTests {
         #expect(!first.isPlaying)
         let second = try #require(fixture.view.player)
 
-        UserDefaults.standard.set(AIPronunciationAccentPreference.british.rawValue, forKey: AppPreferenceKeys.dictionaryPronunciationAccent)
+        UserDefaults.standard.set(PronunciationAccent.british.rawValue, forKey: AppPreferenceKeys.dictionaryPronunciationAccent)
         #expect(try fixture.sendPronunciationKey())
         try await fixture.waitForPlayback(fixture.british, replacing: second)
         #expect(!second.isPlaying)

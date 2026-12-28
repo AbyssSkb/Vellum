@@ -156,14 +156,14 @@ final class ExternalDocuments {
             guard let saved = try draft.file.read(), !saved.utf8.elementsEqual(draft.lastText.utf8) else { return }
             text = saved
         } catch {
-            state.showNotification(AppUILanguage.saved().text(.noteReadFailed), kind: .error)
+            state.showNotification(.noteReadFailed, kind: .error)
             return
         }
         guard let document = draft.document, state.tabs.contains(where: { $0.document === document }),
               let annotation = draft.annotation, draft.matches(annotation), !document.isLocked,
               document.allowsCommenting, PDFAnnotationPersistence.existing(for: document) != nil else {
             stop(draft)
-            state.showNotification(AppUILanguage.saved().text(.highlightNoteConflict), kind: .warning)
+            state.showNotification(.highlightNoteConflict, kind: .warning)
             return
         }
         draft.lastText = text

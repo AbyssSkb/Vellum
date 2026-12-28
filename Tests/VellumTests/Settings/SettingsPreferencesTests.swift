@@ -9,12 +9,12 @@ struct SettingsPreferencesTests {
     func fileEditsRoundTripThroughReaderPreferences() throws {
         let f = try ConfigurationFixture()
         defer { f.cleanup() }
-        f.defaults.set(true, forKey: AppPreferenceKeys.doubleClickTranslatesSelection)
+        f.defaults.set(DoubleClickActionPreference.ai.rawValue, forKey: AppPreferenceKeys.doubleClickAction)
         let contents = "language zh\nopenmode newtab\nzoom page\nrestore true\n"
         try f.file.write(contents, replacing: nil)
         f.configuration.reload()
         #expect(AppUILanguage.saved(in: f.defaults) == .chinese)
-        #expect(DefaultPDFOpenModePreference.saved(in: f.defaults) == .newTabs)
+        #expect(AppPreferences.defaultPDFOpenMode(in: f.defaults) == .newTabs)
         #expect(AppPreferences.openFileZoomBehavior(in: f.defaults) == .fitPage)
         #expect(AppPreferences.restoresPreviousTabs(in: f.defaults))
         #expect(AppPreferences.doubleClickAction(in: f.defaults) == .none)
@@ -59,7 +59,7 @@ struct SettingsPreferencesTests {
         #expect(defaults.object(forKey: AISettingsKeys.legacyKeyOwner) == nil)
         try store.set(.explanationProvider, value: "anthropic")
         #expect(defaults.string(forKey: AISettingsKeys.legacyKeyOwner) == "deepseek")
-        #expect(defaults.string(forKey: AISettingsKeys.providerFormat) == AIProviderFormat.anthropicMessages.rawValue)
+        #expect(AIConfigurationProfile.explanation.provider(in: defaults).format == .anthropicMessages)
         #expect(store.value(.explanationModel) != "legacy model")
         #expect(AIConfiguration.storedAddress(for: .preset(for: "anthropic"), defaults: defaults) == "https://chat.example/v1")
         #expect(AIConfiguration.storedAddress(for: .preset(for: "deepseek"), defaults: defaults) == "https://old.example/v1")
@@ -86,7 +86,7 @@ struct SettingsPreferencesTests {
         defaults.set("original", forKey: AISettingsKeys.model)
         try store.set(.explanationModel, value: "replacement")
         let preset = AIProviderPreset.preset(for: store.value(.explanationProvider))
-        try AIConfiguration.migrateLegacyProviderSettings(for: preset, defaults: defaults, credentials: suite.credentials)
+        _ = try AIConfiguration.connection(for: preset, defaults: defaults, credentials: suite.credentials)
         #expect(defaults.object(forKey: AISettingsKeys.model) == nil)
         #expect(store.value(.explanationModel) == "replacement")
     }
@@ -109,20 +109,21 @@ struct SettingsPreferencesTests {
 
     @Test
     func dictionaryMovesRespectBoundsAndTheLatestFileList() throws {
-        let suite = try TestPreferences()
-        defer { suite.cleanup() }
-        let defaults = suite.defaults
-        let store = SettingsPreferences(defaults: defaults)
+        let fixture = try ConfigurationFixture()
+        let reusable = DictionaryPopoverView.reusable
+        defer { DictionaryPopoverView.reusable = reusable; fixture.cleanup() }
+        let defaults = fixture.defaults
+        let navigation = SettingsNavigation(configuration: fixture.configuration)
         let a = URL(fileURLWithPath: "/tmp/a.mdx"), b = URL(fileURLWithPath: "/tmp/b.mdx"), c = URL(fileURLWithPath: "/tmp/c.mdx")
         AppPreferences.setDictionaryLocations([a, b], in: defaults)
-        #expect(!store.moveDictionary(a, by: -1))
-        #expect(store.moveDictionary(a, by: 1))
+        #expect(!navigation.moveDictionary(a, by: -1))
+        #expect(navigation.moveDictionary(a, by: 1))
         #expect(AppPreferences.dictionaryLocations(in: defaults) == [b, a])
         AppPreferences.setDictionaryLocations([a, b, c], in: defaults)
-        #expect(store.moveDictionary(c, by: -1))
+        #expect(navigation.moveDictionary(c, by: -1))
         #expect(AppPreferences.dictionaryLocations(in: defaults) == [a, c, b])
         AppPreferences.setDictionaryLocations([a, c], in: defaults)
-        #expect(!store.moveDictionary(b, by: -1))
+        #expect(!navigation.moveDictionary(b, by: -1))
         #expect(AppPreferences.dictionaryLocations(in: defaults) == [a, c])
     }
 }

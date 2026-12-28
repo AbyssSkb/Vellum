@@ -51,7 +51,6 @@ public final class AppState: ObservableObject {
     lazy var externalDocuments = ExternalDocuments()
     private var configurationChanges: AnyCancellable?
     private var lastConfigurationError: ToastMessage?
-    private var highlightColorPreferenceObserver: NSObjectProtocol?
     private var appWillResignActiveObserver: NSObjectProtocol?
     private let memoryPressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
     var didRestorePreviousTabs = false
@@ -98,26 +97,14 @@ public final class AppState: ObservableObject {
         self.tabLoader = tabLoader
         self.keyboardController = keyboardController
         self.pdfQuickOpenSearch = pdfQuickOpenSearch
-        let rawHighlightColor = sessionDefaults.string(forKey: AppPreferenceKeys.defaultHighlightColor)
-        selectedHighlightColor = rawHighlightColor.flatMap(HighlightColor.init(rawValue:)) ?? .yellow
+        selectedHighlightColor = AppPreferences.highlightColor(in: configuration?.preferences.defaults ?? sessionDefaults)
         keyboardController.delegate = self
-        configurationChanges = configuration?.changes.sink { [weak self] in self?.configurationChanged() }
-        configurationChanged()
+        configurationChanges = configuration?.changes.sink { [weak self] changed in self?.configurationChanged(changed) }
+        configurationChanged([])
         memoryPressure.setEventHandler { [weak self] in
             MainActor.assumeIsolated { self?.releaseReclaimableMemory() }
         }
         memoryPressure.activate()
-        highlightColorPreferenceObserver = NotificationCenter.default.addObserver(
-            forName: VellumAppNotification.highlightColorPreferenceChanged,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            guard let rawValue = notification.userInfo?["color"] as? String,
-                  let color = HighlightColor(rawValue: rawValue) else { return }
-            Task { @MainActor [weak self] in
-                self?.selectedHighlightColor = color
-            }
-        }
         appWillResignActiveObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.willResignActiveNotification,
             object: nil,
@@ -137,9 +124,6 @@ public final class AppState: ObservableObject {
     deinit {
         annotationLoad?.cancel()
         fileFailureWindowObservers.forEach { NotificationCenter.default.removeObserver($0) }
-        if let highlightColorPreferenceObserver {
-            NotificationCenter.default.removeObserver(highlightColorPreferenceObserver)
-        }
         if let appWillResignActiveObserver {
             NotificationCenter.default.removeObserver(appWillResignActiveObserver)
         }
@@ -171,7 +155,7 @@ public final class AppState: ObservableObject {
         if !isOutlineVisible {
             guard let document = selectedTab?.document else { return }
             guard (document.outlineRoot?.numberOfChildren ?? 0) > 0 else {
-                showNotification(AppUILanguage.saved().text(.noContents), kind: .warning)
+                showNotification(.noContents, kind: .warning)
                 return
             }
         }
@@ -227,9 +211,13 @@ public final class AppState: ObservableObject {
         activeReaderController?.vimPerformPDFAction(action)
     }
 
-    private func configurationChanged() {
+    private func configurationChanged(_ changed: Set<SettingOption>) {
         guard let configuration else { return }
         keyboardController.keyBindings = configuration.keyBindings
+        if changed.contains(.highlight) {
+            let color = AppPreferences.highlightColor(in: configuration.preferences.defaults)
+            if selectedHighlightColor != color { selectedHighlightColor = color }
+        }
         let error = configuration.diagnostic
         let shownInSettings = configuration.settingsWindow?.isMiniaturized == false
         if let previous = lastConfigurationError, previous.text != error || shownInSettings {
@@ -242,10 +230,10 @@ public final class AppState: ObservableObject {
     }
 
     func selectHighlightColor(_ color: HighlightColor, preserveFocus: Bool = false) {
-        selectedHighlightColor = color
+        if selectedHighlightColor != color { selectedHighlightColor = color }
         if let configuration {
-            do { try configuration.selectHighlight(color) }
-            catch { showNotification(AppUILanguage.saved().text(.configHighlightNotSaved), kind: .warning) }
+            do { try configuration.set(.highlight, value: color.rawValue) }
+            catch { showNotification(.configHighlightNotSaved, kind: .warning) }
         } else {
             sessionDefaults.set(color.rawValue, forKey: AppPreferenceKeys.defaultHighlightColor)
         }
@@ -327,8 +315,7 @@ public final class AppState: ObservableObject {
             // new editor takes focus. Only return focus that the picker took.
             let field = ReaderFocusBookmark(window: readerWindow, state: self).responder as? ListSearchTextField
             dismissReaderList(list, restoreFocus: field?.usesPickerNavigation == true)
-            showNotification(AppUILanguage.saved().text(list == .highlights ? .noHighlightsInFile : .noAIExplanationsInFile),
-                             kind: .warning)
+            showNotification(list == .highlights ? .noHighlightsInFile : .noAIExplanationsInFile, kind: .warning)
         }
     }
 
@@ -351,7 +338,7 @@ public final class AppState: ObservableObject {
     func showAIConversationHistory() {
         let key = activeReaderController?.documentKey
         guard allAIConversationHistory.values.contains(where: { $0.saved.context.documentKey == key }) else {
-            showNotification(AppUILanguage.saved().text(.noAIConversationsInFile), kind: .warning)
+            showNotification(.noAIConversationsInFile, kind: .warning)
             return
         }
         presentReaderList(.conversationHistory)

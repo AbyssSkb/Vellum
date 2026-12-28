@@ -13,6 +13,7 @@ extension VellumPDFView {
         let pageIndex = currentVisiblePageIndex(in: document)
         let overlay = PageOverviewOverlayView(
             document: document,
+            language: readerLanguage,
             selectedIndex: pageIndex,
             columns: Self.pageOverviewColumns,
             entryPageRect: document.page(at: pageIndex).flatMap {
@@ -169,9 +170,12 @@ final class PageOverviewOverlayView: NSView {
     private static let transitionKey = "galleryTransition"
     private var reducesMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
-    init(document: PDFDocument, selectedIndex: Int, columns: Int, entryPageRect: NSRect? = nil,
+    private let language: AppUILanguage
+
+    init(document: PDFDocument, language: AppUILanguage, selectedIndex: Int, columns: Int, entryPageRect: NSRect? = nil,
          thumbnailLoader: PageOverviewThumbnailLoader? = nil) {
         self.document = document
+        self.language = language
         self.selectedIndex = selectedIndex
         self.visibleCount = columns
         self.entryPageRect = entryPageRect
@@ -186,7 +190,7 @@ final class PageOverviewOverlayView: NSView {
         layer?.addSublayer(backdrop)
         layer?.masksToBounds = true
         setAccessibilityRole(.group)
-        setAccessibilityLabel(AppUILanguage.saved().text(.pageOverview))
+        setAccessibilityLabel(language.text(.pageOverview))
         positionLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         positionLabel.textColor = VellumColors.muted
         positionLabel.alignment = .center
@@ -195,9 +199,9 @@ final class PageOverviewOverlayView: NSView {
         loadingIndicator.style = .spinning
         loadingIndicator.controlSize = .mini
         loadingIndicator.isHidden = true
-        loadingIndicator.setAccessibilityLabel(AppUILanguage.saved().text(.loading))
+        loadingIndicator.setAccessibilityLabel(language.text(.loading))
         addSubview(loadingIndicator)
-        failureLabel.stringValue = AppUILanguage.saved().text(.pagePreviewUnavailable)
+        failureLabel.stringValue = language.text(.pagePreviewUnavailable)
         failureLabel.font = .systemFont(ofSize: 13)
         failureLabel.textColor = VellumColors.muted
         failureLabel.alignment = .center
@@ -386,7 +390,6 @@ final class PageOverviewOverlayView: NSView {
     }
 
     private func updateSelectionControls() {
-        let language = AppUILanguage.saved()
         let count = document.pageCount
         positionLabel.stringValue = "\(selectedIndex + 1)  /  \(count)"
         positionLabel.setAccessibilityLabel(language.text(.pageOverviewPosition(selectedIndex + 1, count)))

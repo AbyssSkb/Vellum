@@ -9,7 +9,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     private static let contentSize = NSSize(width: 820, height: 610)
 
-    init(onClose: @escaping () -> Void) {
+    init(checkForUpdates: @escaping () -> Void, onClose: @escaping () -> Void) {
         self.onClose = onClose
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: Self.contentSize),
@@ -21,7 +21,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.standardWindowButton(.zoomButton)?.isEnabled = true
 
-        SettingsRootView(navigation: navigation).install(in: window)
+        SettingsRootView(navigation: navigation, checkForUpdates: checkForUpdates).install(in: window)
 
         super.init(window: window)
         window.delegate = self

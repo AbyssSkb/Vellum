@@ -128,7 +128,7 @@ struct SettingsNavigationTests {
         state.readerWindow = reader
         state.showPendingNotification()
         #expect(try #require(toast(reader)).message == f.configuration.diagnostic)
-        SettingsRootView(navigation: navigation).install(in: settings)
+        SettingsRootView(navigation: navigation) { Issue.record("Unexpected update check") }.install(in: settings)
         #expect(toast(reader) == nil)
         try f.file.write("restore broken\n", replacing: "zoom invalid\n")
         navigation.reloadConfiguration()
@@ -335,7 +335,7 @@ struct SettingsNavigationTests {
                               styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
-            SettingsRootView(navigation: navigation).install(in: window)
+            SettingsRootView(navigation: navigation) { Issue.record("Unexpected update check") }.install(in: window)
             window.makeKeyAndOrderFront(nil)
         }
 

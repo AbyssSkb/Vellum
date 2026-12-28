@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsAboutPanel: View {
     @ObservedObject var navigation: SettingsNavigation
+    let checkForUpdates: () -> Void
     @Environment(\.appUILanguage) private var language
     @State private var notes: [AppReleaseNotesSection] = []
 
@@ -13,10 +14,8 @@ struct SettingsAboutPanel: View {
                     HStack(spacing: 14) {
                         Text(verbatim: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
                              ?? language.text(.developmentBuild)).foregroundStyle(VellumColors.mutedColor)
-                        Button(language.text(.checkNow)) {
-                            NotificationCenter.default.post(name: VellumAppNotification.checkForUpdatesRequested, object: nil)
-                        }
-                        .buttonStyle(SettingsButtonStyle(primary: true))
+                        Button(language.text(.checkNow), action: checkForUpdates)
+                            .buttonStyle(SettingsButtonStyle(primary: true))
                     }.fixedSize()
                 }
                 .settingsAnchor(.checkUpdates)

@@ -168,8 +168,8 @@ private struct AISettingsValueRow: View {
 
     var body: some View {
         let current = target.preferences.value(option)
-        let fallback = target.preferences.defaultValue(option)
         let isModel = option == target.modelOption
+        let fallback = isModel ? target.preset.defaultModel : AIPromptSettings.defaultTargetLanguage
         let placeholder = fallback.isEmpty ? language.text(.useCodexDefault) : fallback
         let label = isModel ? language.text(.aiEditModelID) : option.title(language)
         let codexModel = isModel && target.isCodex

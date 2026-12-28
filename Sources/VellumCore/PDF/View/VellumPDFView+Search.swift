@@ -21,7 +21,7 @@ extension VellumPDFView {
     func vimSearchSelectedText() {
         guard let text = currentSelection?.string?.trimmingCharacters(in: .whitespacesAndNewlines),
               !text.isEmpty, document != nil else {
-            showNotification(AppUILanguage.saved().text(.noTextToSearch), kind: .warning)
+            showNotification(.noTextToSearch, kind: .warning)
             return
         }
 
@@ -31,7 +31,7 @@ extension VellumPDFView {
     func vimSearchBy(_ delta: Int) {
         guard delta != 0 else { return }
         guard let searchController else {
-            showNotification(AppUILanguage.saved().text(.noSearchQuery), kind: .warning)
+            showNotification(.noSearchQuery, kind: .warning)
             return
         }
         let count = Int(min(delta.magnitude, UInt(VimInputController.maximumRepeatCount)))
@@ -40,7 +40,7 @@ extension VellumPDFView {
 
     func vimMaterializeSearchSelection() {
         guard let searchController else {
-            showNotification(AppUILanguage.saved().text(.noSearchMatch), kind: .warning)
+            showNotification(.noSearchMatch, kind: .warning)
             return
         }
         searchController.materializeActiveMatch()
@@ -200,7 +200,7 @@ final class PDFSearchController {
     func move(_ direction: SearchResultNavigator.Direction, count: Int = 1) {
         guard count > 0 else { return }
         guard !engine.session.term.isEmpty else {
-            pdfView?.showNotification(AppUILanguage.saved().text(.noSearchQuery), kind: .warning)
+            pdfView?.showNotification(.noSearchQuery, kind: .warning)
             return
         }
         guard !isParked, document != nil else { return }
@@ -241,9 +241,9 @@ final class PDFSearchController {
     func materializeActiveMatch() -> Bool {
         guard let pdfView, let selection = activeSearchSelection else {
             if hasTextTarget {
-                pdfView?.showNotification(AppUILanguage.saved().text(.searchMatchUnavailable), kind: .warning)
+                pdfView?.showNotification(.searchMatchUnavailable, kind: .warning)
             } else if overlay == nil {
-                pdfView?.showNotification(AppUILanguage.saved().text(.noSearchMatch), kind: .warning)
+                pdfView?.showNotification(.noSearchMatch, kind: .warning)
             }
             return false
         }
@@ -337,7 +337,7 @@ final class PDFSearchController {
               hasTextTarget else { return }
 
         guard let selection = activeSearchSelection else {
-            pdfView.showNotification(AppUILanguage.saved().text(.searchMatchUnavailable), kind: .warning)
+            pdfView.showNotification(.searchMatchUnavailable, kind: .warning)
             return
         }
         let previous = pdfView.readingDestination()
@@ -508,13 +508,13 @@ final class PDFSearchController {
             return .searching(current: session.activeIndex.map { $0 + 1 }, total: session.results.count)
         }
         guard let active = session.activeIndex else {
-            return .noMatch(AppUILanguage.saved().text(.searchNoMatch))
+            return .noMatch((pdfView?.readerLanguage ?? .saved()).text(.searchNoMatch))
         }
         return .count(current: active + 1, total: session.results.count)
     }
 
     private func installOverlay(in pdfView: VellumPDFView) -> SearchCommandOverlayView {
-        let overlay = SearchCommandOverlayView(query: engine.session.query)
+        let overlay = SearchCommandOverlayView(query: engine.session.query, language: pdfView.readerLanguage)
         overlay.frame = pdfView.bounds
         overlay.autoresizingMask = [.width, .height]
         overlay.onReopen = { [weak self] in self?.begin() }

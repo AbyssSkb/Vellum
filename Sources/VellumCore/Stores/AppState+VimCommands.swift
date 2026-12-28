@@ -11,7 +11,7 @@ extension AppState {
             let count = min(max(requestedCount, 1), VimInputController.maximumRepeatCount)
             handleVimCommand(command, count: command.acceptsCount ? count : 1)
         case .open:
-            openPanel(mode: AppPreferences.defaultPDFOpenMode())
+            openPanel()
         case .openInNewTab:
             openPanel(mode: .newTabs)
         case .closeTab:

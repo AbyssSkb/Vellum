@@ -23,7 +23,7 @@ public final class SettingsNavigation: ObservableObject {
     init(configuration: SettingsConfiguration) {
         self.configuration = configuration
         language = AppUILanguage.saved(in: configuration.preferences.defaults)
-        changes = configuration.changes.sink { [weak self] in self?.refresh() }
+        changes = configuration.changes.sink { [weak self] _ in self?.refresh() }
     }
 
     public func prepareToShow(page: SettingsPage?) {
@@ -88,7 +88,7 @@ public final class SettingsNavigation: ObservableObject {
     }
 
     func apply(_ option: SettingOption, value: String, supportedReasoningEfforts: [String]? = nil) throws {
-        guard option.usesNativeTool else {
+        if option.filePreferenceKey != nil {
             try configuration.set(option, value: value)
             return
         }
@@ -164,7 +164,9 @@ public final class SettingsNavigation: ObservableObject {
         query = value
         selectedResult = 0
         guard !value.isEmpty else { results = []; return }
-        if searchIndex == nil { searchIndex = SettingsSearchIndex(preferences: preferences, language: language) }
+        if searchIndex == nil {
+            searchIndex = SettingsSearchIndex(preferences: preferences, bindings: configuration.keyBindings, language: language)
+        }
         results = searchIndex?.matches(value) ?? []
     }
 
@@ -184,11 +186,5 @@ public final class SettingsNavigation: ObservableObject {
     func cancelSearch() {
         updateSearch("")
         if searchField?.currentEditor() != nil { window?.makeFirstResponder(nil) }
-    }
-
-    func dictionariesChanged(_ urls: [URL]) {
-        AppPreferences.setDictionaryLocations(urls, in: preferences.defaults)
-        DictionaryPopoverView.reusable = nil
-        refresh()
     }
 }

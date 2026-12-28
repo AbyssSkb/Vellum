@@ -19,7 +19,7 @@ struct PageOverviewGalleryTests {
         }
         let loader = PageOverviewThumbnailLoader { _, size in NSImage(size: size) }
         let entry = NSRect(x: -40, y: -180, width: entryWidth, height: entryWidth * 792 / 612)
-        let overlay = PageOverviewOverlayView(document: document, selectedIndex: 1, columns: 3,
+        let overlay = PageOverviewOverlayView(document: document, language: .saved(), selectedIndex: 1, columns: 3,
                                               entryPageRect: entry, thumbnailLoader: loader)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700),
                               styleMask: .borderless, backing: .buffered, defer: false)
@@ -67,7 +67,7 @@ struct PageOverviewGalleryTests {
         }
         let queue = OperationQueue()
         let loader = PageOverviewThumbnailLoader(queue: queue) { _, size in NSImage(size: size) }
-        let overlay = PageOverviewOverlayView(document: document, selectedIndex: 0, columns: 3,
+        let overlay = PageOverviewOverlayView(document: document, language: .saved(), selectedIndex: 0, columns: 3,
                                               entryPageRect: NSRect(x: 0, y: 0, width: 6000, height: 8000),
                                               thumbnailLoader: loader)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700),
@@ -109,7 +109,7 @@ struct PageOverviewGalleryTests {
         let queue = OperationQueue()
         let loader = PageOverviewThumbnailLoader(queue: queue)
         let target = NSRect(x: -40, y: -180, width: 800, height: 800 * 792 / 612)
-        let overlay = PageOverviewOverlayView(document: document, selectedIndex: 1, columns: 3,
+        let overlay = PageOverviewOverlayView(document: document, language: .saved(), selectedIndex: 1, columns: 3,
                                               entryPageRect: target, thumbnailLoader: loader)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
                               styleMask: .borderless, backing: .buffered, defer: false)
@@ -154,7 +154,7 @@ struct PageOverviewGalleryTests {
             page.setBounds(NSRect(origin: .zero, size: size), for: .mediaBox)
             document.insert(page, at: document.pageCount)
         }
-        let overlay = PageOverviewOverlayView(document: document, selectedIndex: 0, columns: 3)
+        let overlay = PageOverviewOverlayView(document: document, language: .saved(), selectedIndex: 0, columns: 3)
         overlay.setFrameSize(NSSize(width: 1000, height: 700))
         let compact = overlay.paperSize(for: 0)
         #expect(abs(compact.width / compact.height - 612.0 / 792) < 0.001)
@@ -180,7 +180,7 @@ struct PageOverviewGalleryTests {
             document.insert(page, at: index)
         }
         let source = NSRect(x: -40, y: -180, width: 800, height: 800 * 792 / 612)
-        let overlay = PageOverviewOverlayView(document: document, selectedIndex: 1, columns: 3,
+        let overlay = PageOverviewOverlayView(document: document, language: .saved(), selectedIndex: 1, columns: 3,
                                               entryPageRect: source)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700),
                               styleMask: .borderless, backing: .buffered, defer: false)
@@ -242,7 +242,7 @@ struct PageOverviewGalleryTests {
         }
         let queue = OperationQueue()
         let loader = PageOverviewThumbnailLoader(queue: queue)
-        let overlay = PageOverviewOverlayView(document: document, selectedIndex: 0, columns: 3,
+        let overlay = PageOverviewOverlayView(document: document, language: .saved(), selectedIndex: 0, columns: 3,
                                               thumbnailLoader: loader)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700),
                               styleMask: .borderless, backing: .buffered, defer: false)
@@ -299,7 +299,7 @@ struct PageOverviewGalleryTests {
         let loader = PageOverviewThumbnailLoader { page, size in
             page.rotation == 90 ? nil : page.thumbnail(of: size, for: .cropBox)
         }
-        let overlay = PageOverviewOverlayView(document: document, selectedIndex: 0, columns: 3,
+        let overlay = PageOverviewOverlayView(document: document, language: .saved(), selectedIndex: 0, columns: 3,
                                               thumbnailLoader: loader)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 500),
                               styleMask: .borderless, backing: .buffered, defer: false)
@@ -358,7 +358,7 @@ struct PageOverviewGalleryTests {
 
         let queue = OperationQueue()
         let loader = PageOverviewThumbnailLoader(queue: queue)
-        let overlay = PageOverviewOverlayView(document: document, selectedIndex: 0, columns: 3,
+        let overlay = PageOverviewOverlayView(document: document, language: .saved(), selectedIndex: 0, columns: 3,
                                               thumbnailLoader: loader)
         overlay.frame = reader.bounds
         reader.addSubview(overlay)
@@ -424,7 +424,7 @@ struct PageOverviewGalleryTests {
         }
         let loader = PageOverviewThumbnailLoader()
         let target = NSRect(x: -40, y: -180, width: 800, height: 800 * 792 / 612)
-        let overlay = PageOverviewOverlayView(document: document, selectedIndex: 1, columns: 3,
+        let overlay = PageOverviewOverlayView(document: document, language: .saved(), selectedIndex: 1, columns: 3,
                                               entryPageRect: target, thumbnailLoader: loader)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700),
                               styleMask: .borderless, backing: .buffered, defer: false)
@@ -536,7 +536,7 @@ struct PageOverviewGalleryTests {
             page.setBounds(NSRect(x: 0, y: 0, width: 612, height: 792), for: .mediaBox)
             document.insert(page, at: index)
         }
-        let overlay = PageOverviewOverlayView(document: document, selectedIndex: 0, columns: 3)
+        let overlay = PageOverviewOverlayView(document: document, language: .saved(), selectedIndex: 0, columns: 3)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

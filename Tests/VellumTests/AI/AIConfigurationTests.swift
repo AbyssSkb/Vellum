@@ -75,7 +75,7 @@ struct AIConfigurationTests {
         defaults.set("legacy-model", forKey: AISettingsKeys.model)
         defaults.set("legacy-key", forKey: AISettingsKeys.apiKey)
         defaults.set("https://api.anthropic.com/v1", forKey: AISettingsKeys.baseURLKey(for: providerID))
-        defaults.set("claude-test", forKey: AISettingsKeys.modelKey(for: providerID))
+        defaults.set("claude-test", forKey: AIConfigurationProfile.explanation.modelKey(for: providerID))
         defaults.set("anthropic-key", forKey: AISettingsKeys.apiKeyKey(for: providerID))
 
         let configuration = try AIConfiguration.current(defaults: defaults, credentials: preferences.credentials)
@@ -93,12 +93,12 @@ struct AIConfigurationTests {
         let defaults = preferences.defaults
         defaults.set("openai", forKey: AISettingsKeys.providerID)
         defaults.set("https://api.explain.example/v1", forKey: AISettingsKeys.baseURLKey(for: "openai"))
-        defaults.set("explain-model", forKey: AISettingsKeys.modelKey(for: "openai"))
+        defaults.set("explain-model", forKey: AIConfigurationProfile.explanation.modelKey(for: "openai"))
         defaults.set("explain-key", forKey: AISettingsKeys.apiKeyKey(for: "openai"))
         defaults.set("anthropic", forKey: AISettingsKeys.conversationProviderID)
         defaults.set("https://api.anthropic.com/v1", forKey: AISettingsKeys.baseURLKey(for: "anthropic"))
         defaults.set("shared-anthropic-key", forKey: AISettingsKeys.apiKeyKey(for: "anthropic"))
-        defaults.set("chat-model", forKey: AISettingsKeys.conversationModelKey(for: "anthropic"))
+        defaults.set("chat-model", forKey: AIConfigurationProfile.conversation.modelKey(for: "anthropic"))
 
         let explanation = try AIConfiguration.current(profile: .explanation, defaults: defaults, credentials: preferences.credentials)
         let conversation = try AIConfiguration.current(profile: .conversation, defaults: defaults, credentials: preferences.credentials)
@@ -118,7 +118,7 @@ struct AIConfigurationTests {
         let defaults = preferences.defaults
         defaults.set("anthropic", forKey: AISettingsKeys.conversationProviderID)
         defaults.set("https://legacy-chat.example/v1", forKey: AISettingsKeys.conversationBaseURLKey(for: "anthropic"))
-        defaults.set("chat-model", forKey: AISettingsKeys.conversationModelKey(for: "anthropic"))
+        defaults.set("chat-model", forKey: AIConfigurationProfile.conversation.modelKey(for: "anthropic"))
         defaults.set("legacy-chat-key", forKey: AISettingsKeys.conversationAPIKeyKey(for: "anthropic"))
 
         let configuration = try AIConfiguration.current(profile: .conversation, defaults: defaults, credentials: preferences.credentials)

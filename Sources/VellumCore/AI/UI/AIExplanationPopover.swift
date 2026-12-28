@@ -49,12 +49,12 @@ struct AIExplanationPopoverView: View {
     }
 
     private var loadingMarkdown: String {
-        let configuration = try? AIConfiguration.current(profile: .explanation)
-        let provider = Self.providerDisplayName(profile: .explanation)
-        let modelName = configuration?.model.nilIfEmpty
-            ?? (configuration?.providerFormat == .codexCLI ? language.text(.useCodexDefault) : language.text(.notSet))
+        let profile = AIConfigurationProfile.explanation
+        let provider = profile.provider(in: .standard)
+        let modelName = profile.model(for: provider, in: .standard).nilIfEmpty
+            ?? language.text(provider.format.usesCodexExecutable ? .useCodexDefault : .notSet)
         let payload = [
-            "provider": provider,
+            "provider": provider.name,
             "model": modelName
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: payload),
@@ -67,13 +67,6 @@ struct AIExplanationPopoverView: View {
     private var shouldShowFloatingStatus: Bool {
         guard model.requestStatus != .idle else { return false }
         return !(model.requestStatus == .streaming && renderedMarkdown.hasPrefix("vellum-loading:"))
-    }
-
-    private static func providerDisplayName(profile: AIConfigurationProfile) -> String {
-        let providerID = UserDefaults.standard.string(forKey: profile.providerIDKey)
-            ?? AIProviderPreset.presets.first?.id
-            ?? AIProviderPreset.customID
-        return AIProviderPreset.preset(for: providerID).name
     }
 
     private var autoPronunciationLanguageCode: String? {

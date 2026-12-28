@@ -25,8 +25,8 @@ struct SettingsDictionaryPanel: View {
                         .lineLimit(1).truncationMode(.middle).help(url.path)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         HStack(spacing: 5) {
-                            action("arrow.up", .dictionaryMoveUp) { move(url, by: -1) }.disabled(files.first == url)
-                            action("arrow.down", .dictionaryMoveDown) { move(url, by: 1) }.disabled(files.last == url)
+                            action("arrow.up", .dictionaryMoveUp) { navigation.moveDictionary(url, by: -1) }.disabled(files.first == url)
+                            action("arrow.down", .dictionaryMoveDown) { navigation.moveDictionary(url, by: 1) }.disabled(files.last == url)
                             action("key", .dictionaryPasscode) { navigation.editPasscode(url) }
                             action("minus", .dictionaryRemove, destructive: true) { navigation.removeDictionary(url) }
                         }.fixedSize()
@@ -40,10 +40,6 @@ struct SettingsDictionaryPanel: View {
                 SettingsOptionRow(.dictionaryAccent, navigation: navigation)
             }
         }
-    }
-
-    private func move(_ url: URL, by offset: Int) {
-        if navigation.preferences.moveDictionary(url, by: offset) { navigation.refresh() }
     }
 
     private func action(_ icon: String, _ title: AppText, destructive: Bool = false,

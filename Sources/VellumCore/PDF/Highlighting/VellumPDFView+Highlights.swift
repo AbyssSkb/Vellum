@@ -5,13 +5,13 @@ extension VellumPDFView {
     func vimHighlightSelection(color: NSColor) {
         let usedSearchSelection = currentSelection == nil
         guard let selection = currentSelection ?? searchController?.activeSearchSelection else {
-            showNotification(AppUILanguage.saved().text(.noTextToHighlight), kind: .warning)
+            showNotification(.noTextToHighlight, kind: .warning)
             return
         }
 
         let annotations = self.annotations.addHighlightAnnotations(for: selection, color: color, in: self)
         guard !annotations.isEmpty else {
-            showNotification(AppUILanguage.saved().text(.noHighlightableText), kind: .warning)
+            showNotification(.noHighlightableText, kind: .warning)
             return
         }
 
@@ -29,7 +29,7 @@ extension VellumPDFView {
         guard let selection = currentSelection ?? searchController?.activeSearchSelection else { return false }
 
         guard annotations.removeHighlights(for: selection, in: self) else {
-            showNotification(AppUILanguage.saved().text(.noHighlightsInSelection), kind: .warning)
+            showNotification(.noHighlightsInSelection, kind: .warning)
             return true
         }
 

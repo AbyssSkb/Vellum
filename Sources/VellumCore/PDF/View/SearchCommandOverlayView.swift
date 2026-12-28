@@ -45,11 +45,11 @@ final class SearchCommandOverlayView: NSView, NSTextFieldDelegate {
     private var progressTask: Task<Void, Never>?
     private var savedSelection: NSRange?
 
-    init(query: String) {
+    init(query: String, language: AppUILanguage) {
         super.init(frame: .zero)
         configureContainer()
         configureLabels()
-        configureTextField(query: query)
+        configureTextField(query: query, prompt: language.text(.search))
 
         container.addSubview(iconView)
         container.addSubview(textField)
@@ -290,14 +290,13 @@ final class SearchCommandOverlayView: NSView, NSTextFieldDelegate {
         progressIndicator.isHidden = true
     }
 
-    private func configureTextField(query: String) {
+    private func configureTextField(query: String, prompt: String) {
         textField.identifier = NSUserInterfaceItemIdentifier("pdf-search-input")
         textField.cell = VerticallyCenteredTextFieldCell(textCell: "")
         textField.stringValue = query
         measureInput(query)
         textField.font = ToastCapsule.font
         textField.textColor = VellumColors.foreground
-        let prompt = AppUILanguage.saved().text(.search)
         textField.setAccessibilityLabel(prompt)
         textField.placeholderAttributedString = NSAttributedString(
             string: prompt,

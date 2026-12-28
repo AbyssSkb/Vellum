@@ -37,7 +37,7 @@ struct SettingsSource {
     @MainActor
     static func invalidValue(_ token: String, for option: SettingOption, using preferences: SettingsPreferences,
                              language: AppUILanguage) -> AppText? {
-        guard !option.usesNativeTool else { return .configUnknownKey }
+        guard option.filePreferenceKey != nil else { return .configUnknownKey }
         if option == .theme { return SettingsTheme.validName(token) ? nil : .configInvalidTheme }
         let choices = preferences.choices(option, language: language)
         guard !choices.contains(where: { $0.value == token }) else { return nil }

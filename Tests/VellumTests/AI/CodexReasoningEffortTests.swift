@@ -27,7 +27,7 @@ struct CodexReasoningEffortTests {
         defer { preferences.cleanup() }
         let defaults = preferences.defaults
         defaults.set("codex-cli", forKey: profile.providerIDKey)
-        defaults.set(server.configuration.codexExecutablePath, forKey: profile.baseURLKey(for: "codex-cli"))
+        defaults.set(server.configuration.codexExecutablePath, forKey: AISettingsKeys.baseURLKey(for: "codex-cli"))
         defaults.set("gpt-test", forKey: profile.modelKey(for: "codex-cli"))
         let configuration = try AIConfiguration.current(profile: profile, defaults: defaults)
 

@@ -43,6 +43,30 @@ struct SettingsAIEditorTests {
     }
 
     @Test
+    func codexPreviewAndRequestRespectAnExplicitlyClearedLegacyModel() throws {
+        let test = try TestPreferences()
+        defer { test.cleanup() }
+        let defaults = test.defaults
+        defaults.set("codex-cli", forKey: AISettingsKeys.providerID)
+        defaults.set("old-model", forKey: AISettingsKeys.model)
+        defaults.set(" work ", forKey: AISettingsKeys.apiKey)
+        let store = SettingsPreferences(defaults: defaults)
+        let target = AISettingsTarget(page: .aiExplanation, preferences: store)
+        #expect(store.value(.explanationModel) == "old-model")
+        try store.set(.explanationModel, value: "")
+        #expect(store.value(.explanationModel).isEmpty)
+        #expect(AIConfiguration.storedCodexProfile(for: target.preset, defaults: defaults) == "work")
+        #expect(defaults.string(forKey: AISettingsKeys.apiKey) == " work ")
+        #expect(defaults.object(forKey: AISettingsKeys.apiKeyKey(for: target.preset.id)) == nil)
+
+        let configuration = try target.configuration(fetchingModels: false)
+        #expect(configuration.model.isEmpty)
+        #expect(configuration.codexProfile == "work")
+        #expect(defaults.object(forKey: AISettingsKeys.model) == nil)
+        #expect(defaults.object(forKey: AISettingsKeys.apiKey) == nil)
+    }
+
+    @Test
     func editingACredentialCannotMoveItToANewOriginOrAnotherProvider() throws {
         let test = try TestPreferences()
         defer { test.cleanup() }

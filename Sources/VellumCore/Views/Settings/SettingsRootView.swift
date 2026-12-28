@@ -9,8 +9,11 @@ extension NSHostingView: ToastLayout where Content == SettingsRootView {
 public struct SettingsRootView: View {
     @ObservedObject private var navigation: SettingsNavigation
 
-    public init(navigation: SettingsNavigation = SettingsNavigation()) {
+    private let checkForUpdates: () -> Void
+
+    public init(navigation: SettingsNavigation, checkForUpdates: @escaping () -> Void) {
         self.navigation = navigation
+        self.checkForUpdates = checkForUpdates
     }
 
     public func install(in window: NSWindow) {
@@ -30,7 +33,7 @@ public struct SettingsRootView: View {
                 .frame(width: settingsSidebarWidth)
                 .background(VellumColors.backgroundDeepColor)
             VellumDivider(axis: .vertical)
-            SettingsDetail(navigation: navigation)
+            SettingsDetail(navigation: navigation, checkForUpdates: checkForUpdates)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(VellumColors.backgroundColor)
@@ -188,6 +191,7 @@ private struct SettingsSidebar: View {
 
 private struct SettingsDetail: View {
     @ObservedObject var navigation: SettingsNavigation
+    let checkForUpdates: () -> Void
     @Environment(\.appUILanguage) private var language
     @State private var highlighted: SettingsAnchor?
     private var page: SettingsPage { navigation.page }
@@ -305,7 +309,7 @@ private struct SettingsDetail: View {
         case .aiProviders, .aiExplanation, .aiConversation:
             AISettingsPanel(navigation: navigation, page: page)
         case .advanced: SettingsAdvancedPanel(navigation: navigation)
-        case .about: SettingsAboutPanel(navigation: navigation)
+        case .about: SettingsAboutPanel(navigation: navigation, checkForUpdates: checkForUpdates)
         }
     }
 }

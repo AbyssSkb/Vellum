@@ -435,7 +435,7 @@ struct PDFFigurePreviewTests {
         let region = try #require(PDFFigurePreview.preview(number: "2", destination: destination, engine: engine))
         let crop = region.bounds
         let content = try #require(PDFReferenceContent(document: document, destination: destination, region: region))
-        let panel = PDFReferencePanel(content: content)
+        let panel = PDFReferencePanel(content: content, language: .english)
         let scroll = try #require(panel.scrollView)
         scroll.scrollerStyle = scrollerStyle
 

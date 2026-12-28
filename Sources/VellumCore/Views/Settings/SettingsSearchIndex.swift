@@ -18,7 +18,7 @@ struct SettingsSearchIndex {
     private let entries: [Entry]
 
     @MainActor
-    init(preferences: SettingsPreferences, language: AppUILanguage, bundle: Bundle = .main) {
+    init(preferences: SettingsPreferences, bindings: ReaderKeyBindings, language: AppUILanguage, bundle: Bundle = .main) {
         let languages = [language, language == .english ? AppUILanguage.chinese : .english]
         var entries: [Entry] = []
         func add(_ page: SettingsPage, _ anchor: SettingsAnchor?, names: [String],
@@ -67,7 +67,6 @@ struct SettingsSearchIndex {
                 add(page, .ai(field), names: languages.map { target.title(for: field, language: $0) })
             }
         }
-        let bindings = preferences.configuration?.keyBindings ?? ReaderKeyBindings()
         add(.shortcuts, .mappings, names: languages.map { $0.text(.configMappings) },
             terms: bindings.mappings.map { "map \($0.key) \($0.value)" })
         let groups = languages.map { ShortcutCatalog.groups(language: $0, bindings: bindings) }
