@@ -79,7 +79,7 @@ struct ReaderListOverlay: View {
         Group {
             switch appState.presentedReaderList {
             case .tabs:
-                TabSwitcherOverlay().clipped().padding(.top, 46)
+                TabSwitcherOverlay()
             case .conversationHistory:
                 AIConversationHistorySwitcherOverlay()
             case .explanationHistory:

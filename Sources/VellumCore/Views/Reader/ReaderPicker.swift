@@ -120,38 +120,32 @@ struct ReaderPicker<Item, ID: Hashable, Row: View, Tools: View, Preview: View>: 
         let selected = selection
         GeometryReader { geometry in
             let layout = PickerLayout(list, size: geometry.size, count: items.count)
+            let surface = RoundedRectangle(cornerRadius: 8)
             ZStack(alignment: .top) {
-                if list != .tabs {
-                    VellumColors.backgroundDeepColor.opacity(0.36)
-                        .contentShape(Rectangle()).onTapGesture(perform: cancel)
-                }
+                VellumColors.backgroundDeepColor.opacity(0.36)
+                    .contentShape(Rectangle()).onTapGesture(perform: cancel)
                 VStack(spacing: 0) {
                     header(current: current, commit: commit, cancel: cancel)
                     VellumDivider(axis: .horizontal)
                     HStack(spacing: 0) {
                         results(selected: selected, commit: commit)
                             .frame(width: selected == nil ? nil : layout.listWidth)
-                        if let previewWidth = layout.previewWidth, let selected {
+                        if layout.listWidth != nil, let selected {
                             let item = items[selected.index]
                             VellumDivider(axis: .vertical)
                             preview(item) { commit(item) }
-                                .frame(width: previewWidth)
-                                .frame(maxHeight: .infinity)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
                     .frame(height: layout.height)
                 }
-                .padding(layout.inset)
                 .frame(width: layout.width)
                 .background(VellumColors.backgroundColor)
-                .clipShape(RoundedRectangle(cornerRadius: layout.radius))
+                .clipShape(surface)
                 .overlay {
-                    if list != .tabs {
-                        RoundedRectangle(cornerRadius: layout.radius)
-                            .strokeBorder(VellumColors.borderColor).allowsHitTesting(false)
-                    }
+                    surface.strokeBorder(VellumColors.borderColor).allowsHitTesting(false)
                 }
-                .shadow(color: .black.opacity(list == .tabs ? 0 : 0.2), radius: 12, y: 5)
+                .shadow(color: .black.opacity(0.2), radius: 12, y: 5)
                 .padding(.top, layout.top)
             }
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
@@ -229,11 +223,10 @@ struct ReaderPicker<Item, ID: Hashable, Row: View, Tools: View, Preview: View>: 
                         }
                     }
                 }
-                .padding(PickerLayout.listPadding)
             }
             .scrollIndicators(.hidden)
-            .onAppear { if let selected { proxy.scrollTo(selected.id, anchor: .center) } }
-            .onChange(of: selected) { _, result in
+            .padding(PickerLayout.listPadding)
+            .onChange(of: selected, initial: true) { _, result in
                 if let result { proxy.scrollTo(result.id) }
             }
         }
@@ -252,35 +245,34 @@ private struct PickerLayout {
     static let rowSpacing: CGFloat = 2
     static let listPadding: CGFloat = 6
     let top: CGFloat
-    let inset: CGFloat
     let width: CGFloat
     let height: CGFloat
-    let listWidth: CGFloat
-    let previewWidth: CGFloat?
-    let radius: CGFloat
+    let listWidth: CGFloat?
 
     init(_ list: ReaderList, size: CGSize, count: Int) {
-        let full = list == .tabs
-        top = full ? 0 : min(76, size.height * 0.12)
-        inset = full ? min(max(size.width * 0.022, 16), 28) : 0
-        radius = full ? 0 : 8
-        let room = max(0, size.height - top - inset * 2 - Self.headerHeight - 1 - (full ? 0 : 28))
+        top = min(76, size.height * 0.12)
+        let room = max(0, size.height - top - Self.headerHeight - 1 - 28)
         let available = max(0, size.width - 48)
+        func rows(_ count: Int) -> CGFloat {
+            let content = CGFloat(count) * (list.rowHeight + Self.rowSpacing) - Self.rowSpacing
+            return min(content + 2 * Self.listPadding, room)
+        }
+
         switch list {
-        case .tabs, .highlights:
-            width = full ? size.width : min(940, available)
-            height = full ? room : min(520, room)
-            let inner = max(0, width - 2 * inset - 1)
-            listWidth = min(388, inner * 0.43)
-            previewWidth = inner - listWidth
+        case .tabs:
+            width = min(680, available)
+            // Keep the page still as matches narrow. Only an empty search has no preview.
+            height = rows(count == 0 ? 1 : 6)
+            listWidth = (width * 0.56).rounded()
+        case .highlights:
+            width = min(940, available)
+            height = min(520, room)
+            listWidth = min(388, max(0, width - 1) * 0.43)
         case .quickOpen, .conversationHistory, .explanationHistory:
             width = min(620, available)
             // Keep the field and viewport stable while asynchronous PDF results arrive.
-            let rows = list == .quickOpen ? 8 : min(6, max(1, count))
-            let content = CGFloat(rows) * (list.rowHeight + Self.rowSpacing) - Self.rowSpacing
-            height = min(content + 2 * Self.listPadding, room)
-            listWidth = width
-            previewWidth = nil
+            height = rows(list == .quickOpen ? 8 : min(6, max(1, count)))
+            listWidth = nil
         }
     }
 }

@@ -29,7 +29,7 @@ Each file has one tab. Opening an already open file selects its existing tab. If
 
 The tab switcher (`T`), Quick Open (`Z`), highlights (`M`), explanations (`A`) and conversations (`I`) share the same search controls. Type to filter. Use `↑` / `↓`, `Control-K` / `Control-J` or `Control-P` / `Control-N` to move without opening a result. Press `Enter` to confirm or `Esc` to return to your previous focus. Plain letters go into the search field.
 
-In the tab switcher, search by filename or folder path. Click a row to preview that document’s last-read page. Double-click the row or click the page preview to switch files. The highlight list uses the same preview controls; in lists without previews, click a result to open it.
+Press `T` to open the tab switcher over the document. Search by filename or folder path. Click a row on the left to preview that document’s last-read page on the right. Double-click the row or click the preview to switch files. Click outside the panel to return to the original document. The highlight list uses the same preview controls; in lists without previews, click a result to open it.
 
 Long titles scroll once on opening, selection or hover. Enable session restoration in Settings to reopen your tabs and reading positions at launch. It is off by default. Vellum loads the selected document first and opens the other readers as you visit them.
 

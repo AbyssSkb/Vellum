@@ -49,12 +49,12 @@ private struct TabPagePreview: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let box = CGSize(width: max(0, geometry.size.width - 48), height: max(0, geometry.size.height - 60))
+            let box = CGSize(width: max(0, geometry.size.width - 32), height: max(0, geometry.size.height - 48))
             let index = min(max(tab.snapshot?.pageIndex ?? 0, 0), max(0, tab.pageCount - 1))
             let failed = previews.failedTabIDs.contains(tab.id) || tab.pageCount == 0
             let image = previews.images[tab.id]
             let size = failed ? box : paperSize(index: index, box: box, image: image)
-            VStack(spacing: 14) {
+            VStack(spacing: 10) {
                 Button(action: accept) {
                     paper(image: image, failed: failed)
                         .frame(width: size.width, height: size.height)
@@ -66,7 +66,7 @@ private struct TabPagePreview: View {
                 .frame(width: box.width, height: box.height)
                 if tab.pageCount > 0 {
                     Text("\(index + 1) / \(tab.pageCount)")
-                        .font(.system(size: 11, design: .monospaced))
+                        .font(.system(size: 11).monospacedDigit())
                         .foregroundStyle(VellumColors.mutedColor)
                 }
             }
