@@ -66,22 +66,21 @@ private func checkPhases(_ phases: [[String: Any]], completed: Bool, limit: Doub
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         opened = now()
-        guard let path = Bundle.main.object(forInfoDictionaryKey: "ProbePDF") as? String,
-              let document = PDFDocument(url: URL(fileURLWithPath: path)),
-              document.pageCount > 0, !document.isLocked else {
-            failures.append("PDF must be readable, unlocked, and contain at least one page")
-            finish()
-            return
-        }
-        pageCount = document.pageCount
         let defaults = UserDefaults(suiteName: suite)!
         defaults.set(AppUILanguage.english.rawValue, forKey: AppPreferenceKeys.appLanguage)
         state = AppState(sessionDefaults: defaults, keyboardController: KeyboardController(
             installsKeyMonitor: false, notificationCenter: NotificationCenter()
         ))
-        state.didRestorePreviousTabs = true
         NSApp.appearance = NSAppearance(named: .darkAqua)
-        _ = state.tabStore.openInNewTabs([PDFTab(url: URL(fileURLWithPath: path), document: document)])
+        if let path = Bundle.main.object(forInfoDictionaryKey: "ProbePDF") as? String {
+            state.openPDFs([URL(fileURLWithPath: path)], mode: .newTabs)
+        }
+        guard let document = state.selectedTab?.document, document.pageCount > 0, !document.isLocked else {
+            failures.append("PDF must be readable, unlocked, and contain at least one page")
+            finish()
+            return
+        }
+        pageCount = document.pageCount
         window = NSWindow(contentRect: NSScreen.main?.visibleFrame ?? NSRect(x: 60, y: 60, width: 1100, height: 780),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
@@ -108,7 +107,7 @@ private func checkPhases(_ phases: [[String: Any]], completed: Bool, limit: Doub
             return
         }
         guard let candidate = state.activeReaderController as? VellumPDFView,
-              candidate.window === window, candidate.pendingRestoreAction == nil else { return }
+              candidate.window === window, candidate.viewport.pendingRestore == nil else { return }
         view = candidate
         if preparedAt == nil {
             guard view.applyWidthFitScaleNow(for: view.document?.page(at: 0)) else {
@@ -181,7 +180,7 @@ private func checkPhases(_ phases: [[String: Any]], completed: Bool, limit: Doub
 
     func tap(_ key: String) { press(key); release() }
     func checkSettled() {
-        if view.animationState.zoomTargetScale != nil { failures.append("Zoom did not settle after \(stage)") }
+        if view.viewport.animation.zoomTargetScale != nil { failures.append("Zoom did not settle after \(stage)") }
     }
 
     func tick() {
@@ -212,7 +211,7 @@ private func checkPhases(_ phases: [[String: Any]], completed: Bool, limit: Doub
         if abs(paperWidth / initialPaperWidth - scale / initialScale) > 0.000001 {
             failures.append("PDF scale and paper geometry diverged")
         }
-        let animating = view.animationState.zoomTargetScale != nil
+        let animating = view.viewport.animation.zoomTargetScale != nil
         let changed = abs(paperWidth - lastGeometry) > 0.000001
         var geometryGap = 0.0
         if animating || intervalAnimating {
@@ -273,9 +272,7 @@ private func checkPhases(_ phases: [[String: Any]], completed: Bool, limit: Doub
             exit(1)
         }
         view?.saveBeforeDismantle = nil
-        view?.readerStateSaveWorkItem?.cancel()
-        view?.readingPositionReportWorkItem?.cancel()
-        view?.invalidatePendingViewportNavigation()
+        view?.prepareForDismantle()
         UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
         exit(code)
     }

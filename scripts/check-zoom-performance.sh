@@ -26,13 +26,20 @@ if [[ -n "$requested_output" && "$requested_output" != /* ]]; then
   requested_output="$PWD/$requested_output"
 fi
 cd "$ROOT_DIR"
-# shortcut: The probe links native object maps; migrate when this deprecated backend is removed.
-swift build --build-system native --configuration debug --target VellumCore
-bin_dir="$(swift build --build-system native --configuration debug --show-bin-path)"
+if [[ -n "${3:-}" ]]; then
+  xcrun swift -e '
+    import Darwin
+    guard let limit = Double(CommandLine.arguments[1]), limit.isFinite, limit > 0 else {
+        print("MAX_GAP_MS must be positive and finite")
+        exit(1)
+    }
+  ' "$3" >&2
+fi
 if [[ -n "$requested_output" ]]; then
   mkdir -- "$requested_output"
   output_dir="$(CDPATH= cd -- "$requested_output" && pwd)"
 else
+  mkdir -p "$ROOT_DIR/.build"
   output_dir="$(mktemp -d "$ROOT_DIR/.build/zoom-performance.XXXXXX")"
 fi
 
@@ -41,25 +48,7 @@ contents_dir="$app_dir/Contents"
 executable="$contents_dir/MacOS/ZoomPerformanceProbe"
 plist="$contents_dir/Info.plist"
 mkdir -p "$contents_dir/MacOS"
-objects=()
-while IFS= read -r -d '' object; do
-  objects+=("$object")
-done < <(xcrun swift -e '
-import Foundation
-guard let limit = Double(CommandLine.arguments[2]), limit.isFinite, limit > 0 else {
-    FileHandle.standardError.write(Data("MAX_GAP_MS must be positive and finite\n".utf8))
-    exit(1)
-}
-let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
-let map = try JSONSerialization.jsonObject(with: data) as! [String: [String: String]]
-for object in map.values.compactMap({ $0["object"] }).sorted() {
-    FileHandle.standardOutput.write(Data(object.utf8) + Data([0]))
-}
-' "$bin_dir/VellumCore.build/output-file-map.json" "${3:-50}")
-[[ ${#objects[@]} -gt 0 ]] || { echo "VellumCore object map is empty" >&2; exit 1; }
-xcrun swiftc -parse-as-library -swift-version 6 -target "$(uname -m)-apple-macos15.0" \
-  -g -I "$bin_dir/Modules" "$ROOT_DIR/scripts/zoom-performance-probe.swift" \
-  "${objects[@]}" -o "$executable"
+python3 scripts/build-core-probe.py "$ROOT_DIR" scripts/zoom-performance-probe.swift "$executable"
 if [[ "$mode" == self-test ]]; then
   exec "$executable" --self-test
 fi
