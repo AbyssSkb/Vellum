@@ -1,21 +1,29 @@
 import SwiftUI
 
 extension ReaderList {
-    fileprivate var presentation: (symbol: String, prompt: AppText, empty: AppText) {
+    fileprivate var presentation: (prompt: AppText, empty: AppText) {
         switch self {
-        case .tabs: ("magnifyingglass", .searchOpenTabs, .noMatchingTabs)
-        case .quickOpen: ("doc.text.magnifyingglass", .searchPDFFiles, .noMatchingPDFFiles)
-        case .highlights: ("highlighter", .searchHighlights, .noMatchingHighlights)
-        case .explanationHistory: ("sparkles", .searchAIExplanations, .noMatchingAIExplanations)
-        case .conversationHistory: ("bubble.left.and.bubble.right", .searchAIConversations, .noMatchingAIConversations)
+        case .tabs: (.searchOpenTabs, .noMatchingTabs)
+        case .quickOpen: (.searchPDFFiles, .noMatchingPDFFiles)
+        case .highlights: (.searchHighlights, .noMatchingHighlights)
+        case .explanationHistory: (.searchAIExplanations, .noMatchingAIExplanations)
+        case .conversationHistory: (.searchAIConversations, .noMatchingAIConversations)
         }
     }
+
+    fileprivate var rowHeight: CGFloat { self == .highlights ? 36 : 46 }
 }
 
 extension Array {
     func matchingPickerQuery(_ query: String, text: (Element) -> String) -> Self {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return term.isEmpty ? self : filter { text($0).localizedCaseInsensitiveContains(term) }
+    }
+}
+
+extension URL {
+    var pickerDirectory: String {
+        (deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
     }
 }
 
@@ -48,6 +56,7 @@ struct ReaderPicker<Item, ID: Hashable, Row: View, Tools: View, Preview: View>: 
     private let id: KeyPath<Item, ID>
     private let status: PickerStatus?
     private let isUpdating: Bool
+    private let onCommandDigit: ((Int) -> Bool)?
     private let accept: (Item) -> Void
     private let row: (Item, Bool) -> Row
     private let tools: () -> Tools
@@ -55,7 +64,7 @@ struct ReaderPicker<Item, ID: Hashable, Row: View, Tools: View, Preview: View>: 
 
     init(_ list: ReaderList, query: Binding<String>, items: [Item], id: KeyPath<Item, ID>,
          initialID: ID? = nil, status: PickerStatus? = nil, isUpdating: Bool = false,
-         accept: @escaping (Item) -> Void,
+         onCommandDigit: ((Int) -> Bool)? = nil, accept: @escaping (Item) -> Void,
          @ViewBuilder row: @escaping (Item, Bool) -> Row,
          @ViewBuilder tools: @escaping () -> Tools = { EmptyView() },
          @ViewBuilder preview: @escaping (Item, @escaping () -> Void) -> Preview) {
@@ -66,6 +75,7 @@ struct ReaderPicker<Item, ID: Hashable, Row: View, Tools: View, Preview: View>: 
         _cursor = State(initialValue: initialID.map { PickerCursor(id: $0, index: 0) })
         self.status = status
         self.isUpdating = isUpdating
+        self.onCommandDigit = onCommandDigit
         self.accept = accept
         self.row = row
         self.tools = tools
@@ -112,7 +122,7 @@ struct ReaderPicker<Item, ID: Hashable, Row: View, Tools: View, Preview: View>: 
             let layout = PickerLayout(list, size: geometry.size, count: items.count)
             ZStack(alignment: .top) {
                 if list != .tabs {
-                    VellumColors.backgroundDeepColor.opacity(0.48)
+                    VellumColors.backgroundDeepColor.opacity(0.36)
                         .contentShape(Rectangle()).onTapGesture(perform: cancel)
                 }
                 VStack(spacing: 0) {
@@ -120,24 +130,20 @@ struct ReaderPicker<Item, ID: Hashable, Row: View, Tools: View, Preview: View>: 
                     VellumDivider(axis: .horizontal)
                     HStack(spacing: 0) {
                         results(selected: selected, commit: commit)
-                            .frame(width: layout.listWidth)
-                        if let previewWidth = layout.previewWidth {
+                            .frame(width: selected == nil ? nil : layout.listWidth)
+                        if let previewWidth = layout.previewWidth, let selected {
+                            let item = items[selected.index]
                             VellumDivider(axis: .vertical)
-                            ZStack {
-                                if let selected {
-                                    let item = items[selected.index]
-                                    preview(item) { commit(item) }
-                                }
-                            }
-                            .frame(width: previewWidth)
-                            .frame(maxHeight: .infinity)
+                            preview(item) { commit(item) }
+                                .frame(width: previewWidth)
+                                .frame(maxHeight: .infinity)
                         }
                     }
                     .frame(height: layout.height)
                 }
                 .padding(layout.inset)
                 .frame(width: layout.width)
-                .background(list == .tabs ? VellumColors.backgroundColor : VellumColors.panelColor)
+                .background(VellumColors.backgroundColor)
                 .clipShape(RoundedRectangle(cornerRadius: layout.radius))
                 .overlay {
                     if list != .tabs {
@@ -145,7 +151,7 @@ struct ReaderPicker<Item, ID: Hashable, Row: View, Tools: View, Preview: View>: 
                             .strokeBorder(VellumColors.borderColor).allowsHitTesting(false)
                     }
                 }
-                .shadow(color: .black.opacity(list == .tabs ? 0 : 0.26), radius: 18, y: 8)
+                .shadow(color: .black.opacity(list == .tabs ? 0 : 0.2), radius: 12, y: 5)
                 .padding(.top, layout.top)
             }
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
@@ -157,10 +163,10 @@ struct ReaderPicker<Item, ID: Hashable, Row: View, Tools: View, Preview: View>: 
 
     private func header(current: @escaping () -> Bool, commit: @escaping (Item) -> Void,
                         cancel: @escaping () -> Void) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: list.presentation.symbol)
-                .font(.system(size: 16)).foregroundStyle(VellumColors.mutedColor)
-                .frame(width: 20).accessibilityHidden(true)
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 13)).foregroundStyle(VellumColors.mutedColor)
+                .frame(width: 16).accessibilityHidden(true)
             ListSearchField(
                 text: Binding(get: { query }, set: { value in
                     guard current(), value != query else { return }
@@ -168,27 +174,32 @@ struct ReaderPicker<Item, ID: Hashable, Row: View, Tools: View, Preview: View>: 
                     query = value
                 }),
                 placeholder: language.text(list.presentation.prompt),
-                font: .systemFont(ofSize: list == .tabs ? 18 : 15, weight: .regular),
+                font: .systemFont(ofSize: 14),
                 canFocus: current,
                 onMoveUp: { move(-1) }, onMoveDown: { move(1) },
                 onCommit: { if let selection { commit(items[selection.index]) } }, onCancel: cancel,
-                onCreate: { $0.usesPickerNavigation = true }
+                onCreate: { [onCommandDigit] field in
+                    field.usesPickerNavigation = true
+                    field.onCommandDigit = onCommandDigit
+                }
             )
-            .frame(height: 34)
-            tools()
+            .frame(height: 30)
             ListMatchCount(count: items.count)
-                .frame(minWidth: 36, alignment: .trailing)
-            ListCloseButton(action: cancel)
+                .frame(minWidth: 32, alignment: .trailing)
+            HStack(spacing: 1) {
+                tools()
+                ListCloseButton(action: cancel)
+            }
         }
-        .padding(.horizontal, 16)
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
         .frame(height: PickerLayout.headerHeight)
-        .background(VellumColors.backgroundColor)
     }
 
     private func results(selected: PickerCursor<ID>?, commit: @escaping (Item) -> Void) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 2) {
+                LazyVStack(spacing: PickerLayout.rowSpacing) {
                     if let status {
                         if status.kind == .info {
                             message(status.text)
@@ -204,6 +215,7 @@ struct ReaderPicker<Item, ID: Hashable, Row: View, Tools: View, Preview: View>: 
                         let itemID = item[keyPath: id]
                         let isSelected = selected?.id == itemID
                         let content = row(item, isSelected)
+                            .frame(height: list.rowHeight)
                             .modifier(ListResultAppearance(isSelected: isSelected))
                             .accessibilityAddTraits(isSelected ? .isSelected : [])
                         if Preview.self == EmptyView.self {
@@ -217,7 +229,7 @@ struct ReaderPicker<Item, ID: Hashable, Row: View, Tools: View, Preview: View>: 
                         }
                     }
                 }
-                .padding(list == .tabs ? 12 : 6)
+                .padding(PickerLayout.listPadding)
             }
             .scrollIndicators(.hidden)
             .onAppear { if let selected { proxy.scrollTo(selected.id, anchor: .center) } }
@@ -230,13 +242,15 @@ struct ReaderPicker<Item, ID: Hashable, Row: View, Tools: View, Preview: View>: 
     private func message(_ text: String) -> some View {
         Text(verbatim: text).font(.system(size: 13)).foregroundStyle(VellumColors.mutedColor)
             .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: list.rowHeight, alignment: .leading)
             .padding(.horizontal, 12)
     }
 }
 
 private struct PickerLayout {
-    static let headerHeight: CGFloat = 56
+    static let headerHeight: CGFloat = 46
+    static let rowSpacing: CGFloat = 2
+    static let listPadding: CGFloat = 6
     let top: CGFloat
     let inset: CGFloat
     let width: CGFloat
@@ -248,25 +262,23 @@ private struct PickerLayout {
     init(_ list: ReaderList, size: CGSize, count: Int) {
         let full = list == .tabs
         top = full ? 0 : min(76, size.height * 0.12)
-        inset = full ? min(max(size.width * 0.036, 24), 40) : 0
+        inset = full ? min(max(size.width * 0.022, 16), 28) : 0
         radius = full ? 0 : 8
         let room = max(0, size.height - top - inset * 2 - Self.headerHeight - 1 - (full ? 0 : 28))
         let available = max(0, size.width - 48)
         switch list {
         case .tabs, .highlights:
-            width = full ? size.width : min(1040, available)
-            height = full ? room : min(610, room)
+            width = full ? size.width : min(940, available)
+            height = full ? room : min(520, room)
             let inner = max(0, width - 2 * inset - 1)
-            listWidth = min(full ? 388 : 376, inner * 0.43)
+            listWidth = min(388, inner * 0.43)
             previewWidth = inner - listWidth
-        case .quickOpen:
-            width = min(680, available)
-            height = min(404, room)
-            listWidth = width
-            previewWidth = nil
-        case .conversationHistory, .explanationHistory:
+        case .quickOpen, .conversationHistory, .explanationHistory:
             width = min(620, available)
-            height = min(CGFloat(min(6, max(1, count))) * 54 + 10, room)
+            // Keep the field and viewport stable while asynchronous PDF results arrive.
+            let rows = list == .quickOpen ? 8 : min(6, max(1, count))
+            let content = CGFloat(rows) * (list.rowHeight + Self.rowSpacing) - Self.rowSpacing
+            height = min(content + 2 * Self.listPadding, room)
             listWidth = width
             previewWidth = nil
         }

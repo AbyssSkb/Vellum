@@ -11,7 +11,7 @@ struct AIConversationHistorySwitcherOverlay: View {
                      items: items.matchingPickerQuery(query, text: \.searchableText), id: \.id,
                      accept: { appState.restoreAIConversation(id: $0.id) }) { item, selected in
             let last = item.messages.last { !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            HistoryRow(title: item.selectedText, detail: last?.content ?? item.selectedText, isSelected: selected)
+            HistoryRow(title: item.selectedText, detail: last?.content ?? "", isSelected: selected)
         }
         .onAppear { history = items }
         .onReceive(appState.aiConversationUpdates) { item in
@@ -46,6 +46,5 @@ private struct HistoryRow: View {
     var body: some View {
         ListResultLabel(title: title.pickerLine, detail: detail.pickerLine, isSelected: isSelected)
             .padding(.horizontal, 12)
-            .frame(height: 52)
     }
 }

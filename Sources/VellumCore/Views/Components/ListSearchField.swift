@@ -75,6 +75,7 @@ final class ListSearchTextField: NSTextField {
     var onCancel: (() -> Void)?
     var canFocus: (() -> Bool)?
     var usesPickerNavigation = false
+    var onCommandDigit: ((Int) -> Bool)?
     private var needsInitialFocus = true
 
     override var acceptsFirstResponder: Bool { true }
@@ -132,6 +133,18 @@ final class ListSearchTextField: NSTextField {
                 .font: NSFont.systemFont(ofSize: font.pointSize, weight: .regular)
             ]
         )
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // SwiftUI registers shortcuts inside a Menu only after its first opening.
+        if let onCommandDigit, event.type == .keyDown,
+           event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
+           let key = event.charactersIgnoringModifiers, key.count == 1, let digit = Int(key),
+           let editor = currentEditor() as? NSTextView, !editor.hasMarkedText(),
+           canFocus?() == true, onCommandDigit(digit) {
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
     }
 
     fileprivate func performPickerNavigation(with event: NSEvent?) -> Bool {

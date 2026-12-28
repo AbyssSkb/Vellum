@@ -13,7 +13,7 @@ struct TabSwitcherOverlay: View {
             let isCurrent = tab.id == appState.selectedTabID
             HStack(spacing: 12) {
                 ListResultLabel(title: tab.title,
-                                detail: tab.url?.deletingLastPathComponent().path ?? language.text(.untitled),
+                                detail: tab.url?.pickerDirectory ?? language.text(.untitled),
                                 isSelected: selected, detailTruncation: .middle)
                 if isCurrent {
                     Image(systemName: "checkmark")
@@ -22,8 +22,7 @@ struct TabSwitcherOverlay: View {
                         .help(language.text(.currentTab)).accessibilityHidden(true)
                 }
             }
-            .padding(.horizontal, 14)
-            .frame(height: 60)
+            .padding(.horizontal, 12)
             .help(tab.url?.path ?? tab.title)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(tab.title)

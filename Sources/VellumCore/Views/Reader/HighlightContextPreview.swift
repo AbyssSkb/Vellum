@@ -39,21 +39,18 @@ struct HighlightContextPreview: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let hasNotes = !item.note.isEmpty || !item.explanation.isEmpty
+            let hasNote = !item.note.isEmpty && item.note != item.text
+            let hasNotes = hasNote || !item.explanation.isEmpty
             let notesHeight = hasNotes ? min(geometry.size.height * 0.35, max(64, detailHeight)) : 0
-            let box = CGSize(width: geometry.size.width - 40, height: geometry.size.height - notesHeight - 58)
+            let box = CGSize(width: geometry.size.width - 32, height: geometry.size.height - notesHeight - 32)
             VStack(spacing: 0) {
                 page(box: box)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                Text(item.pageNumbers.map { language.text(.outlinePage($0)) }.joined(separator: " · "))
-                    .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(VellumColors.mutedColor)
-                    .padding(.bottom, 14)
                 if hasNotes {
                     VellumDivider(axis: .horizontal)
                     ScrollView {
                         VStack(alignment: .leading, spacing: 12) {
-                            if !item.note.isEmpty { detail(.highlightNote, text: item.note) }
+                            if hasNote { detail(.highlightNote, text: item.note) }
                             if !item.explanation.isEmpty { detail(.aiSavedExplanation, text: item.explanation) }
                         }
                         .padding(.vertical, 12).padding(.horizontal, 18)
@@ -65,7 +62,6 @@ struct HighlightContextPreview: View {
                 }
             }
         }
-        .background(VellumColors.backgroundColor)
         .onDisappear { source.cancel() }
     }
 
@@ -94,10 +90,10 @@ struct HighlightContextPreview: View {
                             .frame(width: crop.window.width, height: crop.window.height, alignment: .topLeading)
                             .overlay(alignment: .topLeading) {
                                 if !crop.focus.isEmpty {
-                                    RoundedRectangle(cornerRadius: 3)
-                                        .strokeBorder(VellumColors.blueColor.opacity(0.9), lineWidth: 1.5)
-                                        .frame(width: crop.focus.width + 8, height: crop.focus.height + 6)
-                                        .offset(x: crop.focus.minX - 4, y: crop.focus.minY - 3)
+                                    RoundedRectangle(cornerRadius: 2)
+                                        .strokeBorder(VellumColors.blueColor.opacity(0.68), lineWidth: 1)
+                                        .frame(width: crop.focus.width + 6, height: crop.focus.height + 4)
+                                        .offset(x: crop.focus.minX - 3, y: crop.focus.minY - 2)
                                 }
                             }
                             .clipShape(RoundedRectangle(cornerRadius: 2))

@@ -268,7 +268,7 @@ Choose a color from the circular swatches in the tab bar, or press `c` to cycle 
 | `gn` / `gN` | Select the next / previous highlight in document order |
 | `Command-Z` / `Shift-Command-Z` | Undo / redo an annotation edit while the reader has focus |
 
-Press `M` and search by highlighted text, page number, note or saved explanation. Click a color or press `Command-1` through `Command-5` in swatch order. `Command-0` shows all colors. The preview shows the passage on its page, with any note and saved explanation below. Browse without moving the reader. Press `Enter` to jump to the passage, ready for `y`, `a`, `i` or `d`. Highlights without extractable text can still be located.
+Press `M` to search by highlighted text, page number, note or saved explanation. Open **Filter by color** beside the search field, or press `Command-1` through `Command-5` for yellow, green, cyan, purple or pink. `Command-0` shows all colors. The preview shows the passage on its page, with any note and saved explanation below. Browse without moving the reader. Press `Enter` to jump to the passage, ready for `y`, `a`, `i` or `d`. Highlights without extractable text can still be located.
 
 Click the export button or press `Shift-Command-E` to save **only the matching highlights** as Markdown, including page numbers, recognized colors, quoted text, notes and saved explanations. Clear the search and show all colors to export everything. Export requires permission to copy text from the PDF.
 

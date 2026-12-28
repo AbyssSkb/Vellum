@@ -122,6 +122,37 @@ struct HighlightSwitcherTests {
     }
 
     @Test
+    func commandDigitsFilterFromSearchBeforeOpeningTheColorMenu() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        let reader = fixture.reader
+        for (text, color) in [("Alpha", HighlightColor.yellow), ("Beta", .green)] {
+            let selection = try #require(reader.document?.findString(text, withOptions: []).first)
+            reader.annotations.addHighlightAnnotations(for: selection, color: color.annotationColor)
+        }
+        let field = try await fixture.show()
+        func press(_ key: String, code: UInt16) async throws {
+            let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                                                      timestamp: 0, windowNumber: fixture.window.windowNumber, context: nil,
+                                                      characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code))
+            try #require(fixture.window.performKeyEquivalent(with: event))
+            await nextTestMainQueueTurn()
+            fixture.host.layoutSubtreeIfNeeded()
+        }
+
+        try await press("3", code: 20)
+        #expect(field.performCommand(#selector(NSResponder.insertNewline(_:))))
+        #expect(fixture.state.presentedReaderList == .highlights)
+        #expect(reader.currentSelection == nil)
+
+        try await press("0", code: 29)
+        try await press("2", code: 19)
+        #expect(fixture.window.firstResponder === field.currentEditor())
+        #expect(field.performCommand(#selector(NSResponder.insertNewline(_:))))
+        #expect(reader.currentSelection?.string == "Beta")
+    }
+
+    @Test
     func readerChangeClosesListAndRejectsStaleSelection() async throws {
         let fixture = try Fixture()
         defer { fixture.close() }

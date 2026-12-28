@@ -6,38 +6,68 @@ struct HighlightSwitcherOverlay: View {
     @State private var query = ""
     @State private var color: HighlightColor?
 
+    private static let filters: [HighlightColor?] = [nil] + HighlightColor.allCases.map(Optional.some)
+
     var body: some View {
         let matches = appState.highlightItems.matchingHighlights(query: query, color: color)
         ReaderPicker(.highlights, query: $query, items: matches, id: \.id,
-                     isUpdating: appState.isLoadingAnnotations, accept: appState.openHighlight) { item, selected in
+                     isUpdating: appState.isLoadingAnnotations, onCommandDigit: selectFilter,
+                     accept: appState.openHighlight) { item, selected in
             HighlightRow(item: item, selected: selected)
         } tools: {
-            HStack(spacing: 1) {
-                HighlightTool(label: language.text(.allHighlightColors), selected: color == nil, action: { color = nil }) {
-                    Image(systemName: "circle.grid.2x2").font(.system(size: 14))
-                }
-                .keyboardShortcut("0", modifiers: .command)
-                ForEach(Array(HighlightColor.allCases.enumerated()), id: \.element) { index, swatch in
-                    HighlightTool(label: swatch.helpText(language: language), selected: color == swatch,
-                                  action: { color = color == swatch ? nil : swatch }) {
-                        Circle().fill(swatch.swatchColor).frame(width: 11, height: 11)
-                    }
-                    .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
-                }
-                VellumDivider(axis: .vertical).frame(height: 16).padding(.horizontal, 7)
-                HighlightTool(label: language.text(.exportHighlights), action: {
-                    appState.exportHighlights(matches, language: language)
-                }) {
-                    Image(systemName: "square.and.arrow.up").font(.system(size: 14))
-                }
-                .keyboardShortcut("e", modifiers: [.command, .shift])
-                .disabled(matches.isEmpty || appState.isLoadingAnnotations)
+            colorFilter
+            Button {
+                appState.exportHighlights(matches, language: language)
+            } label: {
+                ListToolIcon(symbol: "square.and.arrow.up")
             }
+            .buttonStyle(.plain)
+            .help(language.text(.exportHighlights))
+            .accessibilityLabel(language.text(.exportHighlights))
+            .keyboardShortcut("e", modifiers: [.command, .shift])
+            .disabled(matches.isEmpty || appState.isLoadingAnnotations)
         } preview: { item, accept in
             if let document = appState.selectedTab?.document {
                 HighlightContextPreview(document: document, item: item, accept: accept)
             }
         }
+    }
+
+    @discardableResult
+    private func selectFilter(_ digit: Int) -> Bool {
+        guard Self.filters.indices.contains(digit) else { return false }
+        let swatch = Self.filters[digit]
+        color = color == swatch ? nil : swatch
+        return true
+    }
+
+    private var colorFilter: some View {
+        let current = color?.helpText(language: language) ?? language.text(.allHighlightColors)
+        return Menu {
+            ForEach(Self.filters.indices, id: \.self) { digit in
+                Button {
+                    selectFilter(digit)
+                } label: {
+                    if let swatch = Self.filters[digit] {
+                        Label(swatch.helpText(language: language), systemImage: color == swatch ? "checkmark" : "circle.fill")
+                            .foregroundStyle(swatch.swatchColor)
+                    } else {
+                        Text(language.text(.allHighlightColors))
+                    }
+                }
+                .keyboardShortcut(KeyEquivalent(Character(String(digit))), modifiers: .command)
+                if digit == 0 { Divider() }
+            }
+        } label: {
+            ListToolIcon(symbol: color == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill",
+                         tint: color?.swatchColor)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .help(language.text(.filterHighlightColor))
+        .accessibilityLabel(language.text(.filterHighlightColor))
+        .accessibilityValue(current)
     }
 }
 
@@ -46,35 +76,6 @@ extension Array where Element == HighlightListItem {
         guard let color else { return matchingPickerQuery(query, text: \.searchableText) }
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return filter { $0.colors.contains(color) && (term.isEmpty || $0.searchableText.localizedCaseInsensitiveContains(term)) }
-    }
-}
-
-private struct HighlightTool<Label: View>: View {
-    @Environment(\.isEnabled) private var isEnabled
-    @State private var hovered = false
-    let label: String
-    var selected = false
-    let action: () -> Void
-    @ViewBuilder let content: () -> Label
-
-    var body: some View {
-        Button(action: action) {
-            content()
-                .foregroundStyle(selected || hovered ? VellumColors.foregroundColor : VellumColors.mutedColor)
-                .frame(width: 28, height: 28)
-                .background(selected ? VellumColors.selectionColor : hovered ? VellumColors.panelElevatedColor : .clear,
-                            in: RoundedRectangle(cornerRadius: 5))
-                .overlay {
-                    if selected { RoundedRectangle(cornerRadius: 5).strokeBorder(VellumColors.blueColor.opacity(0.7)) }
-                }
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .opacity(isEnabled ? 1 : 0.5)
-        .onHover { hovered = $0 && isEnabled }
-        .accessibilityLabel(label)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .help(label)
     }
 }
 
@@ -87,21 +88,23 @@ private struct HighlightRow: View {
         let title = item.text.isEmpty ? language.text(.highlightWithoutText) : item.text.pickerLine
         let colors = HighlightColor.allCases.filter { item.colors.contains($0) }
         let pages = item.pageNumbers.map { language.text(.outlinePage($0)) }.joined(separator: " · ")
-        let note = item.note.pickerLine
-        let description = note.isEmpty || note == title ? item.explanation.pickerLine : note
         HStack(spacing: 10) {
-            VStack(spacing: 0) {
-                if colors.isEmpty { VellumColors.mutedColor }
-                ForEach(colors) { $0.swatchColor }
+            HStack(spacing: 2) {
+                if colors.isEmpty { Circle().fill(VellumColors.mutedColor).frame(width: 6, height: 6) }
+                ForEach(colors) { Circle().fill($0.swatchColor).frame(width: 6, height: 6) }
             }
-            .frame(width: 3, height: 28).clipShape(Capsule())
-            ListResultLabel(title: title, detail: description.isEmpty ? pages : "\(pages) · \(description)", isSelected: selected)
-            if !item.explanation.isEmpty {
-                Image(systemName: "sparkles").font(.system(size: 11)).foregroundStyle(VellumColors.mutedColor)
-            }
+            .accessibilityHidden(true)
+            Text(verbatim: title)
+                .font(.system(size: 13, weight: selected ? .medium : .regular))
+                .foregroundStyle(VellumColors.foregroundColor)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(verbatim: pages)
+                .font(.system(size: 11).monospacedDigit())
+                .foregroundStyle(VellumColors.mutedColor)
+                .layoutPriority(1)
         }
-        .frame(height: 56)
-        .padding(.horizontal, 14)
+        .lineLimit(1)
+        .padding(.horizontal, 12)
         .accessibilityElement(children: .combine)
         .accessibilityValue(colors.map { $0.helpText(language: language) }.joined(separator: ", "))
     }

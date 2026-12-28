@@ -451,6 +451,7 @@ public enum AppText {
     case referencePage(Int)
     case highlights
     case searchHighlights
+    case filterHighlightColor
     case allHighlightColors
     case highlightNote
     case exportHighlights
@@ -977,7 +978,8 @@ public extension AppText {
         case .referenceUnavailable: return "Reference target unavailable"
         case .referencePage(let number): return "PDF page \(number)"
         case .highlights: return "Highlights"
-        case .searchHighlights: return "Search text, notes, explanations or pages"
+        case .searchHighlights: return "Search highlights"
+        case .filterHighlightColor: return "Filter by color"
         case .allHighlightColors: return "All colors"
         case .highlightNote: return "Note"
         case .exportHighlights: return "Export matching highlights as Markdown"
@@ -1507,7 +1509,8 @@ public extension AppText {
         case .referenceUnavailable: return "参考目标已失效"
         case .referencePage(let number): return "PDF 第 \(number) 页"
         case .highlights: return "高亮"
-        case .searchHighlights: return "搜索高亮原文、批注、解释或页码"
+        case .searchHighlights: return "搜索高亮"
+        case .filterHighlightColor: return "按颜色筛选"
         case .allHighlightColors: return "全部颜色"
         case .highlightNote: return "批注"
         case .exportHighlights: return "将筛选出的高亮导出为 Markdown"

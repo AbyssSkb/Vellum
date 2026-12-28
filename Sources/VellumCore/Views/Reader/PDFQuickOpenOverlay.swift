@@ -21,19 +21,13 @@ struct PDFQuickOpenOverlay: View {
     var body: some View {
         ReaderPicker(.quickOpen, query: $search.query, items: search.results, id: \.self,
                      status: status, isUpdating: search.isSearching, accept: appState.openPDFQuickOpenResult) { url, selected in
-            HStack(spacing: 10) {
-                Image(systemName: "doc.text")
-                    .font(.system(size: 15)).foregroundStyle(VellumColors.mutedColor)
-                    .frame(width: 20).accessibilityHidden(true)
-                ListResultLabel(title: url.lastPathComponent, detail: url.deletingLastPathComponent().path,
-                                isSelected: selected, detailTruncation: .middle)
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 54)
-            .help(url.path)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(url.lastPathComponent)
-            .accessibilityValue(url.deletingLastPathComponent().path)
+            ListResultLabel(title: url.lastPathComponent, detail: url.pickerDirectory,
+                            isSelected: selected, detailTruncation: .middle)
+                .padding(.horizontal, 12)
+                .help(url.path)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(url.lastPathComponent)
+                .accessibilityValue(url.deletingLastPathComponent().path)
         }
     }
 }
