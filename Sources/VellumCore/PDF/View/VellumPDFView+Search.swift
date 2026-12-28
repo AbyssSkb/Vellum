@@ -6,18 +6,16 @@ extension VellumPDFView {
 
     func dismissSearch() -> Bool { searchController?.handleEscape() == true }
 
-    func beginSearchCommand() {
-        guard document != nil else { return }
-
-        if searchController == nil {
-            searchController = PDFSearchController(pdfView: self)
-        }
-
-        searchController?.begin()
+    private func ensureSearchController() -> PDFSearchController {
+        if let searchController { return searchController }
+        let controller = PDFSearchController(pdfView: self)
+        searchController = controller
+        return controller
     }
 
-    func vimSearchNext() {
-        vimSearchBy(1)
+    func beginSearchCommand() {
+        guard document != nil else { return }
+        ensureSearchController().begin()
     }
 
     func vimSearchSelectedText() {
@@ -27,14 +25,7 @@ extension VellumPDFView {
             return
         }
 
-        if searchController == nil {
-            searchController = PDFSearchController(pdfView: self)
-        }
-        searchController?.searchSelectedText(text)
-    }
-
-    func vimSearchPrevious() {
-        vimSearchBy(-1)
+        ensureSearchController().searchSelectedText(text)
     }
 
     func vimSearchBy(_ delta: Int) {
@@ -60,11 +51,6 @@ extension VellumPDFView {
 final class PDFSearchController {
     private static let inactiveMatchColor = VellumColors.blue.withAlphaComponent(0.32)
     private static let activeMatchColor = NSColor(calibratedRed: 1.0, green: 0.64, blue: 0.20, alpha: 0.58)
-
-    enum Direction {
-        case next
-        case previous
-    }
 
     private let engine: PDFSearchEngine
     private weak var pdfView: VellumPDFView?
@@ -211,14 +197,14 @@ final class PDFSearchController {
         commit()
     }
 
-    func move(_ direction: Direction, count: Int = 1) {
+    func move(_ direction: SearchResultNavigator.Direction, count: Int = 1) {
         guard count > 0 else { return }
         guard !engine.session.term.isEmpty else {
             pdfView?.showNotification(AppUILanguage.saved().text(.noSearchQuery), kind: .warning)
             return
         }
         guard !isParked, document != nil else { return }
-        let update = engine.move(direction == .next ? .next : .previous, count: count, in: self)
+        let update = engine.move(direction, count: count, in: self)
         publish([], update: update)
     }
 

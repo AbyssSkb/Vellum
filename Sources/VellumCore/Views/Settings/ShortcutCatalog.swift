@@ -17,15 +17,6 @@ enum ShortcutCatalog {
         }
     }
 
-    // A few uppercase keys fall through to a lowercase command, but others (e.g. N) have
-    // their own action. Treat the former as aliases, even in hand-written mappings.
-    private static func baseKey(_ key: String) -> String {
-        if VimKeyMap.command(for: key) == nil, let fallback = VimKeyMap.lowercaseFallback(for: key) {
-            return fallback
-        }
-        return key
-    }
-
     static func groups(language: AppUILanguage, bindings: ReaderKeyBindings = ReaderKeyBindings()) -> [ShortcutGroup] {
         var groups = language == .english ? englishGroups : chineseGroups
         guard !bindings.mappings.isEmpty else { return groups }
@@ -47,7 +38,7 @@ enum ShortcutCatalog {
                 var result = strokes(token)
                 if token.utf8.count == 1 {
                     let shifted = token.uppercased()
-                    if shifted != token, let mapped = aliases[shifted], baseKey(shifted) == token { result += mapped }
+                    if shifted != token, let mapped = aliases[shifted], VimKeyMap.canonicalKey(shifted) == token { result += mapped }
                 }
                 return result
             }
@@ -99,7 +90,7 @@ enum ShortcutCatalog {
                     let title = mappingAction(key).map(language.text) ?? item.action
                     append(key, title)
                     let shifted = key.uppercased()
-                    if shifted != key, baseKey(shifted) == key { append(shifted, title) }
+                    if shifted != key, VimKeyMap.canonicalKey(shifted) == key { append(shifted, title) }
                 }
             }
         }

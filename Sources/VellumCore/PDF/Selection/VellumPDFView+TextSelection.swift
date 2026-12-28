@@ -30,12 +30,12 @@ extension SelectionController {
     }
 
     func navigate(_ key: String, count: Int) -> Bool {
-        let key = key.lowercased()
-        guard VellumPDFView.textSelectionNavigationKeys.contains(key),
+        guard VimKeyMap.isSelectionMotion(key),
               let view, let document = view.document, view.hasNavigableTextSelection else {
             return false
         }
 
+        let key = key.lowercased()
         var pageStarts = view.textPageStarts(in: document)
         guard var totalLength = pageStarts.last, totalLength > 0,
               var state = state(pageStarts: pageStarts) else { return false }

@@ -2,8 +2,6 @@
 import PDFKit
 
 final class VellumPDFView: PDFView {
-    static let textSelectionNavigationKeys: Set<String> = ["h", "j", "k", "l", "w", "b", "e", "^", "$"]
-
     weak var appState: AppState?
     var saveBeforeDismantle: (() -> Void)?
     lazy var session = ReaderSession()
@@ -117,20 +115,13 @@ final class VellumPDFView: PDFView {
         document?.documentURL?.standardizedFileURL.path
     }
 
-    func handleTextSelectionKey(_ rawKey: String, eventType: NSEvent.EventType) -> Bool {
-        handleTextSelectionKey(rawKey, eventType: eventType, count: 1)
-    }
-
-    func handleTextSelectionKey(_ rawKey: String, eventType: NSEvent.EventType, count: Int) -> Bool {
-        guard rawKey != "K" else { return false }
-        let key = rawKey.lowercased()
-
-        if key == "\u{1b}" {
+    func handleTextSelectionKey(_ rawKey: String, eventType: NSEvent.EventType, count: Int = 1) -> Bool {
+        if rawKey == "\u{1b}" {
             guard hasAnyTextSelection else { return false }
             if eventType == .keyDown { clearTextSelectionForVimNavigation() }
             return true
         }
-        guard Self.textSelectionNavigationKeys.contains(key), hasNavigableTextSelection else { return false }
+        guard VimKeyMap.isSelectionMotion(rawKey), hasNavigableTextSelection else { return false }
 
         switch eventType {
         case .keyDown:
@@ -138,7 +129,7 @@ final class VellumPDFView: PDFView {
             stopScrollAnimation()
             stopZoomState()
             let previous = readingDestination()
-            _ = vimNavigateTextSelection(key, count: count)
+            _ = vimNavigateTextSelection(rawKey, count: count)
             scheduleReadingPositionReport(userNavigated: readingPositionChanged(from: previous))
             return true
         case .keyUp:

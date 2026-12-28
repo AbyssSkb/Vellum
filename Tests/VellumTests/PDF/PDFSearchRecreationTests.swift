@@ -23,7 +23,7 @@ struct PDFSearchRecreationTests {
         original.setCurrentSelection(first, animate: false)
         original.vimSearchSelectedText()
         try await waitForTestCondition("Selected text search completes") { !search.isSearchPending }
-        original.vimSearchNext()
+        original.vimSearchBy(1)
         let selected = try #require(search.activeSearchSelection)
         let bounds = selected.bounds(for: page)
         let lastRange = try #require(matches.last)
@@ -57,7 +57,7 @@ struct PDFSearchRecreationTests {
             #expect(highlights.allSatisfy { $0.pages.first === newPage })
             try expectMini(in: replacement, status: "3 / 3")
         }
-        replacement.vimSearchNext()
+        replacement.vimSearchBy(1)
         #expect(restored.activeSearchSelection?.bounds(for: newPage) == first.bounds(for: page))
         try expectMini(in: replacement, status: "1 / 3")
         restored.clear()

@@ -32,7 +32,6 @@ protocol ReaderController: AnyObject {
     func handleAIKeyEvent(_ event: NSEvent) -> Bool
     func handleDictionaryKeyEvent(_ event: NSEvent) -> Bool
     func dismissSearch() -> Bool
-    func handleTextSelectionKey(_ rawKey: String, eventType: NSEvent.EventType) -> Bool
     func handleTextSelectionKey(_ rawKey: String, eventType: NSEvent.EventType, count: Int) -> Bool
     func vimDeleteHighlightsForSelection() -> Bool
     func vimScroll(x: CGFloat, y: CGFloat)
@@ -46,8 +45,6 @@ protocol ReaderController: AnyObject {
     func vimJumpForward()
     func vimSwapTextSelectionEndpoint() -> Bool
     func vimSearchSelectedText()
-    func vimSearchNext()
-    func vimSearchPrevious()
     func vimSearchBy(_ delta: Int)
     func vimRestoreTextSelection()
     func vimMaterializeSearchSelection()
@@ -68,59 +65,4 @@ protocol ReaderController: AnyObject {
     func vimZoom(by factor: CGFloat)
     func vimZoomToPageFit()
     func vimZoomToFit()
-}
-
-extension ReaderController {
-    var hasAnyTextSelection: Bool { hasNavigableTextSelection }
-    var isReferencePreviewActive: Bool { false }
-    var isSearchInteractionActive: Bool { hasSearchTextTarget }
-    var isWaitingForDictionary: Bool { false }
-    var isDictionaryInteractionActive: Bool { false }
-    func handleDictionaryKeyEvent(_ event: NSEvent) -> Bool { false }
-    func vimLookupDictionary() {}
-
-    func beginLinkPreviewCommand() {}
-    func handleReferencePreviewKey(_ event: NSEvent) -> Bool { false }
-    func cancelLinkPreview() {}
-
-    func handleTextSelectionKey(_ rawKey: String, eventType: NSEvent.EventType, count: Int) -> Bool {
-        var handled = false
-        for _ in 0..<max(0, min(count, VimInputController.maximumRepeatCount)) {
-            guard handleTextSelectionKey(rawKey, eventType: eventType) else { break }
-            handled = true
-        }
-        return handled
-    }
-
-    func vimSearchBy(_ delta: Int) {
-        for _ in 0..<min(delta.magnitude, UInt(VimInputController.maximumRepeatCount)) {
-            if delta > 0 { vimSearchNext() } else { vimSearchPrevious() }
-        }
-    }
-
-    func loadHighlightItems() async -> [HighlightListItem] { [] }
-    func vimSelectHighlight(_ item: HighlightListItem) {}
-    func vimNavigateHighlight(_ direction: Int) {}
-
-    func cancelPageOverview() {
-        finishPageOverview()
-    }
-
-    func vimPerformPDFAction(_ action: PDFAction) {
-        if let action = action as? PDFActionGoTo {
-            vimGoToDestination(action.destination)
-        }
-    }
-
-    var documentKey: String? {
-        nil
-    }
-
-    func aiExplanationHistoryItems() async -> [AIExplanationHistoryItem] {
-        []
-    }
-
-    func restoreAIExplanation(_ item: AIExplanationHistoryItem) {}
-
-    func restoreAIConversation(_ item: AIConversationHistoryItem) {}
 }

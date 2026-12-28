@@ -67,17 +67,9 @@ extension AppState {
         case .beginLinkPreview:
             activeReaderController?.beginLinkPreviewCommand()
         case .searchNext:
-            if count == 1 {
-                activeReaderController?.vimSearchNext()
-            } else {
-                activeReaderController?.vimSearchBy(count)
-            }
+            activeReaderController?.vimSearchBy(count)
         case .searchPrevious:
-            if count == 1 {
-                activeReaderController?.vimSearchPrevious()
-            } else {
-                activeReaderController?.vimSearchBy(-count)
-            }
+            activeReaderController?.vimSearchBy(-count)
         case .restoreTextSelection:
             activeReaderController?.vimRestoreTextSelection()
         case .materializeSearchSelection:

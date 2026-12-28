@@ -32,6 +32,6 @@ struct ReaderKeyBindings: Equatable, Sendable {
 
     private static func isReaderKey(_ key: String) -> Bool {
         guard key.utf8.count == 1, !("1"..."9").contains(key) else { return false }
-        return VimKeyMap.isHandledKey(key, hasNavigableTextSelection: true, hasTextActionTarget: true)
+        return VimKeyMap.isHandledKey(key, hasNavigableTextSelection: true)
     }
 }

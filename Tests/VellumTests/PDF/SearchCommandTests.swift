@@ -57,9 +57,9 @@ struct SearchCommandTests {
         #expect(controller.hasVisibleHighlights)
     }
 
-    @Test(arguments: [PDFSearchController.Direction.next, .previous])
+    @Test(arguments: [SearchResultNavigator.Direction.next, .previous])
     @MainActor
-    func movingPartialPreviewContinuesWithoutScanningSynchronously(direction: PDFSearchController.Direction) async throws {
+    func movingPartialPreviewContinuesWithoutScanningSynchronously(direction: SearchResultNavigator.Direction) async throws {
         let (view, controller, field, pages) = try makeCountingSearchReader(texts: ["alpha", "alpha", "alpha"])
         defer { controller.clear() }
         var movedPartialPreview = false
@@ -167,7 +167,7 @@ struct SearchCommandTests {
         #expect(!controller.hasVisibleHighlights)
         #expect(view.highlightedSelections?.isEmpty == true)
 
-        view.vimSearchNext()
+        view.vimSearchBy(1)
         try await waitForTestCondition("Next resumes the search and advances to the next page") {
             controller.hasVisibleHighlights
                 && controller.activeSearchSelection?.pages.first === document.page(at: 1)
@@ -184,7 +184,7 @@ struct SearchCommandTests {
             !controller.isSearchPending && controller.hasVisibleHighlights
         }
         commit(field)
-        view.vimSearchNext()
+        view.vimSearchBy(1)
         #expect(controller.activeSearchSelection?.pages.first === document.page(at: 1))
         let oldSelection = try #require(controller.activeSearchSelection)
         #expect(controller.handleEscape())
@@ -204,7 +204,7 @@ struct SearchCommandTests {
         #expect(view.currentSelection?.string == "alpha")
         #expect(view.currentSelection?.pages.first === document.page(at: 1))
         #expect(view.highlightedSelections?.isEmpty != false)
-        view.vimSearchPrevious()
+        view.vimSearchBy(-1)
         #expect(controller.hasVisibleHighlights)
         #expect(controller.activeSearchSelection?.pages.first === document.page(at: 0))
     }

@@ -176,8 +176,8 @@ struct PDFSearchGeometryTests {
         #expect(view.highlightedSelections?.count == 1)
     }
 
-    @Test(arguments: [PDFSearchController.Direction.next, .previous], [false, true]) @MainActor
-    func pendingSearchMovesAccumulateBeforeOneFinalJump(direction: PDFSearchController.Direction, counted: Bool) async throws {
+    @Test(arguments: [SearchResultNavigator.Direction.next, .previous], [false, true]) @MainActor
+    func pendingSearchMovesAccumulateBeforeOneFinalJump(direction: SearchResultNavigator.Direction, counted: Bool) async throws {
         let (window, view) = try makeReader(pageCount: 3, wordPage: nil)
         defer { view.searchController?.clear(); window.close() }
         let original = try #require(view.snapshot())
@@ -439,9 +439,9 @@ struct PDFSearchGeometryTests {
         }
 
         let firstY = try #require(controller.activeSearchSelection).bounds(for: page).midY
-        view.vimSearchNext()
+        view.vimSearchBy(1)
         let secondY = try #require(controller.activeSearchSelection).bounds(for: page).midY
-        view.vimSearchNext()
+        view.vimSearchBy(1)
         let thirdY = try #require(controller.activeSearchSelection).bounds(for: page).midY
         #expect(firstY < secondY)
         #expect(secondY < thirdY)

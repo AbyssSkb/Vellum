@@ -3,7 +3,6 @@
 final class PDFOutlineKeyView: NSOutlineView {
     weak var appState: AppState?
     private var keyState = VimKeyState()
-    private var pendingFoldCount = 1
     private var rootItems: [PDFOutlineItem] = []
     private var maximumFoldLevel = 0
     private var maximumInputCount = 1
@@ -308,7 +307,7 @@ final class PDFOutlineKeyView: NSOutlineView {
         }
 
         if returnsToReader {
-            let hasPendingInput = keyState.pendingKey != nil || !keyState.numericPrefix.isEmpty
+            let hasPendingInput = keyState.hasPendingInput
             keyState.clearPendingInput()
             if !hasPendingInput { appState?.focusReaderContent() }
             return true
@@ -325,41 +324,37 @@ final class PDFOutlineKeyView: NSOutlineView {
             (delegate as? PDFOutlineView.Coordinator)?.cancelPendingReadingAlignment()
         }
 
-        if isDigit && keyState.pendingKey == "z" {
-            keyState.numericPrefix = key
-            return true
-        }
-        if isDigit && keyState.handleNumericPrefixKey(key) {
-            keyState.numericPrefix = String(min(Int(keyState.numericPrefix) ?? Int.max, maximumInputCount))
-            return true
-        }
         // Vim fold counts precede z; consume an invalid postfix command locally.
-        if keyState.pendingKey == "z", !keyState.numericPrefix.isEmpty {
-            keyState.clearPendingInput()
+        if keyState.pendingKey == .invalidFold {
+            if !isDigit { keyState.clearPendingInput() }
             return true
         }
+        if case .fold(let count) = keyState.pendingKey {
+            if isDigit {
+                keyState.pendingKey = .invalidFold
+                return true
+            }
+            if ["o", "c", "r", "m"].contains(key) {
+                keyState.clearPendingInput()
+                performFoldCommand(isShifted ? key.uppercased() : key, count: min(count, max(1, maximumFoldLevel)))
+                return true
+            }
+        }
+        if isDigit && keyState.handleNumericPrefixKey(key, limit: maximumInputCount) { return true }
 
         if key == "g" && !isShifted {
-            if keyState.pendingKey == "g" {
-                selectRow((keyState.consumeNumericPrefix() ?? 1) - 1)
+            if keyState.pendingKey == .go {
+                selectRow((keyState.numericPrefix ?? 1) - 1)
                 keyState.clearPendingInput()
             } else {
-                keyState.pendingKey = "g"
+                keyState.pendingKey = .go
             }
             return true
         }
 
-        if keyState.pendingKey == "z", ["o", "c", "r", "m"].contains(key) {
-            keyState.clearPendingInput()
-            performFoldCommand(isShifted ? key.uppercased() : key,
-                               count: min(pendingFoldCount, max(1, maximumFoldLevel)))
-            return true
-        }
-
         if key == "z" && !isShifted {
-            pendingFoldCount = keyState.consumeNumericPrefix() ?? 1
-            keyState.clearPendingInput()
-            keyState.pendingKey = "z"
+            let count = keyState.consumeNumericPrefix() ?? 1
+            keyState.pendingKey = .fold(count)
             return true
         }
 

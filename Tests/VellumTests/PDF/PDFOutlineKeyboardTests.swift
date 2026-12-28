@@ -969,8 +969,11 @@ struct PDFOutlineKeyboardTests {
         var commands: [VimCommand] = []
         var activeReaderController: ReaderController? { appState.activeReaderController }
         var readerWindow: NSWindow? { appState.readerWindow }
+        var hasBlockingReaderPresentation: Bool { appState.hasBlockingReaderPresentation }
 
         init(appState: AppState) { self.appState = appState }
+        func switchReadingFocus() { appState.switchReadingFocus() }
+        func focusReaderContent() { appState.focusReaderContent() }
         func handleVimCommand(_ command: VimCommand) { commands.append(command) }
     }
 }

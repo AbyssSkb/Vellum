@@ -10,12 +10,6 @@ protocol KeyboardControllerDelegate: AnyObject {
     func focusReaderContent()
 }
 
-extension KeyboardControllerDelegate {
-    var hasBlockingReaderPresentation: Bool { false }
-    func switchReadingFocus() {}
-    func focusReaderContent() { activeReaderController?.focus() }
-}
-
 @MainActor
 final class KeyboardController {
     weak var delegate: KeyboardControllerDelegate?
@@ -32,7 +26,6 @@ final class KeyboardController {
     private let gallery: TabOverviewGesture
     private var context: ReaderInputContext?
     private var labelOrigin: ReaderFocusBookmark?
-    private let installsKeyMonitor: Bool
     private let notificationCenter: NotificationCenter
     nonisolated(unsafe) private var keyMonitor: Any?
     private var vimInput = VimInputController()
@@ -48,7 +41,6 @@ final class KeyboardController {
         notificationCenter: NotificationCenter = .default
     ) {
         gallery = TabOverviewGesture(delay: tabPageOverviewDelay)
-        self.installsKeyMonitor = installsKeyMonitor
         self.notificationCenter = notificationCenter
         installLifecycleObservers()
         if installsKeyMonitor {
@@ -67,7 +59,6 @@ final class KeyboardController {
     // MARK: - Monitor Installation
 
     private func installKeyMonitor() {
-        guard installsKeyMonitor else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
             guard let self else { return event }
             return self.routeKeyEvent(event) ? nil : event
@@ -129,7 +120,7 @@ final class KeyboardController {
             context = ReaderInputContext(window: event.window, delegate: delegate, stack: stack)
         }
         if gallery.inProgress || plainTab { stack.include(.gallery) }
-        if vimInput.state.pendingKey != nil || !vimInput.state.numericPrefix.isEmpty { stack.include(.prefix) }
+        if vimInput.state.hasPendingInput { stack.include(.prefix) }
         defer {
             if event.type == .keyUp, readerPress?.code == event.keyCode { readerPress = nil }
             if event.type == .keyUp, cancelledRepeat == event.keyCode { cancelledRepeat = nil }
@@ -202,17 +193,17 @@ final class KeyboardController {
                 if resolveBinding(&key, event: event) { return true }
             case .prefix:
                 if key == "\u{1b}", event.type == .keyDown {
-                    let materialized = vimInput.state.pendingKey == "v" && reader?.hasSearchTextTarget == true
+                    let materialized = vimInput.state.pendingKey == .visual && reader?.hasSearchTextTarget == true
                     clearMotion()
                     if !materialized { return true }
                 }
-                if vimInput.state.pendingKey == "vi" || (vimInput.state.pendingKey == "v" && key == "i") {
+                if vimInput.state.pendingKey == .innerObject || (vimInput.state.pendingKey == .visual && key == "i") {
                     return event.type == .keyUp || handleKeyDown(key, event: event)
                 }
             case .dictionaryLookup:
                 if key == "\u{1b}" { return reader?.handleDictionaryKeyEvent(event) == true }
             case .selection:
-                if handleVisualKey(key, event: event) { return true }
+                if let reader, handleVisualKey(key, event: event, reader: reader) { return true }
             case .search:
                 if key == "\u{1b}" { return event.type == .keyUp || reader?.dismissSearch() == true }
             case .normal:
@@ -256,8 +247,7 @@ final class KeyboardController {
         if let press = readerPress, press.code == event.keyCode, let target = press.mapping {
             if target == ReaderKeyBindings.disabled {
                 if event.type == .keyDown, !event.isARepeat {
-                    stopHeldKeyTimer()
-                    vimInput.clearPendingInput()
+                    clearMotion()
                 }
                 return true
             }
@@ -271,47 +261,27 @@ final class KeyboardController {
             key = target
         }
 
-        if key == "K", vimInput.state.pendingKey != "vi" {
-            stopHeldKeyTimer()
-            vimInput.clearPendingInput()
-            if event.type == .keyDown, !event.isARepeat {
-                _ = applyVimInputAction(.command(.lookupDictionary))
-                completedSequenceKeyCode = event.keyCode
-            }
-            return true
-        }
         return false
     }
 
-    private func handleVisualKey(_ key: String, event: NSEvent) -> Bool {
-        if key == "o", let reader = delegate?.activeReaderController, reader.hasNavigableTextSelection {
+    private func handleVisualKey(_ key: String, event: NSEvent, reader: ReaderController) -> Bool {
+        guard key != "H", key != "L", key != "K" else { return false }
+        if key == "o", reader.hasNavigableTextSelection {
             if event.type == .keyDown, !event.isARepeat {
-                stopHeldKeyTimer()
-                vimInput.clearPendingInput()
+                clearMotion()
                 _ = reader.vimSwapTextSelectionEndpoint()
                 completedSequenceKeyCode = event.keyCode
             }
             return true
         }
 
-        if event.type == .keyDown, !vimInput.state.numericPrefix.isEmpty,
-           key != "H", key != "L", ["h", "j", "k", "l", "w", "b", "e", "^", "$"].contains(key.lowercased()),
-           let reader = delegate?.activeReaderController, reader.hasNavigableTextSelection {
-            let count = vimInput.consumeRepeatCount()
-            if reader.handleTextSelectionKey(key, eventType: event.type, count: count) {
-                stopHeldKeyTimer()
-                completedSequenceKeyCode = event.keyCode
-                return true
-            }
-        }
-
-        if key != "H", key != "L",
-           delegate?.activeReaderController?.handleTextSelectionKey(key, eventType: event.type) == true {
-            stopHeldKeyTimer()
-            vimInput.clearPendingInput()
-            return true
-        }
-        return false
+        let counted = event.type == .keyDown && vimInput.state.numericPrefix != nil
+            && VimKeyMap.isSelectionMotion(key) && reader.hasNavigableTextSelection
+        let count = counted ? vimInput.consumeRepeatCount() : 1
+        guard reader.handleTextSelectionKey(key, eventType: event.type, count: count) else { return false }
+        clearMotion()
+        if counted { completedSequenceKeyCode = event.keyCode }
+        return true
     }
 
     // MARK: - Key Handling
@@ -346,7 +316,7 @@ final class KeyboardController {
 
         let hasNavigableTextSelection = delegate?.activeReaderController?.hasNavigableTextSelection == true
 
-        if !isRepeat, hasNavigableTextSelection, vimInput.state.pendingKey != "vi",
+        if !isRepeat, hasNavigableTextSelection, vimInput.state.pendingKey != .innerObject,
            key == "d",
            delegate?.activeReaderController?.vimDeleteHighlightsForSelection() == true {
             stopHeldKeyTimer()
@@ -366,10 +336,10 @@ final class KeyboardController {
             hasTextActionTarget: hasTextActionTarget
         )
         let handled = applyVimInputAction(action)
-        if pending == "vi", !isRepeat { completedSequenceKeyCode = event.keyCode }
+        if pending == .innerObject, !isRepeat { completedSequenceKeyCode = event.keyCode }
         if case .command(let command) = action {
             if case .counted(_, _) = command { completedSequenceKeyCode = event.keyCode }
-            if pending == "g" { completedSequenceKeyCode = event.keyCode }
+            if pending == .go || command == .lookupDictionary { completedSequenceKeyCode = event.keyCode }
             if command == .materializeSearchSelection { context?.acceptTransition() }
         }
         return handled
@@ -409,7 +379,7 @@ final class KeyboardController {
     }
 
     private var hasInputSequence: Bool {
-        vimInput.state.pendingKey != nil || !vimInput.state.numericPrefix.isEmpty || vimInput.heldKey != nil
+        vimInput.state.hasPendingInput || vimInput.heldKey != nil
             || completedSequenceKeyCode != nil || gallery.inProgress || context?.stack.contains(.labels) == true
     }
 
@@ -444,11 +414,11 @@ final class KeyboardController {
         guard let key else { return }
 
         if context?.stack.contains(.selection) == true,
-           delegate?.activeReaderController?.handleTextSelectionKey(key, eventType: .keyDown) == true {
+           delegate?.activeReaderController?.handleTextSelectionKey(key, eventType: .keyDown, count: 1) == true {
             return
         }
 
-        if let command = VimKeyMap.continuousCommand(for: key) {
+        if let command = VimKeyMap.command(for: key) {
             delegate?.handleVimCommand(command)
         }
     }

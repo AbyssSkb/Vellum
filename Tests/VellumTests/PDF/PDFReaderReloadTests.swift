@@ -65,7 +65,7 @@ struct PDFReaderReloadTests {
         let oldSearchController = try #require(reader.searchController)
         let searchOverlay = try #require(reader.subviews.first { searchField(in: $0) != nil })
         enter("alpha", into: try #require(searchField(in: reader)))
-        reader.vimSearchNext()
+        reader.vimSearchBy(1)
         try await waitForTestCondition("Original document search completes") { !oldSearchController.isSearchPending }
         try #require(oldSearchController.hasVisibleHighlights)
         try #require(reader.beginPageOverview())
@@ -116,7 +116,7 @@ struct PDFReaderReloadTests {
         let newSearchController = try #require(reader.searchController)
         #expect(newSearchController !== oldSearchController)
         enter("beta", into: try #require(searchField(in: reader)))
-        reader.vimSearchNext()
+        reader.vimSearchBy(1)
         try await waitForTestCondition("Replacement document search completes") { !newSearchController.isSearchPending }
         #expect(newSearchController.activeSearchSelection?.string == "beta")
         #expect(newSearchController.activeSearchSelection?.pages.first === replacement.page(at: 0))

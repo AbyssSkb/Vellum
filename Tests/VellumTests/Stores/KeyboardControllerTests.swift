@@ -724,7 +724,7 @@ struct KeyboardControllerTests {
         #expect(controller.routeKeyEvent(event))
         let originalReader = delegate.reader
         if changesReader {
-            delegate.reader = RecordingKeyboardReaderController()
+            delegate.reader = RecordingReaderController()
         } else {
             #expect(window.makeFirstResponder(outline))
         }
@@ -1284,7 +1284,7 @@ struct KeyboardControllerTests {
         #expect(controller.handleKeyEvent(event))
 
         if changesReader {
-            delegate.reader = RecordingKeyboardReaderController()
+            delegate.reader = RecordingReaderController()
         } else {
             #expect(window.makeFirstResponder(second))
         }
@@ -1330,7 +1330,7 @@ struct KeyboardControllerTests {
         #expect(controller.handleKeyEvent(keyEvent(.keyDown, key: "j", keyCode: 38)))
         try await waitForHeldScroll(delegate)
         let commands = delegate.commands
-        delegate.reader = RecordingKeyboardReaderController()
+        delegate.reader = RecordingReaderController()
         try await observeHeldKeyTimerTurns()
         #expect(delegate.commands == commands)
         #expect(!controller.handleKeyEvent(keyEvent(.keyUp, key: "j", keyCode: 38)))
@@ -1590,7 +1590,7 @@ struct KeyboardControllerTests {
             try await waitForPageOverview(startingReader)
         }
 
-        delegate.reader = RecordingKeyboardReaderController()
+        delegate.reader = RecordingReaderController()
         #expect(!controller.handleKeyEvent(keyEvent(.keyUp, key: "\t", keyCode: 48)))
 
         #expect(startingReader.actions == (active ? [.beginPageOverview, .cancelPageOverview] : []))
@@ -1781,7 +1781,7 @@ struct KeyboardControllerTests {
         return window
     }
 
-    private func waitForPageOverview(_ reader: RecordingKeyboardReaderController) async throws {
+    private func waitForPageOverview(_ reader: RecordingReaderController) async throws {
         try await waitForTestCondition("The Tab hold timer starts the gallery") { reader.isPageOverviewActive }
     }
 
@@ -1841,7 +1841,7 @@ private final class WindowKeyboardEvent: NSEvent {
 
 @MainActor
 private final class RecordingKeyboardDelegate: KeyboardControllerDelegate {
-    var reader = RecordingKeyboardReaderController()
+    var reader = RecordingReaderController()
     var overrideReader: ReaderController?
     var hasActiveReader = true
     var readerWindow: NSWindow?
@@ -1871,206 +1871,6 @@ private final class RecordingKeyboardDelegate: KeyboardControllerDelegate {
     func switchReadingFocus() { focusSwitches += 1 }
 
     func focusReaderContent() { readerFocusRequests += 1 }
-}
-
-@MainActor
-private final class RecordingKeyboardReaderController: ReaderController {
-    var isAIInteractionActive = false
-    var isDictionaryInteractionActive = false
-    var hasNavigableTextSelection = false
-    var hasSearchTextTarget = false
-    var isPageOverviewActive = false
-    var isWordJumpActive = false
-    var isReferencePreviewActive = false
-    var deleteHighlightsResult = false
-    var aiKeyResult = false
-    var dictionaryKeyResult = false
-    var textSelectionKeyResult = false
-    var onBeginPageOverview: (() -> Void)?
-    var onBeginWordJump: (() -> Void)?
-    var onWordJumpKey: (() -> Void)?
-    private(set) var textSelectionKeys: [String] = []
-    private(set) var referencePreviewEventTypes: [NSEvent.EventType] = []
-    private(set) var actions: [Action] = []
-
-    func snapshot() -> ReaderSnapshot? { nil }
-
-    func focus() {}
-
-    func beginPageOverview() -> Bool {
-        actions.append(.beginPageOverview)
-        isPageOverviewActive = true
-        onBeginPageOverview?()
-        return true
-    }
-
-    func movePageOverview(_ navigation: PageOverviewNavigation) -> Bool {
-        actions.append(.movePageOverview(navigation))
-        return true
-    }
-
-    func finishPageOverview() {
-        actions.append(.finishPageOverview)
-        isPageOverviewActive = false
-    }
-
-    func cancelPageOverview() {
-        actions.append(.cancelPageOverview)
-        isPageOverviewActive = false
-    }
-
-    func beginSearchCommand() {
-        actions.append(.beginSearch)
-    }
-
-    func beginWordJumpCommand() {
-        actions.append(.beginWordJump)
-        isWordJumpActive = true
-        onBeginWordJump?()
-    }
-
-    func beginLinkJumpCommand() {
-        actions.append(.beginLinkJump)
-        isWordJumpActive = true
-        onBeginWordJump?()
-    }
-
-    func beginLinkPreviewCommand() {
-        actions.append(.beginLinkPreview)
-        isWordJumpActive = true
-        onBeginWordJump?()
-    }
-
-    func handleWordJumpKey(_ event: NSEvent) -> Bool {
-        actions.append(.wordJumpKey(event.charactersIgnoringModifiers ?? ""))
-        onWordJumpKey?()
-        return isWordJumpActive
-    }
-
-    func cancelWordJump() {
-        guard isWordJumpActive else { return }
-        actions.append(.cancelWordJump)
-        isWordJumpActive = false
-    }
-
-    func handleReferencePreviewKey(_ event: NSEvent) -> Bool {
-        guard isReferencePreviewActive else { return false }
-        referencePreviewEventTypes.append(event.type)
-        if event.type == .keyDown, let key = event.charactersIgnoringModifiers {
-            actions.append(.referencePreviewKey(key))
-            if ["p", "\u{1b}", "\r", "\n", "x"].contains(key), !event.modifierFlags.contains(.control) {
-                isReferencePreviewActive = false
-            }
-        }
-        return true
-    }
-
-    func cancelLinkPreview() {
-        guard isReferencePreviewActive else { return }
-        actions.append(.cancelLinkPreview)
-        isReferencePreviewActive = false
-    }
-
-    func handleAIKeyEvent(_ event: NSEvent) -> Bool {
-        actions.append(.aiKey)
-        return aiKeyResult
-    }
-
-    func handleDictionaryKeyEvent(_ event: NSEvent) -> Bool {
-        actions.append(.dictionaryKey(event.charactersIgnoringModifiers ?? ""))
-        return dictionaryKeyResult
-    }
-
-    func dismissSearch() -> Bool {
-        let active = hasSearchTextTarget
-        hasSearchTextTarget = false
-        return active
-    }
-
-    func handleTextSelectionKey(_ rawKey: String, eventType: NSEvent.EventType) -> Bool {
-        textSelectionKeys.append(rawKey)
-        return textSelectionKeyResult
-    }
-
-    func handleTextSelectionKey(_ rawKey: String, eventType: NSEvent.EventType, count: Int) -> Bool {
-        actions.append(.countedSelection(rawKey, count))
-        return textSelectionKeyResult
-    }
-
-    func vimDeleteHighlightsForSelection() -> Bool {
-        actions.append(.deleteHighlights)
-        return deleteHighlightsResult
-    }
-
-    func vimScroll(x: CGFloat, y: CGFloat) {}
-
-    func vimMoveByPage(_ delta: Int) {}
-
-    func vimGoToFirstPage() {}
-
-    func vimGoToLastPage() {}
-
-    func vimGoToPage(_ pageNumber: Int) {}
-
-    func vimGoToDestination(_ destination: PDFDestination) {}
-
-    func vimJumpBack() {}
-
-    func vimJumpForward() {}
-
-    func vimSwapTextSelectionEndpoint() -> Bool {
-        actions.append(.swapSelectionEndpoint)
-        return hasNavigableTextSelection
-    }
-
-    func vimSearchSelectedText() {}
-
-    func vimSearchNext() {}
-
-    func vimSearchPrevious() {}
-
-    func vimRestoreTextSelection() {}
-
-    func vimMaterializeSearchSelection() {}
-
-    func vimSelectInnerWord() { actions.append(.innerWord) }
-    func vimSelectInnerParagraph() { actions.append(.innerParagraph) }
-    func vimMoveByParagraph(_ delta: Int) { actions.append(.paragraph(delta)) }
-
-    func vimCopySelection() {}
-
-    func vimHighlightSelection(color: NSColor) {}
-
-    func explainSelection() {}
-
-    func vimStartAIConversation() {}
-
-    func vimZoom(by factor: CGFloat) {}
-
-    func vimZoomToPageFit() {}
-
-    func vimZoomToFit() {}
-
-    enum Action: Equatable {
-        case beginPageOverview
-        case movePageOverview(PageOverviewNavigation)
-        case finishPageOverview
-        case cancelPageOverview
-        case beginSearch
-        case beginWordJump
-        case beginLinkJump
-        case beginLinkPreview
-        case wordJumpKey(String)
-        case cancelWordJump
-        case referencePreviewKey(String)
-        case cancelLinkPreview
-        case deleteHighlights
-        case aiKey
-        case dictionaryKey(String)
-        case countedSelection(String, Int)
-        case innerWord, innerParagraph, paragraph(Int)
-        case swapSelectionEndpoint
-    }
 }
 
 @MainActor

@@ -6,8 +6,8 @@ import Testing
 @Suite("PDF navigation feedback")
 @MainActor
 struct PDFNavigationFeedbackTests {
-    @Test(arguments: [0, 1, 2, 3], [nil, "", " \n"] as [String?])
-    func searchMovementExplainsMissingQuery(command: Int, query: String?) throws {
+    @Test(arguments: [1, -1, 100, -100], [nil, "", " \n"] as [String?])
+    func searchMovementExplainsMissingQuery(delta: Int, query: String?) throws {
         let (window, view) = makeReader()
         defer { close(window, view) }
         if let query {
@@ -17,12 +17,7 @@ struct PDFNavigationFeedbackTests {
         }
         let responder = window.firstResponder
 
-        switch command {
-        case 0: view.vimSearchNext()
-        case 1: view.vimSearchPrevious()
-        case 2: view.vimSearchBy(100)
-        default: view.vimSearchBy(-100)
-        }
+        view.vimSearchBy(delta)
 
         #expect(currentToast(in: window)?.message == AppUILanguage.saved().text(.noSearchQuery))
         #expect(currentToast(in: window)?.kind == .warning)
@@ -58,7 +53,7 @@ struct PDFNavigationFeedbackTests {
         #expect(currentToast(in: window) == nil)
         try await waitForTestCondition("Search completes without matching text") { !controller.isSearchPending }
 
-        view.vimSearchPrevious()
+        view.vimSearchBy(-1)
         view.vimMaterializeSearchSelection()
         #expect(currentToast(in: window) == nil)
         #expect(field.window === window)

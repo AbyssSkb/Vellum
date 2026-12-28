@@ -43,11 +43,11 @@ struct PDFSelectedTextSearchTests {
         #expect(view.session.history.back.last?.pointOnPage == source.pointOnPage)
         #expect(view.session.history.back.last?.scrollOrigin == source.scrollOrigin)
 
-        view.vimSearchNext()
+        view.vimSearchBy(1)
         #expect(controller.activeSearchSelection?.bounds(for: page) == selections[0].bounds(for: page))
-        view.vimSearchPrevious()
+        view.vimSearchBy(-1)
         #expect(controller.activeSearchSelection?.bounds(for: page) == selections[2].bounds(for: page))
-        view.vimSearchPrevious()
+        view.vimSearchBy(-1)
         #expect(controller.activeSearchSelection?.bounds(for: page) == selections[1].bounds(for: page))
     }
 
@@ -90,7 +90,7 @@ struct PDFSelectedTextSearchTests {
         let page = try #require(document.page(at: 0))
         view.setCurrentSelection(try #require(phraseSelections("alpha", on: page).first), animate: false)
         view.vimSearchSelectedText()
-        view.vimSearchNext()
+        view.vimSearchBy(1)
 
         view.setCurrentSelection(try #require(phraseSelections("gamma", on: page).first), animate: false)
         view.vimSearchSelectedText()
@@ -115,7 +115,7 @@ struct PDFSelectedTextSearchTests {
         let selection = try #require(phraseSelections("alpha", on: page).first)
         view.setCurrentSelection(selection, animate: false)
         view.vimSearchSelectedText()
-        view.vimSearchNext()
+        view.vimSearchBy(1)
         let controller = try #require(view.searchController)
         try await waitForTestCondition("Pending next follows the initial next occurrence") {
             !controller.isSearchPending && controller.activeSearchSelection?.pages.first === document.page(at: 2)
@@ -154,7 +154,7 @@ struct PDFSelectedTextSearchTests {
         document.removePage(at: 1)
         let previousDestinationCount = view.session.history.back.count
 
-        view.vimSearchNext()
+        view.vimSearchBy(1)
 
         #expect(currentToast(in: window)?.message == AppUILanguage.saved().text(.searchMatchUnavailable))
         #expect(currentToast(in: window)?.kind == .warning)

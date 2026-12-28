@@ -9,7 +9,7 @@ struct VimInputControllerTests {
         _ = input.handleKey("3")
         #expect(input.handleKey("g") == .handled)
         #expect(input.handleKeyDown("v", isRepeat: false, hasNavigableTextSelection: false, hasTextActionTarget: false) == .command(.restoreTextSelection))
-        #expect(input.state.numericPrefix.isEmpty)
+        #expect(input.state.numericPrefix == nil)
         #expect(input.state.pendingKey == nil)
         #expect(input.handleKeyDown("v", isRepeat: true, hasNavigableTextSelection: false, hasTextActionTarget: false) == .handled)
         #expect(input.handleKey("v", hasNavigableTextSelection: false, hasTextActionTarget: true) == .command(.materializeSearchSelection))
@@ -30,7 +30,7 @@ struct VimInputControllerTests {
         #expect(oneHandled)
         #expect(trailingZeroHandled)
         #expect(consumedPrefix == 10)
-        #expect(state.numericPrefix.isEmpty)
+        #expect(state.numericPrefix == nil)
     }
 
     @Test
@@ -50,7 +50,7 @@ struct VimInputControllerTests {
         #expect(input.handleKeyDown("G", isRepeat: false, hasNavigableTextSelection: false, hasTextActionTarget: false) == .command(.jumpToPage(12)))
     }
 
-    @Test(arguments: [1, 10, 12])
+    @Test(arguments: [1, 10, 12, 1200, Int.max])
     func numericPrefixGGCommandRoutesToPageAndConsumesTheCount(pageNumber: Int) {
         var input = VimInputController()
 
@@ -143,7 +143,7 @@ struct VimInputControllerTests {
 
         _ = input.handleKey("9")
         #expect(input.handleKeyDown("y", isRepeat: false, hasNavigableTextSelection: false, hasTextActionTarget: hasTarget) == .command(.copySelection))
-        #expect(input.state.numericPrefix.isEmpty)
+        #expect(input.state.numericPrefix == nil)
         #expect(input.handleKeyDown("y", isRepeat: true, hasNavigableTextSelection: false, hasTextActionTarget: hasTarget) == .handled)
     }
 
@@ -159,7 +159,7 @@ struct VimInputControllerTests {
 
         #expect(input.handleKeyDown("2", isRepeat: false, hasNavigableTextSelection: false, hasTextActionTarget: false) == .handled)
         #expect(input.handleKeyDown(key, isRepeat: false, hasNavigableTextSelection: false, hasTextActionTarget: key == "v") == .command(command))
-        #expect(input.state.numericPrefix.isEmpty)
+        #expect(input.state.numericPrefix == nil)
         #expect(input.handleKeyDown("G", isRepeat: false, hasNavigableTextSelection: false, hasTextActionTarget: false) == .command(.lastPage))
     }
 
@@ -168,7 +168,7 @@ struct VimInputControllerTests {
         var input = VimInputController()
         #expect(input.handleKeyDown("2", isRepeat: false, hasNavigableTextSelection: false, hasTextActionTarget: false) == .handled)
         #expect(input.handleKeyDown("s", isRepeat: false, hasNavigableTextSelection: false, hasTextActionTarget: false) == .command(.beginWordJump))
-        #expect(input.state.numericPrefix.isEmpty)
+        #expect(input.state.numericPrefix == nil)
         #expect(input.handleKeyDown("s", isRepeat: true, hasNavigableTextSelection: false, hasTextActionTarget: false) == .handled)
         #expect(input.handleKeyDown("S", isRepeat: false, hasNavigableTextSelection: false, hasTextActionTarget: false) == .ignored)
     }
@@ -179,7 +179,7 @@ struct VimInputControllerTests {
         var input = VimInputController()
         _ = input.handleKey("9")
         #expect(input.handleKeyDown(key, isRepeat: false, hasNavigableTextSelection: false, hasTextActionTarget: false) == .command(command))
-        #expect(input.state.numericPrefix.isEmpty)
+        #expect(input.state.numericPrefix == nil)
         #expect(input.handleKeyDown(key, isRepeat: true, hasNavigableTextSelection: false, hasTextActionTarget: false) == .handled)
         #expect(!command.acceptsCount)
     }
@@ -201,7 +201,7 @@ struct VimInputControllerTests {
         #expect(input.handleKeyDown("g", isRepeat: false, hasNavigableTextSelection: false, hasTextActionTarget: false) == .handled)
         #expect(input.handleKeyDown(key, isRepeat: true, hasNavigableTextSelection: false, hasTextActionTarget: false) == .command(command))
         #expect(input.state.pendingKey == nil)
-        #expect(input.state.numericPrefix.isEmpty)
+        #expect(input.state.numericPrefix == nil)
         #expect(input.handleKeyDown("G", isRepeat: false, hasNavigableTextSelection: false, hasTextActionTarget: false) == .command(.lastPage))
     }
 
@@ -217,8 +217,17 @@ struct VimInputControllerTests {
         var input = VimInputController()
         _ = input.handleKey("3")
         #expect(input.handleKeyDown(key, isRepeat: false, hasNavigableTextSelection: false, hasTextActionTarget: false) == .command(.counted(command, 3)))
-        #expect(input.state.numericPrefix.isEmpty)
+        #expect(input.state.numericPrefix == nil)
         #expect(input.handleKey("G") == .command(.lastPage))
+    }
+
+    @Test(arguments: ["G", "g"])
+    func overflowingPageAddressStillTargetsTheEndAndClearsThePrefix(lastKey: String) {
+        var input = VimInputController()
+        for _ in 0..<40 { _ = input.handleKey("9") }
+        if lastKey == "g" { _ = input.handleKey("g") }
+        #expect(input.handleKey(lastKey) == .command(.jumpToPage(Int.max)))
+        #expect(input.handleKey("n") == .command(.searchNext))
     }
 
     @Test(arguments: ["9999", String(repeating: "9", count: 30)])
@@ -233,7 +242,7 @@ struct VimInputControllerTests {
         var input = VimInputController()
         _ = input.handleKey("9")
         #expect(input.handleKeyDown(key, isRepeat: false, hasNavigableTextSelection: false, hasTextActionTarget: false) == .command(command))
-        #expect(input.state.numericPrefix.isEmpty)
+        #expect(input.state.numericPrefix == nil)
         #expect(input.handleKeyDown(key, isRepeat: true, hasNavigableTextSelection: false, hasTextActionTarget: false) == .handled)
     }
 
