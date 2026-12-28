@@ -41,31 +41,22 @@ struct TabStore {
         return true
     }
 
-    mutating func openInCurrentTab(_ tab: PDFTab) {
-        if let url = tab.url, let existingTab = self.tab(for: url) {
-            selectedTabID = existingTab.id
+    mutating func open(_ tab: PDFTab, mode: PDFOpenMode) {
+        if let url = tab.url, let existing = tabs.first(where: { $0.url == url }) {
+            selectedTabID = existing.id
             return
         }
-
-        if let index = selectedIndex {
+        if mode == .currentTab, let index = selectedIndex {
             tabs[index] = tab
         } else {
-            tabs = [tab]
+            tabs.append(tab)
         }
         selectedTabID = tab.id
     }
 
     mutating func openInNewTabs(_ newTabs: [PDFTab]) -> Bool {
-        guard !newTabs.isEmpty else { return false }
-        for tab in newTabs {
-            if let url = tab.url, let existingTab = self.tab(for: url) {
-                selectedTabID = existingTab.id
-            } else {
-                tabs.append(tab)
-                selectedTabID = tab.id
-            }
-        }
-        return true
+        for tab in newTabs { open(tab, mode: .newTabs) }
+        return !newTabs.isEmpty
     }
 
     mutating func restoreSessionTabs(_ restoredTabs: [PDFTab], selectedURLPath: String?) -> Bool {
@@ -137,14 +128,6 @@ struct TabStore {
 
     mutating func replaceDocument(for tabID: PDFTab.ID, with document: PDFDocument) {
         guard let index = tabs.firstIndex(where: { $0.id == tabID }) else { return }
-        tabs[index].buffer = DocumentBuffer(document: document)
-        if let target = document.documentURL { tabs[index].url = target.standardizedFileURL }
-        if let snapshot = tabs[index].snapshot {
-            tabs[index].restoreSnapshot(snapshot)
-        }
-    }
-
-    func snapshotForSelectedTab() -> ReaderSnapshot? {
-        selectedTab?.snapshot
+        tabs[index].replaceDocument(with: document)
     }
 }

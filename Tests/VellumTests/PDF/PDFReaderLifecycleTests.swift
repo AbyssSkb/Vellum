@@ -15,7 +15,7 @@ struct PDFReaderLifecycleTests {
 
         for _ in 0..<8 {
             autoreleasepool {
-                fixture.state.openInNewTabs(urls: fixture.urls)
+                fixture.state.openPDFs(fixture.urls, mode: .newTabs)
             }
             for remainingCount in stride(from: tabCount, through: 1, by: -1) {
                 try await waitForTestCondition("Selected reader mounted before closing", dispatchAppKitEvents: true) {
@@ -56,7 +56,7 @@ struct PDFReaderLifecycleTests {
     func closeCommandReleasesReaderWithRealDocument() async throws {
         let fixture = try CloseCommandFixture(tabCount: 1, useRealDocument: true)
         defer { fixture.cleanUp() }
-        fixture.state.openInNewTabs(urls: fixture.urls)
+        fixture.state.openPDFs(fixture.urls, mode: .newTabs)
         try await waitForTestCondition("Real document reader mounted", dispatchAppKitEvents: true) {
             fixture.host.layoutSubtreeIfNeeded()
             return (fixture.state.activeReaderController as? VellumPDFView)?.window === fixture.window
@@ -90,7 +90,7 @@ struct PDFReaderLifecycleTests {
     func coldTabRestoresReadingPositionSelectionAndMarks(resize: Bool, fitWidth: Bool) async throws {
         let fixture = try CloseCommandFixture(tabCount: 4, useRealDocument: true)
         defer { fixture.cleanUp() }
-        fixture.state.openInNewTabs(urls: fixture.urls)
+        fixture.state.openPDFs(fixture.urls, mode: .newTabs)
 
         func activate(_ tab: PDFTab) async throws -> VellumPDFView {
             fixture.state.selectTab(tab.id)
@@ -162,7 +162,7 @@ struct PDFReaderLifecycleTests {
         defer { fixture.cleanUp() }
         let text = try makeTextPDF(pages: Array(repeating: [("alpha", NSPoint(x: 72, y: 650))], count: 4))
         for url in fixture.urls { try #require(text.write(to: url)) }
-        fixture.state.openInNewTabs(urls: fixture.urls)
+        fixture.state.openPDFs(fixture.urls, mode: .newTabs)
         func activate(_ tab: PDFTab) async throws -> VellumPDFView {
             fixture.state.selectTab(tab.id)
             try await waitForTestCondition("Reader ready", dispatchAppKitEvents: true) {
@@ -212,7 +212,7 @@ struct PDFReaderLifecycleTests {
     func closingReaderPreservesSnapshotForReopen() async throws {
         let fixture = try CloseCommandFixture(tabCount: 1, useRealDocument: true)
         defer { fixture.cleanUp() }
-        fixture.state.openInNewTabs(urls: fixture.urls)
+        fixture.state.openPDFs(fixture.urls, mode: .newTabs)
         try await waitForTestCondition("Reader restored before navigation", dispatchAppKitEvents: true) {
             fixture.host.layoutSubtreeIfNeeded()
             guard let view = fixture.state.activeReaderController as? VellumPDFView else { return false }

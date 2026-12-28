@@ -80,7 +80,7 @@ struct ReaderWorkloadTests {
             try await waitForTestCondition("The workspace is empty") { state.tabs.isEmpty && state.activeReaderController == nil }
         }
         try await measure("book-160") {
-            state.openInNewTabs(urls: [book])
+            state.openPDFs([book], mode: .newTabs)
             try await ready()
             #expect(state.selectedTab?.document?.pageCount == 160)
         }
@@ -126,7 +126,7 @@ struct ReaderWorkloadTests {
         }
         try await closeAll()
         try await measure("open-12") {
-            state.openInNewTabs(urls: urls)
+            state.openPDFs(urls, mode: .newTabs)
             try await ready()
             #expect(state.tabs.count == urls.count)
         }
@@ -145,7 +145,7 @@ struct ReaderWorkloadTests {
         try await measure("close-12") { try await closeAll() }
         try await measure("reopen-close-4") {
             for _ in 0..<4 {
-                state.openInNewTabs(urls: [urls[0]])
+                state.openPDFs([urls[0]], mode: .newTabs)
                 try await ready()
                 try await closeAll()
             }

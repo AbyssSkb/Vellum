@@ -403,7 +403,7 @@ struct AIRequestOwnershipTests {
         let preferences = try TestPreferences()
         defer { preferences.cleanup() }
         let appState = makeTestAppState(defaults: preferences.defaults)
-        appState.openInNewTabs(urls: [closingURL, otherURL, thirdURL])
+        appState.openPDFs([closingURL, otherURL, thirdURL], mode: .newTabs)
         let closingTab = try #require(appState.tabs.first { $0.url == closingURL })
         appState.selectTab(closingTab.id)
         let document = try #require(closingTab.document)

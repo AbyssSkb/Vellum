@@ -211,7 +211,7 @@ struct AppStateReaderControllerTests {
         appState.setActiveReaderController(reader, for: tab.id)
         appState.saveActiveReaderState()
 
-        #expect(appState.snapshotForSelectedTab() == snapshot)
+        #expect(appState.selectedTab?.snapshot == snapshot)
     }
 
     @Test
@@ -235,11 +235,17 @@ struct AppStateReaderControllerTests {
         appState.handleVimCommand(.showTabSwitcher)
 
         #expect(appState.presentedReaderList == .tabs)
-        #expect(appState.snapshotForSelectedTab() == snapshot)
+        #expect(appState.selectedTab?.snapshot == snapshot)
         #expect(appState.tabs.first?.snapshot == .initial)
         #expect(appState.selectedTabID == currentTab.id)
         #expect(appState.activeReaderController === reader)
         #expect(reader.actions.isEmpty)
+        #expect(AppSessionPersistence.load(defaults: preferences.defaults) == nil)
+
+        appState.saveActiveReaderState()
+        let session = try #require(AppSessionPersistence.load(defaults: preferences.defaults))
+        #expect(session.tabs.last?.snapshot == snapshot)
+        #expect(session.selectedURLPath == currentTab.url?.path)
     }
 
     @Test

@@ -10,12 +10,12 @@ struct TabStoreTests {
         let first = tab(named: "first")
         let replacement = tab(named: "replacement")
 
-        store.openInCurrentTab(first)
+        store.open(first, mode: .currentTab)
         #expect(store.tabs.map(\.id) == [first.id])
         #expect(store.selectedTabID == first.id)
         #expect(store.selectedTab == first)
 
-        store.openInCurrentTab(replacement)
+        store.open(replacement, mode: .currentTab)
         #expect(store.tabs.map(\.id) == [replacement.id])
         #expect(store.selectedTabID == replacement.id)
         #expect(store.selectedTab == replacement)
@@ -55,7 +55,7 @@ struct TabStoreTests {
         let duplicate = tab(named: "first")
         _ = store.openInNewTabs([first, second])
 
-        store.openInCurrentTab(duplicate)
+        store.open(duplicate, mode: .currentTab)
 
         #expect(store.tabs.map(\.id) == [first.id, second.id])
         #expect(store.selectedTabID == first.id)
@@ -69,8 +69,8 @@ struct TabStoreTests {
         var first = tab(named: "first")
         first.snapshot = readingSnapshot
         let second = tab(named: "second")
-        var duplicate = tab(named: "first")
-        duplicate.url = URL(fileURLWithPath: "/tmp/subdir/../first.pdf")
+        let duplicateURL = URL(fileURLWithPath: "/tmp/subdir/../first.pdf")
+        let duplicate = PDFTab(url: duplicateURL, document: PDFDocument())
 
         _ = store.openInNewTabs([first, second, duplicate])
 
@@ -160,7 +160,7 @@ struct TabStoreTests {
             document: nil
         )
 
-        store.openInCurrentTab(tabWithoutDocument)
+        store.open(tabWithoutDocument, mode: .currentTab)
         let closedTab = store.closeSelectedTab()
         let restoredTab = store.restoreClosedPDFTab(loader: { _ in
             Issue.record("Tabs without documents must not invoke the loader")
@@ -177,7 +177,7 @@ struct TabStoreTests {
         var store = TabStore()
         var closed = tab(named: "first")
         closed.snapshot = .initial
-        store.openInCurrentTab(closed)
+        store.open(closed, mode: .currentTab)
         _ = store.closeSelectedTab()
         var reopened = tab(named: "first")
         reopened.snapshot = readingSnapshot
@@ -206,7 +206,7 @@ struct TabStoreTests {
         var original = try #require(loader.tab(for: fileURL))
         original.snapshot = readingSnapshot
         var store = TabStore()
-        store.openInCurrentTab(original)
+        store.open(original, mode: .currentTab)
         _ = store.closeSelectedTab()
         try writePDF(pageCount: 2, to: fileURL)
 
@@ -228,7 +228,7 @@ struct TabStoreTests {
         var tab = try #require(loader.tab(for: url))
         tab.snapshot = readingSnapshot
         var store = TabStore()
-        store.openInCurrentTab(tab)
+        store.open(tab, mode: .currentTab)
         _ = store.closeSelectedTab()
         try writePDF(pageCount: 1, to: url)
         var expected = readingSnapshot
@@ -249,7 +249,7 @@ struct TabStoreTests {
         let loader = PDFDocumentLoader()
         let original = try #require(loader.tab(for: fileURL))
         var store = TabStore()
-        store.openInCurrentTab(original)
+        store.open(original, mode: .currentTab)
         _ = store.closeSelectedTab()
         try FileManager.default.removeItem(at: fileURL)
 
@@ -273,7 +273,7 @@ struct TabStoreTests {
         autoreleasepool {
             let document = PDFDocument()
             closedDocument = document
-            store.openInCurrentTab(PDFTab(url: URL(fileURLWithPath: "/tmp/closed.pdf"), document: document))
+            store.open(PDFTab(url: URL(fileURLWithPath: "/tmp/closed.pdf"), document: document), mode: .currentTab)
             _ = store.closeSelectedTab()
         }
 
@@ -298,7 +298,7 @@ struct TabStoreTests {
 
         #expect(store.tabs.first?.snapshot == snapshot)
         #expect(store.tabs.last?.snapshot == nil)
-        #expect(store.snapshotForSelectedTab() == nil)
+        #expect(store.selectedTab?.snapshot == nil)
     }
 
     @Test
@@ -320,12 +320,12 @@ struct TabStoreTests {
         var first = tab(named: "first")
         first.snapshot = readingSnapshot
         let second = tab(named: "second")
-        var duplicate = tab(named: "first")
-        duplicate.url = URL(fileURLWithPath: "/tmp/subdir/../first.pdf")
+        let duplicateURL = URL(fileURLWithPath: "/tmp/subdir/../first.pdf")
+        let duplicate = PDFTab(url: duplicateURL, document: PDFDocument())
 
         let restored = store.restoreSessionTabs(
             [first, second, duplicate],
-            selectedURLPath: duplicate.url?.path
+            selectedURLPath: duplicateURL.path
         )
 
         #expect(restored)

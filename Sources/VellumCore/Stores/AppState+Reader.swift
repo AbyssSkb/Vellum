@@ -8,8 +8,14 @@ extension AppState {
         (controller as? VellumPDFView)?.scheduleReadingPositionReport()
     }
 
-    func snapshotForSelectedTab() -> ReaderSnapshot? {
-        tabStore.snapshotForSelectedTab()
+    // Tab transactions persist once, after the new selection is known. Pickers
+    // only need a current in-memory snapshot for their preview.
+    @discardableResult
+    func captureActiveReaderSnapshot() -> Bool {
+        guard let tab = selectedTab, let snapshot = activeReaderController?.snapshot(),
+              snapshot != tab.snapshot else { return false }
+        tabStore.saveSnapshot(snapshot, for: tab.id)
+        return true
     }
 
     func saveSnapshot(_ snapshot: ReaderSnapshot, for tabID: PDFTab.ID) {
@@ -17,11 +23,10 @@ extension AppState {
         saveCurrentSession()
     }
 
-    public func saveActiveReaderState() {
-        guard let activeReaderController,
-              let selectedTabID,
-              let snapshot = activeReaderController.snapshot() else { return }
-        saveSnapshot(snapshot, for: selectedTabID)
+    func saveActiveReaderState() {
+        guard activeReaderController != nil else { return }
+        captureActiveReaderSnapshot()
+        saveCurrentSession()
     }
 
     func releaseReclaimableMemory() {

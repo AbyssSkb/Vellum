@@ -6,10 +6,6 @@ protocol PDFTabLoading {
     func backgroundTab(for url: URL) -> PDFTab?
 }
 
-extension PDFTabLoading {
-    func backgroundTab(for url: URL) -> PDFTab? { tab(for: url) }
-}
-
 struct PDFDocumentLoader: PDFTabLoading {
     static func failureReason(for url: URL) -> AppText {
         do {

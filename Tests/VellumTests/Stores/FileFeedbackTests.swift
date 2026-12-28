@@ -12,7 +12,7 @@ struct FileFeedbackTests {
         defer { fixture.cleanUp() }
         let originalURL = fixture.url("original.pdf")
         try fixture.writePDF(to: originalURL)
-        fixture.state.openInCurrentTab(url: originalURL)
+        fixture.state.openPDFs([originalURL], mode: .currentTab)
         let original = try #require(fixture.state.selectedTab)
         let document = try #require(original.document)
         let persistence = PDFAnnotationPersistence.existing(for: document)
@@ -20,11 +20,7 @@ struct FileFeedbackTests {
         let failedURL = fixture.url(missing ? "missing.pdf" : "invalid.pdf")
         if !missing { try Data("Not a PDF".utf8).write(to: failedURL) }
 
-        if newTabs {
-            fixture.state.openInNewTabs(urls: [failedURL])
-        } else {
-            fixture.state.openInCurrentTab(url: failedURL)
-        }
+        fixture.state.openPDFs([failedURL], mode: newTabs ? .newTabs : .currentTab)
 
         #expect(fixture.state.tabs.count == 1)
         #expect(fixture.state.selectedTabID == original.id)
@@ -52,7 +48,7 @@ struct FileFeedbackTests {
         try Data("Not a PDF".utf8).write(to: invalid)
         let missing = fixture.url("missing.pdf")
 
-        fixture.state.openInNewTabs(urls: (allFailed ? [] : [readable]) + [invalid, missing])
+        fixture.state.openPDFs((allFailed ? [] : [readable]) + [invalid, missing], mode: .newTabs)
 
         let opened = allFailed ? 0 : 1
         #expect(fixture.state.tabs.count == opened)
@@ -81,7 +77,7 @@ struct FileFeedbackTests {
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: unreadable.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: unreadable.path) }
 
-        fixture.state.openInCurrentTab(url: unreadable)
+        fixture.state.openPDFs([unreadable], mode: .currentTab)
 
         #expect(fixture.state.tabs.isEmpty)
         let language = AppUILanguage.saved()
@@ -99,7 +95,7 @@ struct FileFeedbackTests {
         #expect(fixture.toasts.first?.message == language.text(.noClosedTabs))
         let url = fixture.url("closed.pdf")
         try fixture.writePDF(to: url)
-        fixture.state.openInCurrentTab(url: url)
+        fixture.state.openPDFs([url], mode: .currentTab)
         let snapshot = ReaderSnapshot(pageIndex: 0, pointOnPage: NSPoint(x: 25, y: 30),
                                       scrollOrigin: nil, scaleFactor: 1.4, autoScales: false)
         fixture.state.saveSnapshot(snapshot, for: try #require(fixture.state.selectedTabID))
@@ -211,7 +207,7 @@ struct FileFeedbackTests {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }
         let urls = (0..<40).map { fixture.url("missing-\($0).pdf") }
-        fixture.state.openInNewTabs(urls: urls)
+        fixture.state.openPDFs(urls, mode: .newTabs)
         try fixture.clickViewDetails()
 
         let text = try fixture.failureDetailsView()
@@ -240,8 +236,8 @@ struct FileFeedbackTests {
         #expect(fixture.window.makeFirstResponder(field))
         let originalFocus = fixture.window.firstResponder
         fixture.state.readerWindow = nil
-        fixture.state.openInNewTabs(urls: [fixture.url("first-a.pdf"), fixture.url("first-b.pdf")])
-        fixture.state.openInNewTabs(urls: [fixture.url("second-a.pdf"), fixture.url("second-b.pdf")])
+        fixture.state.openPDFs([fixture.url("first-a.pdf"), fixture.url("first-b.pdf")], mode: .newTabs)
+        fixture.state.openPDFs([fixture.url("second-a.pdf"), fixture.url("second-b.pdf")], mode: .newTabs)
 
         fixture.state.readerWindow = fixture.window
         try await waitForTestCondition("The queued failure summary appears") { !fixture.toasts.isEmpty }
@@ -267,9 +263,9 @@ struct FileFeedbackTests {
     func newBatchesDuringReviewNeedAnotherExplicitRequest() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }
-        fixture.state.openInNewTabs(urls: [fixture.url("first-a.pdf"), fixture.url("first-b.pdf")])
+        fixture.state.openPDFs([fixture.url("first-a.pdf"), fixture.url("first-b.pdf")], mode: .newTabs)
         try fixture.clickViewDetails()
-        fixture.state.openInNewTabs(urls: [fixture.url("second-a.pdf"), fixture.url("second-b.pdf")])
+        fixture.state.openPDFs([fixture.url("second-a.pdf"), fixture.url("second-b.pdf")], mode: .newTabs)
         let details = try fixture.failureDetails()
         #expect(details.contains("first-a.pdf"))
         #expect(!details.contains("second-a.pdf"))
@@ -286,13 +282,13 @@ struct FileFeedbackTests {
     func staleToastCannotOpenNewerUnrelatedFailures() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }
-        fixture.state.openInNewTabs(urls: [fixture.url("old-a.pdf"), fixture.url("old-b.pdf")])
+        fixture.state.openPDFs([fixture.url("old-a.pdf"), fixture.url("old-b.pdf")], mode: .newTabs)
         let oldToast = try #require(fixture.toasts.first)
         let oldButton = try fixture.detailsButton()
         fixture.state.showFileFailureDetails()
         #expect(fixture.toasts.isEmpty)
         try await fixture.escapeDetails()
-        fixture.state.openInNewTabs(urls: [fixture.url("one.pdf"), fixture.url("two.pdf"), fixture.url("three.pdf")])
+        fixture.state.openPDFs([fixture.url("one.pdf"), fixture.url("two.pdf"), fixture.url("three.pdf")], mode: .newTabs)
         withExtendedLifetime(oldToast) { oldButton.performClick(nil) }
         #expect(fixture.window.attachedSheet == nil)
         try fixture.clickViewDetails()
@@ -306,7 +302,7 @@ struct FileFeedbackTests {
         fixture.state.readerWindow = nil
         let limit = AppState.FileFailureReport.retentionLimit
         for i in 0...limit {
-            fixture.state.openInNewTabs(urls: [fixture.url("a-\(i).pdf"), fixture.url("b-\(i).pdf")])
+            fixture.state.openPDFs([fixture.url("a-\(i).pdf"), fixture.url("b-\(i).pdf")], mode: .newTabs)
         }
         fixture.state.readerWindow = fixture.window
         try await waitForTestCondition("The latest summary appears") { !fixture.toasts.isEmpty }
@@ -326,7 +322,7 @@ struct FileFeedbackTests {
         let otherSheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
                                   styleMask: .titled, backing: .buffered, defer: false)
         fixture.window.beginSheet(otherSheet, completionHandler: nil)
-        fixture.state.openInNewTabs(urls: [fixture.url("first.pdf"), fixture.url("second.pdf")])
+        fixture.state.openPDFs([fixture.url("first.pdf"), fixture.url("second.pdf")], mode: .newTabs)
         if requested { fixture.state.showFileFailureDetails() }
         #expect(fixture.window.attachedSheet === otherSheet)
         fixture.window.endSheet(otherSheet)
@@ -350,7 +346,7 @@ struct FileFeedbackTests {
         let oldSheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
                                 styleMask: .titled, backing: .buffered, defer: false)
         fixture.window.beginSheet(oldSheet, completionHandler: nil)
-        fixture.state.openInNewTabs(urls: [fixture.url("first.pdf"), fixture.url("second.pdf")])
+        fixture.state.openPDFs([fixture.url("first.pdf"), fixture.url("second.pdf")], mode: .newTabs)
         fixture.state.showFileFailureDetails()
         let replacement = Fixture.makeWindow()
         defer { Fixture.closeWindow(replacement) }
@@ -368,7 +364,7 @@ struct FileFeedbackTests {
     func interruptedReviewRemainsAvailableWithoutOpeningOnReplacement(closeReader: Bool) async throws {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }
-        fixture.state.openInNewTabs(urls: [fixture.url("first.pdf"), fixture.url("second.pdf")])
+        fixture.state.openPDFs([fixture.url("first.pdf"), fixture.url("second.pdf")], mode: .newTabs)
         try fixture.clickViewDetails()
         #expect(try fixture.failureDetails().contains("first.pdf"))
         if closeReader {

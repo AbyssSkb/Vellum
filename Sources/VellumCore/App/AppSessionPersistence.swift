@@ -8,6 +8,10 @@ struct PersistedAppSession: Codable, Equatable {
 struct PersistedPDFTab: Codable, Equatable {
     var path: String
     var snapshot: ReaderSnapshot?
+
+    func matches(_ tab: PDFTab) -> Bool {
+        path == tab.url?.path || path == tab.openedVia?.path
+    }
 }
 
 enum AppSessionPersistence {
@@ -19,22 +23,23 @@ enum AppSessionPersistence {
         unresolvedSession: PersistedAppSession? = nil,
         defaults: UserDefaults = .standard
     ) {
-        let openTabs = tabs.compactMap { tab -> PersistedPDFTab? in
-            guard let url = tab.url?.standardizedFileURL else { return nil }
-            return PersistedPDFTab(path: url.path, snapshot: tab.snapshot)
+        // PDFTab owns the canonical URL. Saving a scroll position must not
+        // resolve symlinks or retry access to files that failed to open.
+        var persistedTabs: [PersistedPDFTab] = []
+        persistedTabs.reserveCapacity(tabs.count + (unresolvedSession?.tabs.count ?? 0))
+        var selectedURLPath = unresolvedSession?.selectedURLPath
+        for tab in tabs {
+            guard let path = tab.url?.path else { continue }
+            persistedTabs.append(PersistedPDFTab(path: path, snapshot: tab.snapshot))
+            if tab.id == selectedTabID { selectedURLPath = path }
         }
-        var seen = Set(openTabs.map(\.path))
-        let persistedTabs = openTabs + (unresolvedSession?.tabs ?? []).filter { tab in
-            seen.insert(URL(fileURLWithPath: tab.path).standardizedFileURL.resolvingSymlinksInPath().path).inserted
-        }
+        if let unresolvedSession { persistedTabs.append(contentsOf: unresolvedSession.tabs) }
 
         guard !persistedTabs.isEmpty else {
             defaults.removeObject(forKey: sessionKey)
             return
         }
 
-        let selectedURLPath = tabs.first { $0.id == selectedTabID }?.url?.standardizedFileURL.path
-            ?? unresolvedSession?.selectedURLPath
         let session = PersistedAppSession(tabs: persistedTabs, selectedURLPath: selectedURLPath)
 
         if let data = try? JSONEncoder().encode(session) {

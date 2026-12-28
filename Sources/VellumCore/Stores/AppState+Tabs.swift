@@ -5,7 +5,7 @@ extension AppState {
         guard selectedTabID != id, let tab = tabs.first(where: { $0.id == id }) else { return }
         var failures: [String] = []
         guard wake(tab, failures: &failures) else { showFileFailures(failures); return }
-        saveActiveReaderState()
+        captureActiveReaderSnapshot()
         guard tabStore.selectTab(id) else { return }
         saveCurrentSession()
         prepareForSelectedReaderChange(keepingTabSwitcherOpen: keepingTabSwitcherOpen)
@@ -16,93 +16,66 @@ extension AppState {
     public func openPanel(mode: PDFOpenMode? = nil) {
         let mode = mode ?? defaultOpenMode
         PDFOpenPanelPresenter.present(mode: mode) { [weak self] urls in
-            switch mode {
-            case .currentTab:
-                guard let url = urls.first else { return }
-                self?.openInCurrentTab(url: url)
-            case .newTabs:
-                self?.openInNewTabs(urls: urls)
-            }
+            self?.openPDFs(urls, mode: mode)
         }
     }
 
-    func openInCurrentTab(url: URL) {
-        saveActiveReaderState()
-        if let existingTab = tabStore.tabToOpen(for: url) {
-            var failures: [String] = []
-            guard wake(existingTab, from: url, failures: &failures) else { showFileFailures(failures); return }
-            let didReload = reloadTabIfNeeded(existingTab, from: url, failures: &failures)
-            let didSelect = tabStore.selectTab(existingTab.id)
-            saveCurrentSession()
-            if didReload || didSelect {
-                prepareForSelectedReaderChange()
-            }
-            showFileFailures(failures)
-            return
-        }
-
-        guard let tab = openTabRestoringSession(for: url) else {
-            showFileFailures([AppUILanguage.saved().text(.fileOpenFailed(
-                name: url.lastPathComponent, reason: fileFailureReason(for: url)
-            ))])
-            return
-        }
-        if let selected = selectedTab {
-            guard prepareToCloseTab(selected.id), selectedTab?.id == selected.id,
-                  selectedTab?.document === selected.document else { return }
-            finishClosingDocument(selected.document)
-        }
-
-        tabStore.openInCurrentTab(tab)
-        saveCurrentSession()
-        prepareForSelectedReaderChange()
-    }
-
-    func openInNewTabs(urls: [URL]) {
-        let previousSelectedTabID = selectedTabID
-        saveActiveReaderState()
-
+    func openPDFs(_ urls: [URL], mode: PDFOpenMode) {
+        guard !urls.isEmpty else { return }
+        let requests = mode == .currentTab ? urls.prefix(1) : urls[...]
+        let previousSelection = selectedTabID
+        let snapshotChanged = captureActiveReaderSnapshot()
         var opened: [PDFTab.ID] = []
-        var didReloadSelectedTab = false
-        var openedCount = 0
+        var reloadedSelection = false
         var failures: [String] = []
-        for (index, url) in urls.enumerated() {
-            if let existingTab = tabStore.tabToOpen(for: url) {
-                guard wake(existingTab, from: url, failures: &failures) else { continue }
-                let previousFailureCount = failures.count
-                if reloadTabIfNeeded(existingTab, from: url, failures: &failures), existingTab.id == previousSelectedTabID {
-                    didReloadSelectedTab = true
+
+        for (index, url) in requests.enumerated() {
+            if let existing = tabStore.tabToOpen(for: url) {
+                guard wake(existing, from: url, failures: &failures) else { continue }
+                if reloadTabIfNeeded(existing, from: url, failures: &failures), existing.id == previousSelection {
+                    reloadedSelection = true
                 }
-                _ = tabStore.selectTab(existingTab.id)
-                opened.append(existingTab.id)
-                if failures.count == previousFailureCount { openedCount += 1 }
-            } else if let tab = openTabRestoringSession(for: url, background: index + 1 < urls.count) {
-                _ = tabStore.openInNewTabs([tab])
-                opened.append(tab.id)
-                openedCount += 1
-            } else {
-                failures.append(AppUILanguage.saved().text(.fileOpenFailed(
+                _ = tabStore.selectTab(existing.id)
+                opened.append(existing.id)
+                continue
+            }
+
+            let background = index + 1 < requests.count
+            guard var tab = background ? tabLoader.backgroundTab(for: url) : tabLoader.tab(for: url) else {
+                failures.append(readerLanguage.text(.fileOpenFailed(
                     name: url.lastPathComponent, reason: fileFailureReason(for: url)
                 )))
+                continue
             }
+            if mode == .currentTab, let selected = selectedTab {
+                guard prepareToCloseTab(selected.id), selectedTabID == selected.id,
+                      selectedTab?.document === selected.document else { break }
+                finishClosingDocument(selected.document)
+            }
+            if let pending = unresolvedSession?.tabs.first(where: { $0.matches(tab) }) {
+                tab.restoreSnapshot(pending.snapshot)
+            }
+            tabStore.open(tab, mode: mode)
+            opened.append(tab.id)
         }
 
         // An unreadable tail can leave a background candidate as the final
         // selection. Never replace the current reader with a failed wake.
         while let tab = selectedTab, opened.last == tab.id, !wake(tab, failures: &failures) {
             opened.removeLast()
-            openedCount -= 1
             _ = tabStore.closeTab(tab.id, remember: false)
-            if let fallback = opened.last ?? previousSelectedTabID { _ = tabStore.selectTab(fallback) }
+            if let fallback = opened.last ?? previousSelection { _ = tabStore.selectTab(fallback) }
         }
-        if !opened.isEmpty {
-            saveCurrentSession()
-            if selectedTabID != previousSelectedTabID || didReloadSelectedTab {
-                prepareForSelectedReaderChange()
-            }
+        // Consume a retry only after the replacement survived both the close
+        // guard and the final wake. Compare stored paths without probing disk.
+        if !opened.isEmpty, unresolvedSession?.tabs.isEmpty == false {
+            let live = tabs
+            unresolvedSession?.tabs.removeAll { entry in live.contains(where: entry.matches) }
         }
-        showFileFailures(failures, summary: urls.count > 1
-                         ? .fileBatchOpenFailed(opened: openedCount, failed: failures.count) : nil)
+        if !opened.isEmpty || snapshotChanged { saveCurrentSession() }
+        if selectedTabID != previousSelection || reloadedSelection { prepareForSelectedReaderChange() }
+        showFileFailures(failures, summary: requests.count > 1
+                         ? .fileBatchOpenFailed(opened: requests.count - failures.count, failed: failures.count) : nil)
     }
 
     private func wake(_ tab: PDFTab, from url: URL? = nil, failures: inout [String]) -> Bool {
@@ -114,16 +87,6 @@ extension AppState {
             return false
         }
         return true
-    }
-
-    private func openTabRestoringSession(for url: URL, background: Bool = false) -> PDFTab? {
-        guard var tab = background ? tabLoader.backgroundTab(for: url) : tabLoader.tab(for: url) else { return nil }
-        let canonicalURL = url.standardizedFileURL.resolvingSymlinksInPath()
-        guard let snapshot = unresolvedSession?.tabs.first(where: {
-            URL(fileURLWithPath: $0.path).standardizedFileURL.resolvingSymlinksInPath() == canonicalURL
-        })?.snapshot else { return tab }
-        tab.restoreSnapshot(snapshot)
-        return tab
     }
 
     private func reloadTabIfNeeded(_ tab: PDFTab, from url: URL, failures: inout [String]) -> Bool {
@@ -160,7 +123,7 @@ extension AppState {
             showFileFailures(failures)
             guard next != nil else { return }
         }
-        saveActiveReaderState()
+        captureActiveReaderSnapshot()
         finishClosingDocument(tab.document)
         guard tabStore.closeTab(id) else { return }
         if let next { _ = tabStore.selectTab(next.id) }
@@ -181,7 +144,7 @@ extension AppState {
             return
         }
         let previousSelectedTabID = selectedTabID
-        saveActiveReaderState()
+        captureActiveReaderSnapshot()
 
         var failures: [String] = []
         if let existing = tabStore.tab(for: url), !wake(existing, failures: &failures) {
@@ -222,11 +185,12 @@ extension AppState {
         var unreadableTabs: [PersistedPDFTab] = []
         var failures: [String] = []
         var restored = session.tabs.compactMap { persistedTab -> PDFTab? in
-            let url = URL(fileURLWithPath: persistedTab.path)
-            guard openedURLs.insert(url.standardizedFileURL.resolvingSymlinksInPath()).inserted else { return nil }
+            let url = URL(fileURLWithPath: persistedTab.path, isDirectory: false)
+            let target = url.standardizedFileURL.resolvingSymlinksInPath()
+            guard openedURLs.insert(target).inserted else { return nil }
             guard var tab = tabLoader.backgroundTab(for: url) else {
-                unreadableTabs.append(persistedTab)
-                failures.append(AppUILanguage.saved().text(.fileRestoreFailed(
+                unreadableTabs.append(PersistedPDFTab(path: target.path, snapshot: persistedTab.snapshot))
+                failures.append(readerLanguage.text(.fileRestoreFailed(
                     name: url.lastPathComponent, reason: fileFailureReason(for: url)
                 )))
                 return nil
@@ -351,11 +315,7 @@ extension AppState {
         }
     }
 
-    public func saveCurrentSession() {
-        let openURLs = Set(tabs.compactMap(\.url))
-        unresolvedSession?.tabs.removeAll {
-            openURLs.contains(URL(fileURLWithPath: $0.path).standardizedFileURL.resolvingSymlinksInPath())
-        }
+    func saveCurrentSession() {
         AppSessionPersistence.save(
             tabs: tabs,
             selectedTabID: selectedTabID,

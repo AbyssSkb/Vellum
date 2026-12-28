@@ -157,7 +157,7 @@ struct AppStateSessionTests {
 
         state.restorePreviousTabsIfNeeded()
         loader.loadableURLs = [recovered]
-        reopen(state, url: alias, newTabs: newTabs)
+        state.openPDFs([alias], mode: newTabs ? .newTabs : .currentTab)
         #expect(state.tabs.count == 1)
         #expect(state.selectedTab?.snapshot == snapshot(page: 4))
         let savedSession = try #require(AppSessionPersistence.load(defaults: defaults))
@@ -191,7 +191,7 @@ struct AppStateSessionTests {
         let state = appState(defaults: defaults, loader: SessionPDFTabLoader())
 
         state.restorePreviousTabsIfNeeded()
-        reopen(state, url: alias, newTabs: newTabs)
+        state.openPDFs([alias], mode: newTabs ? .newTabs : .currentTab)
         state.saveCurrentSession()
 
         #expect(state.tabs.isEmpty)
@@ -222,7 +222,7 @@ struct AppStateSessionTests {
         persistence.isPresentingRecovery = true
         loader.loadableURLs = [recovered]
 
-        state.openInCurrentTab(url: recovered)
+        state.openPDFs([recovered], mode: .currentTab)
 
         #expect(state.selectedTabID == current.id)
         #expect(state.unresolvedSession == session)
@@ -249,7 +249,7 @@ struct AppStateSessionTests {
         expected.pageIndex = 1
         expected.scrollOrigin = nil
 
-        reopen(state, url: recovered, newTabs: newTabs)
+        state.openPDFs([recovered], mode: newTabs ? .newTabs : .currentTab)
 
         #expect(state.selectedTab?.snapshot == expected)
         #expect(AppSessionPersistence.load(defaults: defaults)?.tabs.first?.snapshot == expected)
@@ -291,14 +291,6 @@ struct AppStateSessionTests {
         return (defaults, suiteName)
     }
 
-    private func reopen(_ state: AppState, url: URL, newTabs: Bool) {
-        if newTabs {
-            state.openInNewTabs(urls: [url])
-        } else {
-            state.openInCurrentTab(url: url)
-        }
-    }
-
     private func appState(defaults: UserDefaults, loader: SessionPDFTabLoader) -> AppState {
         AppState(
             sessionDefaults: defaults,
@@ -329,6 +321,8 @@ private final class SessionPDFTabLoader: PDFTabLoading {
     init(loadableURLs: [URL] = []) {
         self.loadableURLs = loadableURLs
     }
+
+    func backgroundTab(for url: URL) -> PDFTab? { tab(for: url) }
 
     func tab(for url: URL) -> PDFTab? {
         requestedURLs.append(url)

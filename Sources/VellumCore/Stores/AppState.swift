@@ -117,7 +117,7 @@ public final class AppState: ObservableObject {
         openURLRelay?.activate { [weak self] urls in
             guard let self else { return }
             self.restorePreviousTabsIfNeeded()
-            self.openInNewTabs(urls: urls)
+            self.openPDFs(urls, mode: .newTabs)
         }
     }
 
@@ -321,10 +321,7 @@ public final class AppState: ObservableObject {
 
     func showTabSwitcher() {
         guard hasOpenTabs, presentedReaderList != .tabs else { return }
-        // The preview needs the live page, not a write of the entire window session.
-        if let id = selectedTabID, let snapshot = activeReaderController?.snapshot(), snapshot != selectedTab?.snapshot {
-            tabStore.saveSnapshot(snapshot, for: id)
-        }
+        captureActiveReaderSnapshot()
         presentReaderList(.tabs)
     }
 

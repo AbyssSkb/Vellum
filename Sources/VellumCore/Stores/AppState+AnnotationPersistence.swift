@@ -28,7 +28,7 @@ extension AppState {
         repeat {
             for tab in tabs where !resolve(tab.id) { return false }
         } while hasUnprotectedAnnotations
-        saveActiveReaderState()
+        captureActiveReaderSnapshot()
         saveCurrentSession()
         return !hasUnprotectedAnnotations
     }

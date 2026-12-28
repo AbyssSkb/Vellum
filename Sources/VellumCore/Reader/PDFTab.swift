@@ -3,9 +3,10 @@ import PDFKit
 
 struct PDFTab: Identifiable, Equatable {
     let id: UUID
-    var url: URL?
+    // File identity is resolved on open or replacement, never while rendering a tab.
+    private(set) var url: URL?
     let openedVia: URL?
-    var buffer: DocumentBuffer
+    private(set) var buffer: DocumentBuffer
     var snapshot: ReaderSnapshot?
 
     var document: PDFDocument? { buffer.document }
@@ -41,6 +42,14 @@ struct PDFTab: Identifiable, Equatable {
         self.openedVia = url?.standardizedFileURL
         buffer = DocumentBuffer(document: document)
         self.snapshot = snapshot
+    }
+
+    mutating func replaceDocument(with document: PDFDocument) {
+        buffer = DocumentBuffer(document: document)
+        if let target = document.documentURL {
+            url = target.standardizedFileURL.resolvingSymlinksInPath()
+        }
+        if let snapshot { restoreSnapshot(snapshot) }
     }
 
     mutating func restoreSnapshot(_ snapshot: ReaderSnapshot?) {
