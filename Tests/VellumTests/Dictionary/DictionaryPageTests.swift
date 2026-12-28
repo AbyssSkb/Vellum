@@ -19,32 +19,21 @@ struct DictionaryPageTests {
         #expect(DictionaryPage.link("entry://@wordlists_oxford_dataset=english&list=ox3000")?.value == "@wordlists_oxford_dataset=english&list=ox3000")
         #expect(DictionaryPage.link("https://example.com") == nil)
         #expect(DictionaryPage.link("file:///etc/passwd") == nil)
-        #expect(DictionaryPage.resourcePath(URL(string: "vellum-dictionary://dictionary/images/a%23b.png")!) == "/images/a%23b.png")
-        #expect(DictionaryPage.resourcePath(URL(string: "vellum-dictionary://other/a.png")!) == nil)
+        let host = DictionaryPage.originHost(for: FileManager.default.temporaryDirectory.appendingPathComponent("test.mdx"))
+        let other = DictionaryPage.originHost(for: FileManager.default.temporaryDirectory.appendingPathComponent("other.mdx"))
+        let resource = try #require(URL(string: "vellum-dictionary://\(host)/images/a%23b.png"))
+        #expect(DictionaryPage.resourcePath(resource, host: host) == "/images/a%23b.png")
+        #expect(DictionaryPage.resourcePath(resource, host: other) == nil)
         let id = UUID()
-        #expect(DictionaryPage.isEntryURL(URL(string: DictionaryPage.entryURL(id: id).absoluteString + "#hello"), id: id))
-        #expect(!DictionaryPage.isEntryURL(DictionaryPage.entryURL(id: UUID()), id: id))
-    }
-
-    @Test
-    func anUnconfiguredDictionaryDoesNotStartLoadingOrPlayback() {
-        let defaults = UserDefaults.standard
-        let previous = defaults.object(forKey: AppPreferenceKeys.dictionaryPath)
-        defaults.removeObject(forKey: AppPreferenceKeys.dictionaryPath)
-        defer {
-            if let previous { defaults.set(previous, forKey: AppPreferenceKeys.dictionaryPath) }
-        }
-        let view = DictionaryPopoverView()
-        defer { view.stop() }
-        view.lookup("hello")
-        #expect(!view.isLoading)
-        #expect(view.webView.url == nil)
-        #expect(view.player == nil)
+        let url = DictionaryPage.entryURL(id: id, host: host)
+        #expect(DictionaryPage.isEntryURL(URL(string: url.absoluteString + "#hello"), id: id, host: host))
+        #expect(!DictionaryPage.isEntryURL(url, id: UUID(), host: host))
+        #expect(!DictionaryPage.isEntryURL(url, id: id, host: other))
     }
 
     @Test
     func escapeDismissesOnKeyDownAndConsumesKeyRelease() throws {
-        let view = DictionaryPopoverView()
+        let view = DictionaryResultsView(locations: [FileManager.default.temporaryDirectory.appendingPathComponent("test.mdx")])
         defer { view.stop() }
         var dismissals = 0
         view.onDismiss = { dismissals += 1 }
@@ -62,16 +51,10 @@ struct DictionaryPageTests {
         guard let path = ProcessInfo.processInfo.environment["VELLUM_TEST_MDX_PATH"] else { return }
         let mdx = URL(fileURLWithPath: path)
         let defaults = UserDefaults.standard
-        let keys = [AppPreferenceKeys.dictionaryPath, AppPreferenceKeys.dictionaryAutoPronunciationEnabled]
-        let previous = keys.map { defaults.object(forKey: $0) }
-        defer {
-            for (key, value) in zip(keys, previous) {
-                if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
-            }
-        }
-        defaults.set(mdx.path, forKey: AppPreferenceKeys.dictionaryPath)
+        let previous = defaults.object(forKey: AppPreferenceKeys.dictionaryAutoPronunciationEnabled)
         defaults.set(false, forKey: AppPreferenceKeys.dictionaryAutoPronunciationEnabled)
-        let view = DictionaryPopoverView()
+        defer { defaults.set(previous, forKey: AppPreferenceKeys.dictionaryAutoPronunciationEnabled) }
+        let view = DictionaryResultsView(locations: [mdx])
         view.frame = NSRect(x: 0, y: 0, width: 600, height: 620)
         let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -82,18 +65,18 @@ struct DictionaryPageTests {
         do {
             try await waitForTestCondition("Hosted dictionary lookup leaves its loading state", timeout: .seconds(20), dispatchAppKitEvents: true) { !view.isLoading }
         } catch {
-            let readyState = try? await view.webView.evaluateJavaScript("document.readyState")
-            let word = try? await view.webView.evaluateJavaScript("document.querySelector('.headword')?.textContent")
-            Issue.record("Hosted lookup stuck: URL=\(String(describing: view.webView.url)), WebKit loading=\(view.webView.isLoading), readyState=\(String(describing: readyState)), word=\(String(describing: word))")
+            let readyState = try? await view.results[0].webView.evaluateJavaScript("document.readyState")
+            let word = try? await view.results[0].webView.evaluateJavaScript("document.querySelector('.headword')?.textContent")
+            Issue.record("Hosted lookup stuck: URL=\(String(describing: view.results[0].webView.url)), WebKit loading=\(view.results[0].webView.isLoading), readyState=\(String(describing: readyState)), word=\(String(describing: word))")
             throw error
         }
-        let headword = try #require(try await view.webView.evaluateJavaScript("document.querySelector('.headword')?.textContent") as? String)
+        let headword = try #require(try await view.results[0].webView.evaluateJavaScript("document.querySelector('.headword')?.textContent") as? String)
         #expect(headword.lowercased().contains("expert"))
     }
 
     @Test(.timeLimit(.minutes(1)))
     func heldScrollingStartsWithoutKeyRepeatAndStaysSmoothAtReaderSpeed() async throws {
-        let view = DictionaryPopoverView()
+        let view = DictionaryResultsView(locations: [FileManager.default.temporaryDirectory.appendingPathComponent("test.mdx")])
         view.frame = NSRect(x: 0, y: 0, width: 600, height: 620)
         let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -101,10 +84,10 @@ struct DictionaryPageTests {
         window.makeKeyAndOrderFront(nil)
         defer { view.stop(); window.close() }
         let probe = DictionaryPageProbe()
-        view.webView.navigationDelegate = probe
-        view.webView.loadHTMLString(DictionaryPage.document("<div style='width:3000px;height:6000px'>Scroll fixture</div>"), baseURL: nil)
+        view.results[0].webView.navigationDelegate = probe
+        view.results[0].webView.loadHTMLString(DictionaryPage.document("<div style='width:3000px;height:6000px'>Scroll fixture</div>"), baseURL: nil)
         try await waitForTestCondition("Scroll fixture loaded", dispatchAppKitEvents: true) { probe.finished }
-        try await installScrollClock(in: view.webView)
+        try await installScrollClock(in: view.results[0].webView)
         func send(_ type: NSEvent.EventType, modifiers: NSEvent.ModifierFlags = [], repeated: Bool = false) throws {
             let event = try #require(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers, timestamp: 0,
                                                     windowNumber: window.windowNumber, context: nil, characters: "j",
@@ -112,7 +95,7 @@ struct DictionaryPageTests {
             #expect(view.handleKeyEvent(event))
         }
         func advance(_ frames: Int) async throws -> Double {
-            try await advanceScrollClock(frames, in: view.webView)[1]
+            try await advanceScrollClock(frames, in: view.results[0].webView)[1]
         }
         try send(.keyDown)
         let firstFrame = try await advance(1)
@@ -138,7 +121,7 @@ struct DictionaryPageTests {
 
     @Test(.timeLimit(.minutes(1)))
     func vimKeysScrollTheDictionaryAndKeepKeyReleasesAndCommandsSeparate() async throws {
-        let view = DictionaryPopoverView()
+        let view = DictionaryResultsView(locations: [FileManager.default.temporaryDirectory.appendingPathComponent("test.mdx")])
         view.frame = NSRect(x: 0, y: 0, width: 600, height: 620)
         let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -146,11 +129,11 @@ struct DictionaryPageTests {
         window.makeKeyAndOrderFront(nil)
         defer { view.stop(); window.close() }
         let probe = DictionaryPageProbe()
-        view.webView.navigationDelegate = probe
-        view.webView.loadHTMLString(DictionaryPage.document("<div style='width:3000px;height:6000px'>Dictionary navigation</div>"), baseURL: nil)
+        view.results[0].webView.navigationDelegate = probe
+        view.results[0].webView.loadHTMLString(DictionaryPage.document("<div style='width:3000px;height:6000px'>Dictionary navigation</div>"), baseURL: nil)
         try await waitForTestCondition("Dictionary scroll fixture loaded", dispatchAppKitEvents: true) { probe.finished }
-        try await installScrollClock(in: view.webView)
-        let height = try #require(try await view.webView.evaluateJavaScript("window.innerHeight") as? Double)
+        try await installScrollClock(in: view.results[0].webView)
+        let height = try #require(try await view.results[0].webView.evaluateJavaScript("window.innerHeight") as? Double)
 
         func send(_ key: String, type: NSEvent.EventType = .keyDown, repeat repeated: Bool = false, modifiers: NSEvent.ModifierFlags = []) throws -> Bool {
             let keyCodes: [String: UInt16] = ["j": 38, "k": 40, "h": 4, "l": 37, "d": 2, "u": 32, "f": 3, "b": 11, " ": 49, "g": 5, "G": 5]
@@ -160,7 +143,7 @@ struct DictionaryPageTests {
             return view.handleKeyEvent(event)
         }
         func settle() async throws -> [Double] {
-            try await advanceScrollClock(60, in: view.webView)
+            try await advanceScrollClock(60, in: view.results[0].webView)
         }
         func tap(_ key: String) async throws -> [Double] {
             #expect(try send(key))
@@ -200,14 +183,13 @@ struct DictionaryPageTests {
 
     @Test(.timeLimit(.minutes(1)))
     func customOriginRunsDictionaryScriptsAndStorageButBlocksRemoteRequests() async throws {
-        let handler = DictionaryResourceHandler()
-        let url = DictionaryPage.entryURL(id: UUID())
-        handler.setDocument("""
+        let handler = DictionaryResourceHandler(location: FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mdx"))
+        let url = handler.setDocument("""
             <div class="examples"><a class="sound pron-us app" href="sound://example.mp3">example</a></div>
             <div class="phonetics"><a class="sound pron-uk" href="sound://hello__gb.mp3">UK</a>
             <a class="sound pron-us" href="sound://hello__us.mp3">US</a></div>
             <script>localStorage.setItem('vellum-dictionary-test', 'works'); window.dictionaryScriptRan = true;</script>
-            """, at: url, location: URL(fileURLWithPath: "/"))
+            """, id: UUID())
         let configuration = WKWebViewConfiguration()
         configuration.setURLSchemeHandler(handler, forURLScheme: DictionaryPage.scheme)
         configuration.userContentController.addUserScript(WKUserScript(source: DictionaryPage.linkCaptureScript, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))

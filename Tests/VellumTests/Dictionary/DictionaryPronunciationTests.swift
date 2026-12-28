@@ -13,17 +13,17 @@ struct DictionaryPronunciationTests {
         defer { fixture.close() }
         #expect(AppPreferences.automaticallyPronouncesDictionary())
         #expect(AppPreferences.dictionaryPronunciationAccent() == .american)
-        fixture.view.lookup("hello")
+        fixture.page.lookup("hello")
         try await fixture.waitForPlayback(fixture.american)
         let american = try #require(fixture.view.player)
 
         UserDefaults.standard.set(AIPronunciationAccentPreference.british.rawValue, forKey: AppPreferenceKeys.dictionaryPronunciationAccent)
-        fixture.view.lookup("hello")
+        fixture.page.lookup("hello")
         #expect(!american.isPlaying)
         try await fixture.waitForPlayback(fixture.british)
         let british = try #require(fixture.view.player)
         #expect(british !== american)
-        fixture.view.dismiss()
+        fixture.page.stop()
         #expect(!british.isPlaying)
         #expect(fixture.view.player == nil)
     }
@@ -33,25 +33,25 @@ struct DictionaryPronunciationTests {
         let fixture = try DictionaryPronunciationFixture()
         defer { fixture.close() }
         UserDefaults.standard.set(false, forKey: AppPreferenceKeys.dictionaryAutoPronunciationEnabled)
-        fixture.view.lookup("hello")
+        fixture.page.lookup("hello")
         try await fixture.waitForDocumentAndPendingWork()
         #expect(fixture.view.player == nil)
 
         UserDefaults.standard.removeObject(forKey: AppPreferenceKeys.dictionaryAutoPronunciationEnabled)
-        fixture.view.lookup("british-only")
+        fixture.page.lookup("british-only")
         try await fixture.waitForDocumentAndPendingWork()
         #expect(fixture.view.player == nil)
 
-        let entryHeight = fixture.view.preferredHeight
+        let entryHeight = fixture.page.preferredHeight
         #expect(try fixture.sendPronunciationKey())
         try await waitForTestCondition("Only an explicit request shows the missing recording status", dispatchAppKitEvents: true) {
-            fixture.view.preferredHeight > entryHeight
+            fixture.page.preferredHeight > entryHeight
         }
         #expect(fixture.view.player == nil)
         UserDefaults.standard.set(AIPronunciationAccentPreference.british.rawValue, forKey: AppPreferenceKeys.dictionaryPronunciationAccent)
         #expect(try fixture.sendPronunciationKey())
         try await fixture.waitForPlayback(fixture.british)
-        #expect(fixture.view.preferredHeight == entryHeight)
+        #expect(fixture.page.preferredHeight == entryHeight)
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -59,7 +59,7 @@ struct DictionaryPronunciationTests {
         let fixture = try DictionaryPronunciationFixture()
         defer { fixture.close() }
         UserDefaults.standard.set(false, forKey: AppPreferenceKeys.dictionaryAutoPronunciationEnabled)
-        fixture.view.lookup("hello")
+        fixture.page.lookup("hello")
         try await fixture.waitForDocumentAndPendingWork()
         #expect(fixture.view.player == nil)
 
@@ -82,7 +82,7 @@ struct DictionaryPronunciationTests {
         let fixture = try DictionaryPronunciationFixture()
         defer { fixture.close() }
         UserDefaults.standard.set(false, forKey: AppPreferenceKeys.dictionaryAutoPronunciationEnabled)
-        fixture.view.lookup("hello")
+        fixture.page.lookup("hello")
         try await fixture.waitForDocumentAndPendingWork()
 
         for modifiers in [NSEvent.ModifierFlags.shift, .command, .control, .option] {
@@ -108,18 +108,18 @@ struct DictionaryPronunciationTests {
         let fixture = try DictionaryPronunciationFixture()
         defer { fixture.close() }
         UserDefaults.standard.set(false, forKey: AppPreferenceKeys.dictionaryAutoPronunciationEnabled)
-        fixture.view.lookup("hello")
+        fixture.page.lookup("hello")
         try await fixture.waitForDocumentAndPendingWork()
         #expect(try fixture.sendPronunciationKey())
-        fixture.view.dismiss()
+        fixture.page.stop()
         _ = try await fixture.view.webView.evaluateJavaScript("null;")
         try await fixture.drainPendingWork()
         #expect(fixture.view.player == nil)
 
-        fixture.view.lookup("hello")
+        fixture.page.lookup("hello")
         try await fixture.waitForDocumentAndPendingWork()
         #expect(try fixture.sendPronunciationKey())
-        fixture.view.lookup("british-only")
+        fixture.page.lookup("british-only")
         try await fixture.waitForDocumentAndPendingWork()
         #expect(fixture.view.player == nil)
         #expect(try fixture.sendPronunciationKey())
@@ -133,15 +133,14 @@ struct DictionaryPronunciationTests {
         let fixture = try DictionaryPronunciationFixture()
         defer { fixture.close() }
         UserDefaults.standard.set(false, forKey: AppPreferenceKeys.dictionaryAutoPronunciationEnabled)
-        fixture.view.lookup("hello")
+        fixture.page.lookup("hello")
         try await fixture.waitForDocumentAndPendingWork()
 
         fixture.view.webView.evaluateJavaScript("const end = Date.now() + 500; while (Date.now() < end) {}") { _, _ in }
         #expect(try fixture.sendPronunciationKey())
         var retainedEntry = false
-        fixture.view.onLookupError = { _, retained in retainedEntry = retained }
-        UserDefaults.standard.set("/missing-vellum-pronunciation.mdx", forKey: AppPreferenceKeys.dictionaryPath)
-        fixture.view.lookup("other")
+        fixture.page.onLookupError = { _, retained in retainedEntry = retained }
+        fixture.page.lookup("other")
         try await waitForTestCondition("The failed lookup restores the entry", dispatchAppKitEvents: true) { retainedEntry }
         _ = try await fixture.view.webView.evaluateJavaScript("null;")
         try await fixture.drainPendingWork()
@@ -155,13 +154,13 @@ struct DictionaryPronunciationTests {
     func unfinishedLookupsCannotStartStalePlaybackAfterDismissalOrReplacement() async throws {
         let fixture = try DictionaryPronunciationFixture()
         defer { fixture.close() }
-        fixture.view.lookup("stale")
-        fixture.view.dismiss()
+        fixture.page.lookup("stale")
+        fixture.page.stop()
         try await fixture.drainPendingWork()
         #expect(fixture.view.player == nil)
 
-        fixture.view.lookup("stale")
-        fixture.view.lookup("hello")
+        fixture.page.lookup("stale")
+        fixture.page.lookup("hello")
         try await fixture.waitForPlayback(fixture.american)
         let headword = try await fixture.view.webView.evaluateJavaScript("document.querySelector('.headword').textContent") as? String
         #expect(headword == "hello")
@@ -175,12 +174,12 @@ struct DictionaryPronunciationTests {
         UserDefaults.standard.set(false, forKey: AppPreferenceKeys.dictionaryAutoPronunciationEnabled)
         let probe = DictionaryNavigationProbe(view: fixture.view)
         fixture.view.webView.navigationDelegate = probe
-        fixture.view.lookup("hello")
+        fixture.page.lookup("hello")
         try await waitForTestCondition("Dictionary navigation finished", dispatchAppKitEvents: true) { probe.finished }
-        try await waitForTestCondition("Dictionary page is ready for interaction", dispatchAppKitEvents: true) { !fixture.view.isLoading }
+        try await waitForTestCondition("Dictionary page is ready for interaction", dispatchAppKitEvents: true) { !fixture.page.isLoading }
         var restartedLookup = false
         fixture.view.onLinkedWord = { _, _, _ in restartedLookup = true }
-        fixture.view.dismiss()
+        fixture.page.stop()
 
         _ = try await fixture.view.webView.evaluateJavaScript("location.href='\(link)';null;")
         try await waitForTestCondition("Dismissed page navigation reached the real policy delegate", dispatchAppKitEvents: true) { !probe.decidedLinks.isEmpty }
@@ -197,9 +196,9 @@ struct DictionaryPronunciationTests {
         UserDefaults.standard.set(false, forKey: AppPreferenceKeys.dictionaryAutoPronunciationEnabled)
         let probe = DictionaryNavigationProbe(view: fixture.view)
         fixture.view.webView.navigationDelegate = probe
-        fixture.view.lookup("hello")
+        fixture.page.lookup("hello")
         try await waitForTestCondition("Dictionary navigation finished", dispatchAppKitEvents: true) { probe.finished }
-        try await waitForTestCondition("Dictionary page is ready for interaction", dispatchAppKitEvents: true) { !fixture.view.isLoading }
+        try await waitForTestCondition("Dictionary page is ready for interaction", dispatchAppKitEvents: true) { !fixture.page.isLoading }
         #expect(fixture.view.player == nil)
 
         _ = try await fixture.view.webView.evaluateJavaScript("location.href='sound://us.wav';null;")
@@ -239,9 +238,10 @@ private final class DictionaryPronunciationFixture {
     let american: Data
     let british: Data
     let stale: Data
+    let page: DictionaryResultsView
     let view: DictionaryPopoverView
     private let window: NSWindow
-    private static let preferenceKeys = [AppPreferenceKeys.dictionaryPath, AppPreferenceKeys.dictionaryAutoPronunciationEnabled,
+    private static let preferenceKeys = [AppPreferenceKeys.dictionaryAutoPronunciationEnabled,
                                          AppPreferenceKeys.dictionaryPronunciationAccent]
     private let previousPreferences: [Any?]
 
@@ -258,25 +258,26 @@ private final class DictionaryPronunciationFixture {
         let both = "<a class='sound pron-us' href='sound://us.wav'>US</a><a class='sound pron-uk' href='sound://uk.wav'>UK</a>"
         let britishOnly = "<a class='sound pron-uk' href='sound://uk.wav'>UK</a>"
         let old = "<a class='sound pron-us' href='sound://stale.wav'>US</a>"
-        let entries = [("british-only", britishOnly), ("hello", both), ("stale", old)].map { word, links in
+        var entries = [("british-only", britishOnly), ("hello", both), ("stale", old)].map { word, links in
             (word, Data("<h1 class='headword'>\(word)</h1><div class='examples'><a class='sound pron-us app' href='sound://stale.wav'>Example</a></div><div class='phonetics'>\(links)</div>".utf8))
         }
+        entries.insert(("other", Data("@@@LINK=other".utf8)), at: 2)
         let mdx = directory.appendingPathComponent("fixture.mdx")
         try MDictFixture(entries: entries).data.write(to: mdx)
         try MDictFixture(entries: [("\\stale.wav", stale), ("\\uk.wav", british), ("\\us.wav", american)], resource: true)
             .data.write(to: directory.appendingPathComponent("fixture.mdd"))
         let defaults = UserDefaults.standard
         previousPreferences = Self.preferenceKeys.map { defaults.object(forKey: $0) }
-        defaults.set(mdx.path, forKey: AppPreferenceKeys.dictionaryPath)
         defaults.removeObject(forKey: AppPreferenceKeys.dictionaryAutoPronunciationEnabled)
         defaults.removeObject(forKey: AppPreferenceKeys.dictionaryPronunciationAccent)
-        let view = DictionaryPopoverView()
-        self.view = view
-        view.frame = NSRect(x: 0, y: 0, width: 600, height: 620)
-        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        let page = DictionaryResultsView(locations: [mdx])
+        self.page = page
+        view = page.results[0]
+        page.frame = NSRect(x: 0, y: 0, width: 600, height: 620)
+        let window = NSWindow(contentRect: page.frame, styleMask: [.titled], backing: .buffered, defer: false)
         self.window = window
         window.isReleasedWhenClosed = false
-        window.contentView = view
+        window.contentView = page
         window.makeKeyAndOrderFront(nil)
     }
 
@@ -284,7 +285,7 @@ private final class DictionaryPronunciationFixture {
         let event = try #require(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers, timestamp: 0,
                                                 windowNumber: window.windowNumber, context: nil, characters: "p",
                                                 charactersIgnoringModifiers: "p", isARepeat: repeated, keyCode: 35))
-        return view.handleKeyEvent(event)
+        return page.handleKeyEvent(event)
     }
 
     func waitForPlayback(_ data: Data, replacing previous: AVAudioPlayer? = nil) async throws {
@@ -294,7 +295,7 @@ private final class DictionaryPronunciationFixture {
     }
 
     func waitForDocumentAndPendingWork() async throws {
-        try await waitForTestCondition("Dictionary pronunciation page loaded", dispatchAppKitEvents: true) { !view.isLoading }
+        try await waitForTestCondition("Dictionary pronunciation page loaded", dispatchAppKitEvents: true) { !page.isLoading }
         _ = try await view.webView.evaluateJavaScript("null;")
         try await drainPendingWork()
     }
@@ -306,7 +307,7 @@ private final class DictionaryPronunciationFixture {
     }
 
     func close() {
-        view.stop()
+        page.stop()
         window.contentView = nil
         window.close()
         let defaults = UserDefaults.standard

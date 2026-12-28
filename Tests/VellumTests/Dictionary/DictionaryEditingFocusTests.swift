@@ -24,7 +24,7 @@ struct DictionaryEditingFocusTests {
             let deadline = ContinuousClock.now.advanced(by: .seconds(5))
             var value: String?
             repeat {
-                let text = try await view.webView.evaluateJavaScript("document.getElementById('\(field)').value ?? document.getElementById('\(field)').textContent") as? String
+                let text = try await view.results[0].webView.evaluateJavaScript("document.getElementById('\(field)').value ?? document.getElementById('\(field)').textContent") as? String
                 value = text?.replacingOccurrences(of: "\u{00a0}", with: " ")
                 if value == "kind p" { break }
                 await nextTestMainQueueTurn()
@@ -64,9 +64,9 @@ struct DictionaryEditingFocusTests {
         }
     }
 
-    private func focus(_ field: String, in view: DictionaryPopoverView, barrier: DictionaryEditingBarrier) async throws {
+    private func focus(_ field: String, in view: DictionaryResultsView, barrier: DictionaryEditingBarrier) async throws {
         let previous = barrier.count
-        _ = try await view.webView.evaluateJavaScript("document.getElementById('\(field)').focus();window.webkit.messageHandlers.dictionaryEditingTest.postMessage(null);null;", in: nil, contentWorld: .defaultClient)
+        _ = try await view.results[0].webView.evaluateJavaScript("document.getElementById('\(field)').focus();window.webkit.messageHandlers.dictionaryEditingTest.postMessage(null);null;", in: nil, contentWorld: .defaultClient)
         try await waitForTestCondition("Editable focus reaches the native event bridge", dispatchAppKitEvents: true) { barrier.count > previous }
     }
 
@@ -77,26 +77,16 @@ struct DictionaryEditingFocusTests {
                                             charactersIgnoringModifiers: key, isARepeat: false, keyCode: codes[key] ?? 0))
     }
 
-    private func withPopover(_ body: @MainActor (DictionaryPopoverView, NSWindow, DictionaryEditingBarrier) async throws -> Void) async throws {
+    private func withPopover(_ body: @MainActor (DictionaryResultsView, NSWindow, DictionaryEditingBarrier) async throws -> Void) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("VellumEditing-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let mdx = directory.appendingPathComponent("fixture.mdx")
         let html = "<input id='input'><textarea id='textarea'></textarea><div id='editable' contenteditable='true'></div><div id='body' tabindex='0' style='height:3000px'>Dictionary body</div>"
         try MDictFixture(entries: [("word", Data(html.utf8))]).data.write(to: mdx)
-        let defaults = UserDefaults.standard
-        let keys = [AppPreferenceKeys.dictionaryPath, AppPreferenceKeys.dictionaryAutoPronunciationEnabled]
-        let saved = keys.map { defaults.object(forKey: $0) }
-        defaults.set(mdx.path, forKey: keys[0])
-        defaults.set(false, forKey: keys[1])
-        defer {
-            for (key, value) in zip(keys, saved) {
-                if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
-            }
-        }
-        let view = DictionaryPopoverView()
+        let view = DictionaryResultsView(locations: [mdx])
         let barrier = DictionaryEditingBarrier()
-        view.webView.configuration.userContentController.add(barrier, contentWorld: .defaultClient, name: "dictionaryEditingTest")
+        view.results[0].webView.configuration.userContentController.add(barrier, contentWorld: .defaultClient, name: "dictionaryEditingTest")
         view.frame = NSRect(x: 0, y: 0, width: 600, height: 620)
         let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -105,7 +95,7 @@ struct DictionaryEditingFocusTests {
         defer { view.stop(); window.contentView = nil; window.close() }
         view.lookup("word")
         try await waitForTestCondition("Dictionary editing fixture is ready", dispatchAppKitEvents: true) { !view.isLoading }
-        window.makeFirstResponder(view.webView)
+        window.makeFirstResponder(view.results[0].webView)
         try await body(view, window, barrier)
     }
 }

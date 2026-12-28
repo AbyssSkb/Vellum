@@ -1,49 +1,25 @@
 @preconcurrency import AppKit
 import SwiftUI
 
-@MainActor
-protocol DictionaryLookupPage: NSView {
-    var preferredHeight: CGFloat { get }
-    var isEditingContent: Bool { get }
-    var isLoading: Bool { get }
-    var hasPresentedEntry: Bool { get }
-    var webViewCount: Int { get }
-    var failureMessage: ToastMessage? { get }
-    var allowsEntryActions: Bool { get set }
-    var onBack: (() -> Void)? { get set }
-    var onDismiss: (() -> Void)? { get set }
-    var onLookupMiss: ((String) -> Void)? { get set }
-    var onLookupError: ((ToastMessage, Bool) -> Void)? { get set }
-    var onPreferredHeightChange: ((CGFloat) -> Void)? { get set }
-    var onLoadingChange: ((Bool) -> Void)? { get set }
-    var onLinkedWord: ((String, String?, URL?) -> Void)? { get set }
-    func lookup(_ word: String, anchor: String?, source: URL?)
-    func handleKeyEvent(_ event: NSEvent) -> Bool
-    func stopPlaybackAndScrolling()
-    func stop()
-}
-
 /// Stage linked pages in the window so WebKit can paint them, without resizing or
 /// navigating the entry under the cursor. Detached history keeps the live document,
 /// including its form values, scroll position, and (for lists) outer scroll view.
 @MainActor
 final class DictionaryLookupTrail: NSView {
-    private(set) var current: any DictionaryLookupPage
-    private var pending: (any DictionaryLookupPage)?
-    private var history: [any DictionaryLookupPage] = []
-    private let makePage: () -> any DictionaryLookupPage
+    private(set) var current: DictionaryResultsView
+    private var pending: DictionaryResultsView?
+    private var history: [DictionaryResultsView] = []
     private var ownsBackKey = false
     var onDismiss: (() -> Void)?
     var onFailure: ((ToastMessage, Bool) -> Void)?
     var onPreferredHeightChange: ((CGFloat) -> Void)?
     var onLoadingChange: ((Bool) -> Void)?
 
-    init(page: any DictionaryLookupPage, makePage: @escaping () -> any DictionaryLookupPage) {
-        self.current = page
-        self.makePage = makePage
+    init(locations: [URL], reusable: DictionaryPopoverView? = nil) {
+        current = DictionaryResultsView(locations: locations, reusable: reusable)
         super.init(frame: .zero)
-        connect(page)
-        mount(page)
+        connect(current)
+        mount(current)
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -53,12 +29,10 @@ final class DictionaryLookupTrail: NSView {
         cancelPending()
         clearHistory()
         current.onBack = nil
-        current.lookup(word, anchor: nil, source: nil)
+        current.lookup(word)
     }
 
-    private func connect(_ page: any DictionaryLookupPage) {
-        page.allowsEntryActions = true
-        page.onBack = nil
+    private func connect(_ page: DictionaryResultsView) {
         page.onDismiss = { [weak self, weak page] in
             guard let self, self.current === page else { return }
             self.onDismiss?()
@@ -78,10 +52,10 @@ final class DictionaryLookupTrail: NSView {
                     self.pending = nil
                     self.history.append(self.current)
                     // Bound retained WebKit pages, but always allow one step back.
-                    var cost = self.history.reduce(0) { $0 + $1.webViewCount }
+                    var cost = self.history.reduce(0) { $0 + $1.results.count }
                     while self.history.count > 1 && cost > 8 {
                         let evicted = self.history.removeFirst()
-                        cost -= evicted.webViewCount
+                        cost -= evicted.results.count
                         evicted.stop()
                     }
                     self.reveal(page)
@@ -92,18 +66,13 @@ final class DictionaryLookupTrail: NSView {
                 self.onLoadingChange?(loading)
             }
         }
-        page.onLookupMiss = { [weak self, weak page] word in
-            guard let page else { return }
-            let message = ToastMessage(AppUILanguage.saved().text(.dictionaryNotFound(word)), kind: .warning)
-            self?.failed(page, message: message, retained: false)
-        }
         page.onLookupError = { [weak self, weak page] message, retained in
             guard let page else { return }
             self?.failed(page, message: message, retained: retained)
         }
     }
 
-    private func failed(_ page: any DictionaryLookupPage, message: ToastMessage, retained: Bool) {
+    private func failed(_ page: DictionaryResultsView, message: ToastMessage, retained: Bool) {
         if pending === page {
             cancelPending()
             onFailure?(message, true)
@@ -112,26 +81,26 @@ final class DictionaryLookupTrail: NSView {
         }
     }
 
-    private func follow(_ word: String, anchor: String?, location: URL?) {
+    private func follow(_ word: String, anchor: String?, location: URL) {
         cancelPending()
         current.stopPlaybackAndScrolling()
-        let page = makePage()
+        let page = DictionaryResultsView(locations: current.locations)
         pending = page
         connect(page)
         page.allowsEntryActions = false
         page.alphaValue = 0
         page.setAccessibilityHidden(true)
         mount(page, below: current)
-        page.lookup(word, anchor: anchor, source: location)
+        page.lookup(word, anchor: anchor.map { (location, $0) })
     }
 
-    private func mount(_ page: any DictionaryLookupPage, below other: NSView? = nil) {
+    private func mount(_ page: DictionaryResultsView, below other: NSView? = nil) {
         page.frame = bounds
         page.autoresizingMask = [.width, .height]
         addSubview(page, positioned: other == nil ? .above : .below, relativeTo: other)
     }
 
-    private func reveal(_ page: any DictionaryLookupPage) {
+    private func reveal(_ page: DictionaryResultsView) {
         if let responder = window?.firstResponder as? NSView, responder.isDescendant(of: current) {
             window?.makeFirstResponder(self)
         }

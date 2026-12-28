@@ -9,7 +9,7 @@ struct PDFDictionaryInteractionTests {
     @Test
     func multipleDictionariesShowInOrderAndEscapeReturnsFocus() async throws {
         try await withReader { window, view, _ in
-            let first = try #require(AppPreferences.dictionaryLocation())
+            let first = try #require(AppPreferences.dictionaryLocations().first)
             let second = FileManager.default.temporaryDirectory.appendingPathComponent("VellumDictionarySecond-\(UUID().uuidString).mdx")
             try MDictFixture(entries: [("hello", Data("<p id='definition'>Second definition</p>".utf8))]).data.write(to: second)
             defer { try? FileManager.default.removeItem(at: second) }
@@ -32,7 +32,7 @@ struct PDFDictionaryInteractionTests {
     @Test
     func changedDictionaryOrderDoesNotReuseThePreviousResultList() async throws {
         try await withReader { _, view, _ in
-            let first = try #require(AppPreferences.dictionaryLocation())
+            let first = try #require(AppPreferences.dictionaryLocations().first)
             let second = FileManager.default.temporaryDirectory.appendingPathComponent("VellumDictionarySecond-\(UUID().uuidString).mdx")
             try MDictFixture(entries: [("hello", Data("<p>Second definition</p>".utf8))]).data.write(to: second)
             defer { try? FileManager.default.removeItem(at: second) }
@@ -60,7 +60,7 @@ struct PDFDictionaryInteractionTests {
             defer { try? FileManager.default.removeItem(at: directory) }
             let mdx = directory.appendingPathComponent("fixture.mdx")
             try MDictFixture(entries: [("world", Data("<p id='definition'>Chosen word definition</p>".utf8))]).data.write(to: mdx)
-            UserDefaults.standard.set(mdx.path, forKey: AppPreferenceKeys.dictionaryPath)
+            AppPreferences.setDictionaryLocations([mdx])
             view.clearTextSelectionForVimNavigation()
             let keyboard = KeyboardController(installsKeyMonitor: false)
             let delegate = DictionaryKeyboardDelegate(reader: view)
@@ -71,7 +71,7 @@ struct PDFDictionaryInteractionTests {
             #expect(keyboard.routeKeyEvent(start))
             #expect(try keyboard.routeKeyEvent(keyEvent("K", in: window, type: .keyUp)))
             #expect(view.isWordJumpActive)
-            #expect(view.dictionaryPopover == nil)
+            #expect(view.dictionaryResults == nil)
             #expect(view.overlays.dictionaryAccessTask == nil)
             #expect(try keyboard.routeKeyEvent(keyEvent("w", in: window)))
             #expect(try keyboard.routeKeyEvent(keyEvent("\r", in: window)))
@@ -79,19 +79,19 @@ struct PDFDictionaryInteractionTests {
             #expect(!view.isWordJumpActive)
             #expect(view.currentSelection?.string == "world")
             try await waitForDictionary(in: view)
-            let popover = try #require(view.dictionaryPopover)
+            let popover = try #require(view.dictionaryResults)
             #expect(window.firstResponder === view.overlays.dictionaryOverlay)
             #expect(try !view.handleWordJumpKey(keyEvent("\r", in: window)))
-            #expect(view.dictionaryPopover === popover)
+            #expect(view.dictionaryResults === popover)
             try await waitForTestCondition("The chosen word loads its local definition", dispatchAppKitEvents: true) { !popover.isLoading }
-            #expect(try await popover.webView.evaluateJavaScript("document.getElementById('definition')?.textContent") as? String == "Chosen word definition")
+            #expect(try await popover.results[0].webView.evaluateJavaScript("document.getElementById('definition')?.textContent") as? String == "Chosen word definition")
         }
     }
 
     @Test(arguments: [false, true])
     func unconfiguredDictionaryKeyShowsAToastWithoutStartingASelectionOrPopover(hasSelection: Bool) async throws {
         try await withReader { window, view, _ in
-            UserDefaults.standard.removeObject(forKey: AppPreferenceKeys.dictionaryPath)
+            AppPreferences.setDictionaryLocations([])
             if !hasSelection { view.clearTextSelectionForVimNavigation() }
             let keyboard = KeyboardController(installsKeyMonitor: false)
             let delegate = DictionaryKeyboardDelegate(reader: view)
@@ -106,7 +106,7 @@ struct PDFDictionaryInteractionTests {
             #expect(currentToast(in: window)?.kind == .warning)
             #expect(!view.isWordJumpActive)
             #expect(!view.isDictionaryInteractionActive)
-            #expect(view.dictionaryPopover == nil)
+            #expect(view.dictionaryResults == nil)
             #expect(view.overlays.dictionaryAccessTask == nil)
             #expect(view.currentSelection == nil)
             #expect(window.firstResponder === view)
@@ -122,9 +122,9 @@ struct PDFDictionaryInteractionTests {
             let pendingAccess = view.overlays.dictionaryAccessTask
             #expect(interaction != "wordSelection" || view.isWordJumpActive)
             #expect(interaction != "access" || pendingAccess != nil)
-            #expect(interaction != "popover" || view.dictionaryPopover != nil)
+            #expect(interaction != "popover" || view.dictionaryResults != nil)
 
-            UserDefaults.standard.removeObject(forKey: AppPreferenceKeys.dictionaryPath)
+            AppPreferences.setDictionaryLocations([])
             view.vimLookupDictionary()
             await pendingAccess?.value
             await nextTestMainQueueTurn()
@@ -133,7 +133,7 @@ struct PDFDictionaryInteractionTests {
             #expect(currentToast(in: window)?.kind == .warning)
             #expect(!view.isWordJumpActive)
             #expect(!view.isDictionaryInteractionActive)
-            #expect(view.dictionaryPopover == nil)
+            #expect(view.dictionaryResults == nil)
             #expect(view.overlays.dictionaryAccessTask == nil)
             #expect(view.overlays.dictionaryAccessCompletion == nil)
             #expect(view.overlays.dictionaryLifecycleObservers.isEmpty)
@@ -150,7 +150,7 @@ struct PDFDictionaryInteractionTests {
             defer { try? FileManager.default.removeItem(at: directory) }
             let mdx = directory.appendingPathComponent("fixture.mdx")
             try MDictFixture(entries: [("another", Data("<p>Another definition</p>".utf8))]).data.write(to: mdx)
-            UserDefaults.standard.set(mdx.path, forKey: AppPreferenceKeys.dictionaryPath)
+            AppPreferences.setDictionaryLocations([mdx])
             if selectWithDictionaryKey { view.clearTextSelectionForVimNavigation() }
             let keyboard = KeyboardController(installsKeyMonitor: false)
             let delegate = DictionaryKeyboardDelegate(reader: view)
@@ -171,7 +171,7 @@ struct PDFDictionaryInteractionTests {
 
             #expect(!view.isWordJumpActive)
             #expect(!view.isDictionaryInteractionActive)
-            #expect(view.dictionaryPopover == nil)
+            #expect(view.dictionaryResults == nil)
             #expect(view.overlays.dictionaryOverlay == nil)
             #expect(view.overlays.dictionaryAccessTask == nil)
             #expect(view.overlays.dictionaryLifecycleObservers.isEmpty)
@@ -189,7 +189,7 @@ struct PDFDictionaryInteractionTests {
             let path = FileManager.default.temporaryDirectory.appendingPathComponent("VellumInvalid-\(UUID().uuidString).mdx")
             defer { try? FileManager.default.removeItem(at: path) }
             if damaged { try Data("not a dictionary".utf8).write(to: path) }
-            UserDefaults.standard.set(path.path, forKey: AppPreferenceKeys.dictionaryPath)
+            AppPreferences.setDictionaryLocations([path])
             view.vimLookupDictionary()
             let message = AppUILanguage.saved().text(damaged ? .dictionaryDamaged : .dictionaryFileUnavailable)
             try await waitForTestCondition("The unreadable dictionary reports its error", dispatchAppKitEvents: true) {
@@ -197,7 +197,7 @@ struct PDFDictionaryInteractionTests {
             }
             #expect(currentToast(in: window)?.kind == .error)
             #expect(!view.isDictionaryInteractionActive)
-            #expect(view.dictionaryPopover == nil)
+            #expect(view.dictionaryResults == nil)
             #expect(view.currentSelection == nil)
             #expect(window.firstResponder === view)
         }
@@ -206,24 +206,26 @@ struct PDFDictionaryInteractionTests {
     @Test(arguments: [false, true])
     func failingEntryLookupKeepsThePreviousEntry(cancel: Bool) async throws {
         try await withReader { window, view, _ in
-            let location = try #require(AppPreferences.dictionaryLocation())
+            let location = try #require(AppPreferences.dictionaryLocations().first)
             let resource = location.deletingLastPathComponent().appendingPathComponent("VellumResource-\(UUID().uuidString).css")
             try Data("original-resource".utf8).write(to: resource)
             defer { try? FileManager.default.removeItem(at: resource) }
             view.vimLookupDictionary()
             try await waitForDictionary(in: view)
-            let popover = try #require(view.dictionaryPopover)
+            let popover = try #require(view.dictionaryResults)
             try await waitForTestCondition("The entry is ready", dispatchAppKitEvents: true) { !popover.isLoading }
-            let originalURL = try #require(popover.webView.url)
+            let originalURL = try #require(popover.results[0].webView.url)
             if !cancel {
-                _ = try await popover.webView.evaluateJavaScript("document.getElementById('entry-field').focus()")
+                _ = try await popover.results[0].webView.evaluateJavaScript("document.getElementById('entry-field').focus()")
                 let key = try keyEvent("j", in: window)
                 try await waitForTestCondition("The dictionary input has editing focus", dispatchAppKitEvents: true) {
                     !popover.handleKeyEvent(key)
                 }
             }
 
-            UserDefaults.standard.set("/nonexistent-vellum-dictionary-test.mdx", forKey: AppPreferenceKeys.dictionaryPath)
+            let originalFile = try Data(contentsOf: location)
+            await DictionaryStore.shared.discardCachedArchive(at: location)
+            try FileManager.default.removeItem(at: location)
             popover.lookup("another")
             if cancel {
                 view.dismissDictionaryPopover()
@@ -236,21 +238,22 @@ struct PDFDictionaryInteractionTests {
                     currentToast(in: window)?.message == AppUILanguage.saved().text(.dictionaryFileUnavailable)
                 }
                 #expect(currentToast(in: window)?.kind == .error)
-                #expect(view.dictionaryPopover === popover)
+                #expect(view.dictionaryResults === popover)
                 #expect(view.isDictionaryInteractionActive)
                 #expect(!popover.isLoading)
-                #expect(popover.webView.url == originalURL)
-                #expect(popover.location == location)
+                #expect(popover.results[0].webView.url == originalURL)
+                #expect(popover.results[0].location == location)
                 #expect(view.overlays.dictionaryOverlay?.alphaValue == 1)
-                let text = try await popover.webView.evaluateJavaScript("document.body.textContent") as? String
+                let text = try await popover.results[0].webView.evaluateJavaScript("document.body.textContent") as? String
                 #expect(text?.contains("Definition") == true)
-                let resourceText = try await popover.webView.callAsyncJavaScript(
+                try originalFile.write(to: location)
+                let resourceText = try await popover.results[0].webView.callAsyncJavaScript(
                     "return await (await fetch(path)).text()", arguments: ["path": "/\(resource.lastPathComponent)"],
                     in: nil, contentWorld: .page
                 ) as? String
                 #expect(resourceText == "original-resource")
                 #expect(try !popover.handleKeyEvent(keyEvent("j", in: window)))
-                _ = try await popover.webView.evaluateJavaScript("document.getElementById('entry-field').blur()")
+                _ = try await popover.results[0].webView.evaluateJavaScript("document.getElementById('entry-field').blur()")
                 let key = try keyEvent("j", in: window)
                 try await waitForTestCondition("Leaving the restored input restores navigation", dispatchAppKitEvents: true) {
                     popover.handleKeyEvent(key)
@@ -262,20 +265,19 @@ struct PDFDictionaryInteractionTests {
     @Test
     func supersededDictionaryFailureDoesNotShowAToast() async throws {
         try await withReader { window, view, _ in
-            let location = try #require(AppPreferences.dictionaryLocation())
+            let location = try #require(AppPreferences.dictionaryLocations().first)
+            try MDictFixture(entries: [("another", Data("@@@LINK=another".utf8)), ("hello", Data("Definition".utf8))]).data.write(to: location)
             view.vimLookupDictionary()
             try await waitForDictionary(in: view)
-            let popover = try #require(view.dictionaryPopover)
+            let popover = try #require(view.dictionaryResults)
             try await waitForTestCondition("The entry is ready", dispatchAppKitEvents: true) { !popover.isLoading }
-            UserDefaults.standard.set("/nonexistent-vellum-dictionary-test.mdx", forKey: AppPreferenceKeys.dictionaryPath)
             popover.lookup("another")
-            UserDefaults.standard.set(location.path, forKey: AppPreferenceKeys.dictionaryPath)
             popover.lookup("hello")
             try await waitForTestCondition("The replacement entry is ready", dispatchAppKitEvents: true) { !popover.isLoading }
             await DictionaryStore.shared.forgetAllDictionaries()
             await nextTestMainQueueTurn()
             #expect(currentToast(in: window) == nil)
-            #expect(view.dictionaryPopover === popover)
+            #expect(view.dictionaryResults === popover)
             #expect(view.isDictionaryInteractionActive)
         }
     }
@@ -288,10 +290,10 @@ struct PDFDictionaryInteractionTests {
             defer { try? FileManager.default.removeItem(at: directory) }
             let mdx = directory.appendingPathComponent("fixture.mdx")
             try MDictFixture(entries: [("hello", Data("<p>Definition</p>".utf8))]).data.write(to: mdx)
-            UserDefaults.standard.set(mdx.path, forKey: AppPreferenceKeys.dictionaryPath)
+            AppPreferences.setDictionaryLocations([mdx])
             view.vimLookupDictionary()
             try await waitForDictionary(in: view)
-            let popover = try #require(view.dictionaryPopover)
+            let popover = try #require(view.dictionaryResults)
             try await waitForTestCondition("The entry loads before testing cancellation", dispatchAppKitEvents: true) { !popover.isLoading }
             let selectedText = view.currentSelection?.string
 
@@ -313,7 +315,7 @@ struct PDFDictionaryInteractionTests {
 
             #expect(currentToast(in: window) == nil)
             #expect(!view.isDictionaryInteractionActive)
-            #expect(view.dictionaryPopover == nil)
+            #expect(view.dictionaryResults == nil)
             #expect(view.overlays.dictionaryLifecycleObservers.isEmpty)
             if cancellation != "document" { #expect(view.currentSelection?.string == selectedText) }
         }
@@ -348,7 +350,7 @@ struct PDFDictionaryInteractionTests {
             #expect(view.currentSelection?.string == "world")
             #expect(!view.isWordJumpActive)
             #expect(view.overlays.dictionaryAccessTask == nil)
-            #expect(view.dictionaryPopover == nil)
+            #expect(view.dictionaryResults == nil)
         }
     }
 
@@ -412,12 +414,12 @@ struct PDFDictionaryInteractionTests {
         try await withReader { _, view, _ in
             view.vimLookupDictionary()
             try await waitForDictionary(in: view)
-            let first = try #require(view.dictionaryPopover)
+            let first = try #require(view.dictionaryResults?.results.first)
             view.dismissDictionaryPopover(restoreFocus: restoreFocus)
             #expect(!view.isDictionaryInteractionActive)
             view.vimLookupDictionary()
             try await waitForDictionary(in: view)
-            #expect(view.dictionaryPopover === first)
+            #expect(view.dictionaryResults?.results.first === first)
         }
     }
 
@@ -426,15 +428,21 @@ struct PDFDictionaryInteractionTests {
         try await withReader { _, view, _ in
             view.vimLookupDictionary()
             try await waitForDictionary(in: view)
-            let first = try #require(view.dictionaryPopover)
-            first.dismiss()
+            let first = try #require(view.dictionaryResults?.results.first)
+            view.dismissDictionaryPopover()
             let another = FileManager.default.temporaryDirectory.appendingPathComponent("VellumAnother-\(UUID().uuidString).mdx")
             defer { try? FileManager.default.removeItem(at: another) }
             try MDictFixture(entries: [("hello", Data("<p>Another definition</p>".utf8))]).data.write(to: another)
-            UserDefaults.standard.set(another.path, forKey: AppPreferenceKeys.dictionaryPath)
+            AppPreferences.setDictionaryLocations([another])
             view.vimLookupDictionary()
             try await waitForDictionary(in: view)
-            #expect(view.dictionaryPopover !== first)
+            let replacement = try #require(view.dictionaryResults?.results.first)
+            #expect(replacement !== first)
+            try await waitForTestCondition("The replacement dictionary is ready", dispatchAppKitEvents: true) {
+                replacement.hasPresentedEntry
+            }
+            #expect(replacement.webView.url?.host == DictionaryPage.originHost(for: another))
+            #expect(replacement.webView.url?.host != DictionaryPage.originHost(for: first.location))
         }
     }
 
@@ -446,17 +454,17 @@ struct PDFDictionaryInteractionTests {
             defer { try? FileManager.default.removeItem(at: directory) }
             let mdx = directory.appendingPathComponent("fixture.mdx")
             try MDictFixture(entries: [("hello", Data("<div style='height:1200px'>Definition <a id='missing' href='entry://missing'>Missing entry</a></div>".utf8))]).data.write(to: mdx)
-            UserDefaults.standard.set(mdx.path, forKey: AppPreferenceKeys.dictionaryPath)
+            AppPreferences.setDictionaryLocations([mdx])
 
             view.vimLookupDictionary()
             try await waitForDictionary(in: view)
-            let popover = try #require(view.dictionaryPopover)
+            let popover = try #require(view.dictionaryResults)
             let overlay = try #require(view.overlays.dictionaryOverlay)
             var viewportHeightWhenRevealed: CGFloat?
             let onLoadingChange = popover.onLoadingChange
             popover.onLoadingChange = { [weak popover] loading in
                 onLoadingChange?(loading)
-                if !loading { viewportHeightWhenRevealed = popover?.webView.bounds.height }
+                if !loading { viewportHeightWhenRevealed = popover?.results.first?.webView.bounds.height }
             }
             #expect(popover.isLoading)
             #expect(!overlay.isHidden)
@@ -473,22 +481,22 @@ struct PDFDictionaryInteractionTests {
             #expect(overlay.alphaValue == 1)
             #expect(overlay.frame.height > 300)
 
-            let originalURL = popover.webView.url
+            let originalURL = popover.results[0].webView.url
             let selection = view.currentSelection?.string
             let originalFrame = overlay.frame
-            let position = try #require(try await popover.webView.evaluateJavaScript("window.scrollTo(0, 200); window.scrollY") as? Double)
+            let position = try #require(try await popover.results[0].webView.evaluateJavaScript("window.scrollTo(0, 200); window.scrollY") as? Double)
             #expect(position > 0)
-            _ = try await popover.webView.evaluateJavaScript("document.getElementById('missing').click()")
+            _ = try await popover.results[0].webView.evaluateJavaScript("document.getElementById('missing').click()")
             try await waitForTestCondition("A missing linked entry shows a toast", dispatchAppKitEvents: true) {
                 currentToast(in: window)?.message == AppUILanguage.saved().text(.dictionaryNotFound("missing"))
             }
             #expect(currentToast(in: window)?.kind == .warning)
-            #expect(view.dictionaryPopover === popover)
+            #expect(view.dictionaryResults === popover)
             #expect(view.isDictionaryInteractionActive)
             #expect(overlay.alphaValue == 1)
             #expect(overlay.frame == originalFrame)
-            #expect(popover.webView.url == originalURL)
-            #expect(try await popover.webView.evaluateJavaScript("window.scrollY") as? Double == position)
+            #expect(popover.results[0].webView.url == originalURL)
+            #expect(try await popover.results[0].webView.evaluateJavaScript("window.scrollY") as? Double == position)
             #expect(view.currentSelection?.string == selection)
             #expect(window.firstResponder === overlay)
         }
@@ -497,7 +505,7 @@ struct PDFDictionaryInteractionTests {
     @Test(arguments: [false, true])
     func commandBracketReturnsToTheLiveEntryWithoutHijackingAnEditor(multiple: Bool) async throws {
         try await withReader { window, view, _ in
-            let location = try #require(AppPreferences.dictionaryLocation())
+            let location = try #require(AppPreferences.dictionaryLocations().first)
             let linked = "<input id='editor'><p>Linked definition</p>"
             let root = "<p><a href='entry://next'>Next</a></p><input id='editor'>"
             let data = try MDictFixture(entries: [("hello", Data(root.utf8)), ("next", Data(linked.utf8))]).data
@@ -510,7 +518,6 @@ struct PDFDictionaryInteractionTests {
             }
             view.vimLookupDictionary()
             @MainActor func visibleEntry() -> DictionaryPopoverView? {
-                if let entry = view.dictionaryPopover { return entry }
                 return view.dictionaryResults?.results.first
             }
             try await waitForTestCondition("The source entries are ready", dispatchAppKitEvents: true) {
@@ -555,7 +562,7 @@ struct PDFDictionaryInteractionTests {
             defer { try? FileManager.default.removeItem(at: directory) }
             let mdx = directory.appendingPathComponent("fixture.mdx")
             try MDictFixture(entries: [("hello", Data("<p id='definition'>First lookup definition</p>".utf8))]).data.write(to: mdx)
-            UserDefaults.standard.set(mdx.path, forKey: AppPreferenceKeys.dictionaryPath)
+            AppPreferences.setDictionaryLocations([mdx])
             UserDefaults.standard.set(DoubleClickActionPreference.dictionary.rawValue, forKey: AppPreferenceKeys.doubleClickAction)
             let bounds = try #require(view.currentSelection?.bounds(for: page))
             let point = view.convert(NSPoint(x: bounds.midX, y: bounds.midY), from: page)
@@ -567,11 +574,11 @@ struct PDFDictionaryInteractionTests {
             window.makeKeyAndOrderFront(nil)
 
             try await waitForTestCondition("The first lookup presents after permission returns focus", dispatchAppKitEvents: true) {
-                view.dictionaryPopover?.isLoading == false && view.overlays.dictionaryOverlay?.alphaValue == 1
+                view.dictionaryResults?.isLoading == false && view.overlays.dictionaryOverlay?.alphaValue == 1
             }
-            let popover = try #require(view.dictionaryPopover)
+            let popover = try #require(view.dictionaryResults)
             #expect(view.isDictionaryInteractionActive)
-            #expect(try await popover.webView.evaluateJavaScript("document.getElementById('definition')?.textContent") as? String == "First lookup definition")
+            #expect(try await popover.results[0].webView.evaluateJavaScript("document.getElementById('definition')?.textContent") as? String == "First lookup definition")
         }
     }
 
@@ -584,7 +591,7 @@ struct PDFDictionaryInteractionTests {
             defer { try? FileManager.default.removeItem(at: directory) }
             let mdx = directory.appendingPathComponent("fixture.mdx")
             try MDictFixture(entries: [("hello", Data("<p id='definition'>Permission restored definition</p>".utf8))]).data.write(to: mdx)
-            UserDefaults.standard.set(mdx.path, forKey: AppPreferenceKeys.dictionaryPath)
+            AppPreferences.setDictionaryLocations([mdx])
             UserDefaults.standard.set(DoubleClickActionPreference.dictionary.rawValue, forKey: AppPreferenceKeys.doubleClickAction)
             let bounds = try #require(view.currentSelection?.bounds(for: page))
             let point = view.convert(NSPoint(x: bounds.midX, y: bounds.midY), from: page)
@@ -594,11 +601,11 @@ struct PDFDictionaryInteractionTests {
             let pending = try #require(view.overlays.dictionaryAccessTask)
             await pending.value
             #expect(!view.isDictionaryInteractionActive)
-            #expect(view.dictionaryPopover == nil)
+            #expect(view.dictionaryResults == nil)
 
             if applicationActivationFirst {
                 NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
-                #expect(view.dictionaryPopover == nil)
+                #expect(view.dictionaryResults == nil)
             }
             window.reportedKeyWindow = true
             NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
@@ -606,10 +613,10 @@ struct PDFDictionaryInteractionTests {
                 NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
             }
             try await waitForTestCondition("The first lookup resumes when the permission prompt returns key focus", dispatchAppKitEvents: true) {
-                view.dictionaryPopover?.isLoading == false && view.overlays.dictionaryOverlay?.alphaValue == 1
+                view.dictionaryResults?.isLoading == false && view.overlays.dictionaryOverlay?.alphaValue == 1
             }
-            let popover = try #require(view.dictionaryPopover)
-            #expect(try await popover.webView.evaluateJavaScript("document.getElementById('definition')?.textContent") as? String == "Permission restored definition")
+            let popover = try #require(view.dictionaryResults)
+            #expect(try await popover.results[0].webView.evaluateJavaScript("document.getElementById('definition')?.textContent") as? String == "Permission restored definition")
         }
     }
 
@@ -618,7 +625,7 @@ struct PDFDictionaryInteractionTests {
         try await withReader { _, view, _ in
             view.vimLookupDictionary()
             try await waitForDictionary(in: view)
-            let popover = try #require(view.dictionaryPopover)
+            let popover = try #require(view.dictionaryResults)
             let overlay = try #require(view.overlays.dictionaryOverlay)
             #expect(overlay.frame.height <= 180)
             popover.onPreferredHeightChange?(300)
@@ -635,7 +642,7 @@ struct PDFDictionaryInteractionTests {
             window.contentView?.layoutSubtreeIfNeeded()
             view.vimLookupDictionary()
             try await waitForDictionary(in: view)
-            let popover = try #require(view.dictionaryPopover)
+            let popover = try #require(view.dictionaryResults)
             let overlay = try #require(view.overlays.dictionaryOverlay)
             popover.onPreferredHeightChange?(2_000)
             #expect(overlay.frame.height > 620)
@@ -650,7 +657,7 @@ struct PDFDictionaryInteractionTests {
         try await withReader { window, view, _ in
             view.vimLookupDictionary()
             try await waitForDictionary(in: view)
-            let popover = try #require(view.dictionaryPopover)
+            let popover = try #require(view.dictionaryResults)
             let overlay = try #require(view.overlays.dictionaryOverlay)
             popover.onPreferredHeightChange?(300)
             window.setContentSize(NSSize(width: 420, height: 280))
@@ -705,7 +712,7 @@ struct PDFDictionaryInteractionTests {
             #expect(view.isDictionaryInteractionActive)
             NotificationCenter.default.post(name: notification, object: window)
             #expect(!view.isDictionaryInteractionActive)
-            #expect(view.dictionaryPopover == nil)
+            #expect(view.dictionaryResults == nil)
             #expect(view.overlays.dictionaryLifecycleObservers.isEmpty)
             #expect(view.currentSelection?.string == selectedText)
         }
@@ -739,7 +746,7 @@ struct PDFDictionaryInteractionTests {
                 let text = try #require(page.string as NSString?)
                 view.setCurrentSelection(page.selection(for: text.range(of: "world")), animate: false)
             case "dictionary":
-                UserDefaults.standard.set("/another-dictionary-test.mdx", forKey: AppPreferenceKeys.dictionaryPath)
+                AppPreferences.setDictionaryLocations([URL(fileURLWithPath: "/another-dictionary-test.mdx")])
             case "hide":
                 window.orderOut(nil)
             case "minimize":
@@ -762,7 +769,7 @@ struct PDFDictionaryInteractionTests {
             #expect(view.overlays.dictionaryAccessTask == nil)
             #expect(view.overlays.dictionaryAccessCompletion == nil)
             #expect(!view.isDictionaryInteractionActive)
-            #expect(view.dictionaryPopover == nil)
+            #expect(view.dictionaryResults == nil)
             #expect(currentToast(in: window) == nil)
         }
     }
@@ -811,7 +818,7 @@ struct PDFDictionaryInteractionTests {
                 !view.isMouseSelectingText
             }
             let openedDictionary = view.isDictionaryInteractionActive
-            let retainedPopover = view.dictionaryPopover != nil
+            let retainedPopover = view.dictionaryResults != nil
             #expect(!openedDictionary)
             #expect(!retainedPopover)
         }
@@ -825,7 +832,7 @@ struct PDFDictionaryInteractionTests {
             Self.didFinishLaunching = true
         }
         let defaults = UserDefaults.standard
-        let keys = [AppPreferenceKeys.dictionaryPath, AppPreferenceKeys.dictionaryPaths, AppPreferenceKeys.dictionaryAutoPronunciationEnabled,
+        let keys = [AppPreferenceKeys.dictionaryPaths, AppPreferenceKeys.dictionaryAutoPronunciationEnabled,
                     AppPreferenceKeys.doubleClickAction]
         let previous = keys.map { defaults.object(forKey: $0) }
         defer {
@@ -836,8 +843,7 @@ struct PDFDictionaryInteractionTests {
         let dictionary = FileManager.default.temporaryDirectory.appendingPathComponent("VellumDictionaryReader-\(UUID().uuidString).mdx")
         try MDictFixture(entries: [("hello", Data("<p>Definition</p><input id='entry-field'>".utf8))]).data.write(to: dictionary)
         defer { try? FileManager.default.removeItem(at: dictionary) }
-        defaults.set(dictionary.path, forKey: AppPreferenceKeys.dictionaryPath)
-        defaults.removeObject(forKey: AppPreferenceKeys.dictionaryPaths)
+        AppPreferences.setDictionaryLocations([dictionary])
         defaults.set(false, forKey: AppPreferenceKeys.dictionaryAutoPronunciationEnabled)
         let document = try makeTextPDF(pages: [[("hello world", NSPoint(x: 72, y: 720))]])
         let page = try #require(document.page(at: 0))
@@ -879,7 +885,7 @@ struct PDFDictionaryInteractionTests {
 
     private func waitForDictionary(in view: VellumPDFView) async throws {
         try await waitForTestCondition("The dictionary popover is created", dispatchAppKitEvents: true) {
-            view.dictionaryPopover != nil
+            view.dictionaryResults != nil
         }
     }
 
@@ -893,6 +899,10 @@ private final class DictionaryKeyboardDelegate: KeyboardControllerDelegate {
     let reader: VellumPDFView
     var activeReaderController: ReaderController? { reader }
     var readerWindow: NSWindow? { reader.window }
+    var hasBlockingReaderPresentation: Bool { reader.appState?.hasBlockingReaderPresentation ?? false }
+
+    func switchReadingFocus() { reader.appState?.switchReadingFocus() }
+    func focusReaderContent() { reader.focus() }
 
     init(reader: VellumPDFView) { self.reader = reader }
 

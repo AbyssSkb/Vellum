@@ -8,8 +8,7 @@ import Testing
 struct DictionaryMultiLookupTests {
     @Test(.timeLimit(.minutes(1)))
     func reportsMissingPronunciationAcrossAllResults() async throws {
-        try await withDictionaries { view, _, first, second, _, _ in
-            AppPreferences.setDictionaryLocations([first, second])
+        try await withDictionaries { view, _, _, _, _ in
             view.lookup("hello")
             try await waitForTestCondition("Dictionary entries finish loading", timeout: .seconds(20), dispatchAppKitEvents: true) {
                 !view.isLoading && view.results.count == 2
@@ -25,8 +24,7 @@ struct DictionaryMultiLookupTests {
 
     @Test(.timeLimit(.minutes(1)))
     func horizontalKeysScrollTheVisibleResult() async throws {
-        try await withDictionaries { view, _, first, second, _, _ in
-            AppPreferences.setDictionaryLocations([first, second])
+        try await withDictionaries { view, _, _, _, _ in
             view.lookup("tall")
             try await waitForTestCondition("Wide entries finish loading", timeout: .seconds(20), dispatchAppKitEvents: true) {
                 !view.isLoading && view.results.count == 2
@@ -56,8 +54,7 @@ struct DictionaryMultiLookupTests {
 
     @Test(.timeLimit(.minutes(1)))
     func horizontalHoldEndsWhenAnotherResultStartsEditing() async throws {
-        try await withDictionaries { view, _, first, second, _, _ in
-            AppPreferences.setDictionaryLocations([first, second])
+        try await withDictionaries { view, _, _, _, _ in
             view.lookup("tall")
             try await waitForTestCondition("Wide entries finish loading", timeout: .seconds(20), dispatchAppKitEvents: true) {
                 !view.isLoading && view.results.count == 2
@@ -81,8 +78,7 @@ struct DictionaryMultiLookupTests {
 
     @Test(.timeLimit(.minutes(1)))
     func keyboardReachesTheEndOfLongEntries() async throws {
-        try await withDictionaries { view, _, first, second, _, _ in
-            AppPreferences.setDictionaryLocations([first, second])
+        try await withDictionaries { view, _, _, _, _ in
             view.lookup("tall")
             try await waitForTestCondition("Long entries finish loading", timeout: .seconds(20), dispatchAppKitEvents: true) {
                 !view.isLoading && view.results.count == 2
@@ -112,8 +108,7 @@ struct DictionaryMultiLookupTests {
 
     @Test(.timeLimit(.minutes(1)))
     func linkedAnchorScrollsToTheSourceDictionary() async throws {
-        try await withDictionaries { view, trail, first, second, _, _ in
-            AppPreferences.setDictionaryLocations([first, second])
+        try await withDictionaries { view, trail, _, _, _ in
             view.lookup("hello")
             try await waitForTestCondition("Dictionary entries finish loading", timeout: .seconds(20), dispatchAppKitEvents: true) {
                 !view.isLoading && view.results.count == 2
@@ -123,7 +118,7 @@ struct DictionaryMultiLookupTests {
             try await waitForTestCondition("Linked entries finish loading", timeout: .seconds(20), dispatchAppKitEvents: true) {
                 trail.current !== view
             }
-            let linked = try #require(trail.current as? DictionaryResultsView)
+            let linked = trail.current
             let source = try #require(linked.results.first)
             let scroll = try #require(linked.subviews.compactMap { $0 as? NSScrollView }.first)
             let deadline = ContinuousClock.now.advanced(by: .seconds(5))
@@ -156,8 +151,7 @@ struct DictionaryMultiLookupTests {
 
     @Test(.timeLimit(.minutes(1)))
     func heldVerticalKeyScrollsUntilReleased() async throws {
-        try await withDictionaries { view, _, first, second, _, _ in
-            AppPreferences.setDictionaryLocations([first, second])
+        try await withDictionaries { view, _, _, _, _ in
             view.lookup("tall")
             try await waitForTestCondition("Long entries finish loading", timeout: .seconds(20), dispatchAppKitEvents: true) {
                 !view.isLoading && view.results.count == 2
@@ -178,8 +172,7 @@ struct DictionaryMultiLookupTests {
 
     @Test(.timeLimit(.minutes(1)))
     func editingStopsHeldVerticalScrollBeforeKeyUp() async throws {
-        try await withDictionaries { view, _, first, second, _, _ in
-            AppPreferences.setDictionaryLocations([first, second])
+        try await withDictionaries { view, _, _, _, _ in
             view.lookup("tall")
             try await waitForTestCondition("Long entries finish loading", timeout: .seconds(20), dispatchAppKitEvents: true) {
                 !view.isLoading && view.results.count == 2
@@ -209,8 +202,7 @@ struct DictionaryMultiLookupTests {
 
     @Test(.timeLimit(.minutes(1)))
     func editingInAResultDoesNotInterceptTyping() async throws {
-        try await withDictionaries { view, _, first, second, _, _ in
-            AppPreferences.setDictionaryLocations([first, second])
+        try await withDictionaries { view, _, _, _, _ in
             view.lookup("hello")
             try await waitForTestCondition("Dictionary entries finish loading", timeout: .seconds(20), dispatchAppKitEvents: true) {
                 !view.isLoading && view.results.count == 2
@@ -227,8 +219,7 @@ struct DictionaryMultiLookupTests {
 
     @Test(.timeLimit(.minutes(1)))
     func showsEveryMatchInOrderWithIsolatedResourcesAndStorage() async throws {
-        try await withDictionaries { view, trail, first, second, missing, broken in
-            AppPreferences.setDictionaryLocations([missing, broken, second, first])
+        try await withDictionaries(includeFailures: true) { view, trail, first, second, broken in
             view.lookup("hello")
             try await waitForTestCondition("All dictionary lookups complete", timeout: .seconds(20), dispatchAppKitEvents: true) {
                 !view.isLoading && view.results.filter { $0.location == first || $0.location == second }.count == 2
@@ -255,21 +246,27 @@ struct DictionaryMultiLookupTests {
             try await waitForTestCondition("A link looks up the word across dictionaries", timeout: .seconds(20), dispatchAppKitEvents: true) {
                 trail.current !== view
             }
-            let linked = try #require(trail.current as? DictionaryResultsView)
+            let linked = trail.current
             let firstLinked = try #require(linked.results.first { $0.location == first })
             let secondLinked = try #require(linked.results.first { $0.location == second })
             #expect(try await firstLinked.webView.evaluateJavaScript("document.querySelector('#meaning').textContent") as? String == "first world")
             #expect(try await secondLinked.webView.evaluateJavaScript("document.querySelector('#meaning').textContent") as? String == "second world")
 
-            AppPreferences.setDictionaryLocations([first, second])
-            trail.lookup("hello")
+            let window = try #require(trail.window)
+            let reordered = DictionaryLookupTrail(locations: [first, second])
+            defer { reordered.stop() }
+            reordered.frame = trail.frame
+            window.contentView = reordered
+            reordered.lookup("hello")
             try await waitForTestCondition("Reordered results finish", timeout: .seconds(20), dispatchAppKitEvents: true) {
-                !linked.isLoading && linked.results.map(\.location) == [first, second]
+                !reordered.current.isLoading && reordered.current.results.map(\.location) == [first, second]
             }
+            #expect(try await reordered.current.results[0].webView.evaluateJavaScript("localStorage.getItem('isolation-test')") as? String == "first")
+            #expect(try await reordered.current.results[1].webView.evaluateJavaScript("localStorage.getItem('isolation-test')") as? String == "second")
         }
     }
 
-    private func withDictionaries(_ body: @MainActor (DictionaryResultsView, DictionaryLookupTrail, URL, URL, URL, URL) async throws -> Void) async throws {
+    private func withDictionaries(includeFailures: Bool = false, _ body: @MainActor (DictionaryResultsView, DictionaryLookupTrail, URL, URL, URL) async throws -> Void) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("VellumMulti-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -289,26 +286,15 @@ struct DictionaryMultiLookupTests {
         let missing = try makeDictionary("missing", color: "black", includesWord: false)
         let broken = root.appendingPathComponent("broken.mdx")
         try Data("invalid".utf8).write(to: broken)
-        let defaults = UserDefaults.standard
-        let keys = [AppPreferenceKeys.dictionaryPath, AppPreferenceKeys.dictionaryPaths, AppPreferenceKeys.dictionaryAutoPronunciationEnabled]
-        let saved = keys.map { defaults.object(forKey: $0) }
-        defaults.set(false, forKey: AppPreferenceKeys.dictionaryAutoPronunciationEnabled)
-        defer {
-            for (key, value) in zip(keys, saved) {
-                if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
-            }
-            Task { await DictionaryStore.shared.forgetAllDictionaries() }
-        }
-        await DictionaryStore.shared.forgetAllDictionaries()
-        let view = DictionaryResultsView()
-        let trail = DictionaryLookupTrail(page: view) { DictionaryResultsView() }
+        let locations = includeFailures ? [missing, broken, second, first] : [first, second]
+        let trail = DictionaryLookupTrail(locations: locations)
         trail.frame = NSRect(x: 0, y: 0, width: 600, height: 620)
         let window = NSWindow(contentRect: trail.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = trail
         window.makeKeyAndOrderFront(nil)
         defer { trail.stop(); window.contentView = nil; window.close() }
-        try await body(view, trail, first, second, missing, broken)
+        try await body(trail.current, trail, first, second, broken)
     }
 
     private func keyEvent(_ key: String, type: NSEvent.EventType = .keyDown, modifiers: NSEvent.ModifierFlags = [],

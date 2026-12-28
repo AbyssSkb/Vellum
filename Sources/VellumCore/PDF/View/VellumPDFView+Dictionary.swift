@@ -10,8 +10,7 @@ extension VellumPDFView {
         overlays.dictionaryOverlay?.superview != nil
     }
 
-    var dictionaryPopover: DictionaryPopoverView? { overlays.dictionaryTrail?.current as? DictionaryPopoverView }
-    var dictionaryResults: DictionaryResultsView? { overlays.dictionaryTrail?.current as? DictionaryResultsView }
+    var dictionaryResults: DictionaryResultsView? { overlays.dictionaryTrail?.current }
 
     func vimLookupDictionary() {
         guard appState == nil || appState?.activeReaderController === self else { return }
@@ -30,8 +29,7 @@ extension VellumPDFView {
         guard let window else { return }
 
         overlays.prepareForDictionaryLookup(in: self)
-        if let dictionaryTrail = overlays.dictionaryTrail, dictionaryResults?.locations == locations ||
-            (locations.count == 1 && dictionaryPopover?.location == locations.first) {
+        if let dictionaryTrail = overlays.dictionaryTrail, dictionaryTrail.current.locations == locations {
             dictionaryTrail.lookup(text)
             return
         }
@@ -60,23 +58,16 @@ extension VellumPDFView {
                 // Consent can finish before AppKit restores the reader's key window.
                 guard NSApp.isActive, window.isKeyWindow else { return }
                 self.overlays.dictionaryAccessCompletion = nil
-                self.presentDictionaryLookup(text)
+                self.presentDictionaryLookup(text, locations: locations)
             }
             self.overlays.dictionaryAccessCompletion?()
         }
     }
 
-    private func presentDictionaryLookup(_ text: String) {
+    private func presentDictionaryLookup(_ text: String, locations: [URL]) {
         guard let window else { return }
-        let trail: DictionaryLookupTrail
-        if AppPreferences.dictionaryLocations().count > 1 {
-            trail = DictionaryLookupTrail(page: DictionaryResultsView()) { DictionaryResultsView() }
-        } else {
-            let reusable = DictionaryPopoverView.reusable
-            let page = reusable?.location == AppPreferences.dictionaryLocation() ? reusable : nil
-            DictionaryPopoverView.reusable = nil
-            trail = DictionaryLookupTrail(page: page ?? DictionaryPopoverView()) { DictionaryPopoverView() }
-        }
+        let trail = DictionaryLookupTrail(locations: locations, reusable: DictionaryPopoverView.reusable)
+        DictionaryPopoverView.reusable = nil
         trail.onDismiss = { [weak self] in self?.dismissDictionaryPopover() }
         trail.onFailure = { [weak self, weak trail] message, retainedEntry in
             guard let self, self.overlays.dictionaryTrail === trail else { return }
@@ -128,7 +119,7 @@ extension VellumPDFView {
         overlays.dictionaryLifecycleObservers = []
         guard let dictionaryTrail = overlays.dictionaryTrail else { return }
         dictionaryTrail.stop()
-        DictionaryPopoverView.reusable = dictionaryPopover
+        DictionaryPopoverView.reusable = dictionaryTrail.current.locations.count == 1 ? dictionaryResults?.results.first : nil
         overlays.dictionaryTrail = nil
         if let overlay = overlays.dictionaryOverlay, let responder = window?.firstResponder as? NSView,
            responder === overlay || responder.isDescendant(of: overlay) {

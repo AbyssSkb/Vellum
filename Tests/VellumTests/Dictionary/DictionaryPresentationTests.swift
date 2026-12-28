@@ -10,13 +10,13 @@ struct DictionaryPresentationTests {
     func keepsTheEntryHiddenUntilNavigationCompletionIsForwarded() async throws {
         try await withPopover { view in
             let delegate = DictionaryUnfinishedNavigation()
-            view.webView.navigationDelegate = delegate
+            view.results[0].webView.navigationDelegate = delegate
             view.lookup("short")
             try await waitForTestCondition("Dictionary navigation finishes without forwarding its callback", dispatchAppKitEvents: true) { delegate.navigation != nil }
             #expect(view.isLoading)
-            #expect(try await view.webView.evaluateJavaScript("document.querySelector('.headword').textContent") as? String == "short")
+            #expect(try await view.results[0].webView.evaluateJavaScript("document.querySelector('.headword').textContent") as? String == "short")
             let navigation = try #require(delegate.navigation)
-            view.webView(view.webView, didFinish: navigation)
+            view.results[0].webView(view.results[0].webView, didFinish: navigation)
             try await waitForTestCondition("Completed dictionary content is presented", dispatchAppKitEvents: true) { !view.isLoading }
             #expect(view.preferredHeight < 180)
         }
@@ -26,17 +26,17 @@ struct DictionaryPresentationTests {
     func stoppedNavigationCannotRevealTheEntryAfterReadinessWorkCompletes() async throws {
         try await withPopover { view in
             let delegate = DictionaryUnfinishedNavigation()
-            view.webView.navigationDelegate = delegate
+            view.results[0].webView.navigationDelegate = delegate
             var loadingChanges: [Bool] = []
             view.onLoadingChange = { loadingChanges.append($0) }
             view.lookup("short")
             try await waitForTestCondition("Dictionary navigation finishes before readiness work starts", dispatchAppKitEvents: true) { delegate.navigation != nil }
             let navigation = try #require(delegate.navigation)
-            view.webView(view.webView, didFinish: navigation)
+            view.results[0].webView(view.results[0].webView, didFinish: navigation)
             view.stop()
             var finished = false
             var error: Error?
-            view.webView.callAsyncJavaScript("""
+            view.results[0].webView.callAsyncJavaScript("""
                 await window.vellumDictionaryPresentation.prepare();
                 await window.vellumDictionaryPresentation.paint('');
                 return true;
@@ -59,9 +59,9 @@ struct DictionaryPresentationTests {
                 !view.isLoading && view.preferredHeight < 180
             }
             #expect(view.preferredHeight >= 160)
-            _ = try await view.webView.evaluateJavaScript("document.getElementById('detail').style.height = '400px';null;")
+            _ = try await view.results[0].webView.evaluateJavaScript("document.getElementById('detail').style.height = '400px';null;")
             try await waitForTestCondition("Expanded dictionary content grows the panel", dispatchAppKitEvents: true) { view.preferredHeight > 450 }
-            _ = try await view.webView.evaluateJavaScript("document.getElementById('detail').style.height = '24px';null;")
+            _ = try await view.results[0].webView.evaluateJavaScript("document.getElementById('detail').style.height = '24px';null;")
             try await waitForTestCondition("Collapsed dictionary content shrinks the panel", dispatchAppKitEvents: true) { view.preferredHeight < 180 }
 
             view.lookup("long")
@@ -79,14 +79,14 @@ struct DictionaryPresentationTests {
             view.lookup("clipped")
             try await waitForTestCondition("Dictionary content with a closed settings panel is presented", dispatchAppKitEvents: true) { !view.isLoading }
             #expect(view.preferredHeight < 180)
-            _ = try await view.webView.evaluateJavaScript("document.getElementById('overflow').style.overflow = 'visible';null;")
+            _ = try await view.results[0].webView.evaluateJavaScript("document.getElementById('overflow').style.overflow = 'visible';null;")
             try await waitForTestCondition("Unclipped overflow contributes its visible height", dispatchAppKitEvents: true) { view.preferredHeight > 900 }
-            _ = try await view.webView.evaluateJavaScript("document.getElementById('overflow').style.overflow = 'hidden';null;")
+            _ = try await view.results[0].webView.evaluateJavaScript("document.getElementById('overflow').style.overflow = 'hidden';null;")
             try await waitForTestCondition("Clipping the extra content shrinks the panel again", dispatchAppKitEvents: true) { view.preferredHeight < 180 }
         }
     }
 
-    private func withPopover(_ body: @MainActor (DictionaryPopoverView) async throws -> Void) async throws {
+    private func withPopover(_ body: @MainActor (DictionaryResultsView) async throws -> Void) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("VellumPresentation-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -96,17 +96,7 @@ struct DictionaryPresentationTests {
         let clipped = short + "<div style='position:absolute;top:5px;visibility:hidden;height:0;overflow:hidden'><div style='height:800px'>Closed settings</div></div><div id='overflow' style='position:absolute;top:70px;height:0;overflow:hidden'><div style='height:800px'>Clipped overflow</div></div>"
         let mdx = directory.appendingPathComponent("fixture.mdx")
         try MDictFixture(entries: [("clipped", Data(clipped.utf8)), ("long", Data(long.utf8)), ("short", Data(short.utf8))]).data.write(to: mdx)
-        let defaults = UserDefaults.standard
-        let keys = [AppPreferenceKeys.dictionaryPath, AppPreferenceKeys.dictionaryAutoPronunciationEnabled]
-        let saved = keys.map { defaults.object(forKey: $0) }
-        defaults.set(mdx.path, forKey: keys[0])
-        defaults.set(false, forKey: keys[1])
-        defer {
-            for (key, value) in zip(keys, saved) {
-                if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
-            }
-        }
-        let view = DictionaryPopoverView()
+        let view = DictionaryResultsView(locations: [mdx])
         view.frame = NSRect(x: 0, y: 0, width: 600, height: 620)
         let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

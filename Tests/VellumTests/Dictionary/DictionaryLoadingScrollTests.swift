@@ -13,19 +13,9 @@ struct DictionaryLoadingScrollTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let mdx = directory.appendingPathComponent("fixture.mdx")
         try MDictFixture(entries: [("long", Data("<div style='height:6000px'>Long definition</div>".utf8))]).data.write(to: mdx)
-        let defaults = UserDefaults.standard
-        let keys = [AppPreferenceKeys.dictionaryPath, AppPreferenceKeys.dictionaryAutoPronunciationEnabled]
-        let previous = keys.map { defaults.object(forKey: $0) }
-        defer {
-            for (key, value) in zip(keys, previous) {
-                if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
-            }
-        }
-        defaults.set(mdx.path, forKey: keys[0])
-        defaults.set(false, forKey: keys[1])
-        let view = DictionaryPopoverView()
+        let view = DictionaryResultsView(locations: [mdx])
         view.frame = NSRect(x: 0, y: 0, width: 600, height: 620)
-        view.webView.configuration.userContentController.addUserScript(WKUserScript(source: """
+        view.results[0].webView.configuration.userContentController.addUserScript(WKUserScript(source: """
             window.dictionaryTestTime = 1000;
             performance.now = () => window.dictionaryTestTime;
             window.requestAnimationFrame = callback => { window.dictionaryTestFrame = callback; return 1; };
@@ -47,7 +37,7 @@ struct DictionaryLoadingScrollTests {
         try send(.keyDown)
         if releasedWhileLoading { try send(.keyUp) }
         try await waitForTestCondition("Dictionary content is ready after the scroll key was pressed", timeout: .seconds(20), dispatchAppKitEvents: true) { !view.isLoading }
-        _ = try await view.webView.evaluateJavaScript("""
+        _ = try await view.results[0].webView.evaluateJavaScript("""
             for (let i=0;i<30;i++) {
               window.dictionaryTestTime += 1000/60;
               const callback=window.dictionaryTestFrame;
@@ -56,7 +46,7 @@ struct DictionaryLoadingScrollTests {
             }
             null;
             """, in: nil, contentWorld: .defaultClient)
-        let position = try #require(try await view.webView.evaluateJavaScript("window.scrollY") as? Double)
+        let position = try #require(try await view.results[0].webView.evaluateJavaScript("window.scrollY") as? Double)
         if releasedWhileLoading {
             #expect(position == 0)
         } else {

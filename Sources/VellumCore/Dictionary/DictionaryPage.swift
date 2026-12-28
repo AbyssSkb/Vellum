@@ -5,18 +5,17 @@ import WebKit
 
 enum DictionaryPage {
     static let scheme = "vellum-dictionary"
-    static let host = "dictionary"
 
     static func originHost(for location: URL) -> String {
         let digest = SHA256.hash(data: Data(location.standardizedFileURL.path.utf8))
         return "dictionary-" + digest.prefix(16).map { String(format: "%02x", $0) }.joined()
     }
 
-    static func entryURL(id: UUID, host: String = host) -> URL {
+    static func entryURL(id: UUID, host: String) -> URL {
         URL(string: "\(scheme)://\(host)/index.html?\(id.uuidString)")!
     }
 
-    static func isEntryURL(_ url: URL?, id: UUID, host: String = host) -> Bool {
+    static func isEntryURL(_ url: URL?, id: UUID, host: String) -> Bool {
         guard let url else { return false }
         return url.scheme == scheme && url.host == host && url.path == "/index.html" && url.query == id.uuidString
     }
@@ -37,7 +36,7 @@ enum DictionaryPage {
         return (kind, word, anchor)
     }
 
-    static func resourcePath(_ url: URL, host: String = host) -> String? {
+    static func resourcePath(_ url: URL, host: String) -> String? {
         guard url.scheme == scheme, url.host == host,
               let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
               !path.contains("\0") else { return nil }
@@ -283,45 +282,53 @@ enum DictionaryPage {
 
 @MainActor
 final class DictionaryResourceHandler: NSObject, WKURLSchemeHandler {
-    var host: String
-    var location = URL(fileURLWithPath: "/")
+    let host: String
+    let location: URL
     var onPasscodeError: ((DictionaryError, URL) -> Void)?
     private var documentURL: URL?
     private var documentData = Data()
     private var tasks: [ObjectIdentifier: Task<Void, Never>] = [:]
 
-    init(host: String = DictionaryPage.host) {
-        self.host = host
+    init(location: URL) {
+        self.location = location
+        host = DictionaryPage.originHost(for: location)
     }
 
     func hasDocument(id: UUID) -> Bool {
         DictionaryPage.isEntryURL(documentURL, id: id, host: host)
     }
 
-    func setDocument(_ html: String, at url: URL, location: URL) {
+    func setDocument(_ html: String, id: UUID) -> URL {
         stop()
-        self.location = location
+        let url = DictionaryPage.entryURL(id: id, host: host)
         documentURL = url
         documentData = Data(DictionaryPage.document(html).utf8)
+        return url
     }
 
-    func stop() {
+    func cancelRequests() {
         tasks.values.forEach { $0.cancel() }
         tasks.removeAll()
     }
 
+    func stop() {
+        cancelRequests()
+        documentURL = nil
+        documentData = Data()
+    }
+
     func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
         let key = ObjectIdentifier(urlSchemeTask)
-        guard let url = urlSchemeTask.request.url,
+        guard let currentDocumentURL = documentURL, let url = urlSchemeTask.request.url,
               let path = DictionaryPage.resourcePath(url, host: host) else {
             urlSchemeTask.didFailWithError(URLError(.unsupportedURL))
             return
         }
         let location = location
-        let currentDocumentURL = documentURL
-        let document = url == documentURL ? documentData : nil
+        let document = url == currentDocumentURL ? documentData : nil
         tasks[key] = Task { [weak self] in
             defer { self?.tasks.removeValue(forKey: key) }
+            guard !Task.isCancelled else { return }
             do {
                 let data: Data
                 let mimeType: String
@@ -341,7 +348,7 @@ final class DictionaryResourceHandler: NSObject, WKURLSchemeHandler {
                 urlSchemeTask.didFinish()
             } catch {
                 guard !Task.isCancelled else { return }
-                if document == nil, let currentDocumentURL, self?.documentURL == currentDocumentURL,
+                if document == nil, self?.documentURL == currentDocumentURL,
                    let error = error as? DictionaryError,
                    error == .dictionaryPasscodeRequired || error == .invalidDictionaryPasscode {
                     self?.onPasscodeError?(error, currentDocumentURL)

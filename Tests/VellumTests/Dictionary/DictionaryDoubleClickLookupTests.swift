@@ -17,15 +17,15 @@ struct DictionaryDoubleClickLookupTests {
                 let previous = view
                 let selected = try await doubleClick("lookup", in: view)
                 #expect(selected == word)
-                try await waitForTestCondition("Double-clicked dictionary entry is presented", dispatchAppKitEvents: true) { trail.current !== previous }
-                view = try #require(trail.current as? DictionaryPopoverView)
+                try await waitForTestCondition("Double-clicked dictionary entry is presented", dispatchAppKitEvents: true) { trail.current.results.first !== previous }
+                view = try #require(trail.current.results.first)
                 #expect(try await headword(in: view) == word)
             }
             trail.goBack()
-            let target = try #require(trail.current as? DictionaryPopoverView)
+            let target = try #require(trail.current.results.first)
             #expect(try await headword(in: target) == "target")
             trail.goBack()
-            #expect(trail.current === root)
+            #expect(trail.current.results.first === root)
             #expect(try await root.webView.evaluateJavaScript("window.scrollY") as? Double == position)
         }
     }
@@ -54,9 +54,9 @@ struct DictionaryDoubleClickLookupTests {
 
     @Test
     func dismissedPagesCannotLookUpDoubleClickedWords() async throws {
-        try await withPopover { view, _ in
+        try await withPopover { view, trail in
             let originalURL = view.webView.url
-            view.dismiss()
+            trail.stop()
             var started = false
             view.onLinkedWord = { _, _, _ in started = true }
             #expect(try await doubleClick("lookup", in: view) == "target")
@@ -71,18 +71,18 @@ struct DictionaryDoubleClickLookupTests {
     func missingDoubleClickedWordLeavesTheEntryAndItsBackDestinationIntact() async throws {
         try await withPopover { root, trail in
             _ = try await doubleClick("lookup", in: root)
-            try await waitForTestCondition("The linked entry is visible", dispatchAppKitEvents: true) { trail.current !== root }
-            let target = try #require(trail.current as? DictionaryPopoverView)
+            try await waitForTestCondition("The linked entry is visible", dispatchAppKitEvents: true) { trail.current.results.first !== root }
+            let target = try #require(trail.current.results.first)
             var message: ToastMessage?
             trail.onFailure = { failure, _ in message = failure }
             #expect(try await doubleClick("absent", in: target) == "absent")
             try await waitForTestCondition("The double-click miss is reported", dispatchAppKitEvents: true) { message != nil }
             #expect(message?.text == AppUILanguage.saved().text(.dictionaryNotFound("absent")))
             #expect(message?.kind == .warning)
-            #expect(trail.current === target)
+            #expect(trail.current.results.first === target)
             #expect(try await headword(in: target) == "target")
             trail.goBack()
-            #expect(trail.current === root)
+            #expect(trail.current.results.first === root)
         }
     }
 
@@ -90,23 +90,28 @@ struct DictionaryDoubleClickLookupTests {
     func pendingDoubleClickCannotReplaceTheEntryAfterGoingBack() async throws {
         let gate = DictionaryLinkPaintGate()
         var staged: DictionaryPopoverView?
-        try await withPopover(configureLinkedPage: { page in
-            if staged != nil { page.webView.navigationDelegate = gate }
-            staged = page
-        }) { root, trail in
+        try await withPopover { root, trail in
             _ = try await doubleClick("lookup", in: root)
-            try await waitForTestCondition("The target replaces the source", dispatchAppKitEvents: true) { trail.current !== root }
-            let target = try #require(trail.current as? DictionaryPopoverView)
+            try await waitForTestCondition("The target replaces the source", dispatchAppKitEvents: true) { trail.current.results.first !== root }
+            let target = try #require(trail.current.results.first)
+            let follow = target.onLinkedWord
+            target.onLinkedWord = { [weak trail] word, anchor, location in
+                follow?(word, anchor, location)
+                guard let trail else { return }
+                let pending = trail.subviews.compactMap { $0 as? DictionaryResultsView }.first { $0 !== trail.current }
+                staged = pending?.results.first
+                staged?.webView.navigationDelegate = gate
+            }
             _ = try await doubleClick("lookup", in: target)
             try await waitForTestCondition("The next navigation is waiting to paint", dispatchAppKitEvents: true) { gate.navigation != nil }
-            #expect(trail.current === target)
+            #expect(trail.current.results.first === target)
             #expect(try await headword(in: target) == "target")
             let pending = try #require(staged)
             let navigation = try #require(gate.navigation)
             trail.goBack()
             pending.webView(pending.webView, didFinish: navigation)
             try await drainPageEvents(in: root)
-            #expect(trail.current === root)
+            #expect(trail.current.results.first === root)
             #expect(try await headword(in: root) == "source")
         }
     }
@@ -149,8 +154,7 @@ struct DictionaryDoubleClickLookupTests {
         await nextTestMainQueueTurn()
     }
 
-    private func withPopover(configureLinkedPage: @escaping @MainActor (DictionaryPopoverView) -> Void = { _ in },
-                             _ body: @MainActor (DictionaryPopoverView, DictionaryLookupTrail) async throws -> Void) async throws {
+    private func withPopover(_ body: @MainActor (DictionaryPopoverView, DictionaryLookupTrail) async throws -> Void) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("VellumDoubleClick-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -158,21 +162,8 @@ struct DictionaryDoubleClickLookupTests {
         let target = "<h1>target</h1><p>Definition: <span id='lookup'>source</span> <span id='absent'>absent</span></p>"
         let mdx = directory.appendingPathComponent("fixture.mdx")
         try MDictFixture(entries: [("source", Data(source.utf8)), ("target", Data(target.utf8))]).data.write(to: mdx)
-        let defaults = UserDefaults.standard
-        let keys = [AppPreferenceKeys.dictionaryAutoPronunciationEnabled]
-        let saved = keys.map { defaults.object(forKey: $0) }
-        defaults.set(false, forKey: AppPreferenceKeys.dictionaryAutoPronunciationEnabled)
-        defer {
-            for (key, value) in zip(keys, saved) {
-                if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
-            }
-        }
-        let view = DictionaryPopoverView(location: mdx)
-        let trail = DictionaryLookupTrail(page: view) {
-            let page = DictionaryPopoverView(location: mdx)
-            configureLinkedPage(page)
-            return page
-        }
+        let trail = DictionaryLookupTrail(locations: [mdx])
+        let view = try #require(trail.current.results.first)
         trail.frame = NSRect(x: 0, y: 0, width: 600, height: 620)
         let window = NSWindow(contentRect: trail.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -185,7 +176,7 @@ struct DictionaryDoubleClickLookupTests {
         trail.onFailure = { message, _ in initialFailure = message }
         trail.lookup("source")
         try await waitForTestCondition("The initial dictionary page is fully presented", dispatchAppKitEvents: true) {
-            !view.isLoading || initialFailure != nil
+            !trail.current.isLoading || initialFailure != nil
         }
         try #require(initialFailure == nil)
         #expect(try await headword(in: view) == "source")

@@ -86,16 +86,10 @@ struct DictionaryPaintReadinessTests {
     func explicitlyConfiguredDictionaryKeepsItsInitialNavigationColors() async throws {
         guard let path = ProcessInfo.processInfo.environment["VELLUM_TEST_MDX_PATH"], !path.isEmpty else { return }
         let defaults = UserDefaults.standard
-        let keys = [AppPreferenceKeys.dictionaryPath, AppPreferenceKeys.dictionaryAutoPronunciationEnabled]
-        let saved = keys.map { defaults.object(forKey: $0) }
-        defaults.set(path, forKey: keys[0])
-        defaults.set(false, forKey: keys[1])
-        defer {
-            for (key, value) in zip(keys, saved) {
-                if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
-            }
-        }
-        let view = DictionaryPopoverView()
+        let previous = defaults.object(forKey: AppPreferenceKeys.dictionaryAutoPronunciationEnabled)
+        defaults.set(false, forKey: AppPreferenceKeys.dictionaryAutoPronunciationEnabled)
+        defer { defaults.set(previous, forKey: AppPreferenceKeys.dictionaryAutoPronunciationEnabled) }
+        let view = DictionaryResultsView(locations: [URL(fileURLWithPath: path)])
         view.frame = NSRect(x: 0, y: 0, width: 600, height: 620)
         let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -106,7 +100,7 @@ struct DictionaryPaintReadinessTests {
         var error: Error?
         view.onLoadingChange = { [weak view] loading in
             guard !loading, samples == nil, let view else { return }
-            view.webView.callAsyncJavaScript(#"""
+            view.results[0].webView.callAsyncJavaScript(#"""
                 const nav = document.querySelector('.oaldpex-nav');
                 if (!nav) throw new Error('Expected the configured Oxford navigation');
                 const samples = [];
@@ -163,17 +157,7 @@ struct DictionaryPaintReadinessTests {
             """#
         let mdx = directory.appendingPathComponent("fixture.mdx")
         try MDictFixture(entries: [("noun", Data(html.utf8))]).data.write(to: mdx)
-        let defaults = UserDefaults.standard
-        let keys = [AppPreferenceKeys.dictionaryPath, AppPreferenceKeys.dictionaryAutoPronunciationEnabled]
-        let saved = keys.map { defaults.object(forKey: $0) }
-        defaults.set(mdx.path, forKey: keys[0])
-        defaults.set(false, forKey: keys[1])
-        defer {
-            for (key, value) in zip(keys, saved) {
-                if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
-            }
-        }
-        let view = DictionaryPopoverView()
+        let view = DictionaryResultsView(locations: [mdx])
         view.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
         let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -184,7 +168,7 @@ struct DictionaryPaintReadinessTests {
         var error: Error?
         view.onLoadingChange = { [weak view] loading in
             guard !loading, reveal == nil, let view else { return }
-            view.webView.evaluateJavaScript(#"""
+            view.results[0].webView.evaluateJavaScript(#"""
                 (() => {
                   const style = getComputedStyle(document.getElementById('entry'));
                   return {theme:document.getElementById('dictionary').getAttribute('data-theme'),
@@ -205,7 +189,7 @@ struct DictionaryPaintReadinessTests {
         #expect(shown["background"] as? String == "rgb(58, 100, 56)")
         #expect(shown["transitions"] as? Int == 0)
 
-        let later = try await view.webView.callAsyncJavaScript(#"""
+        let later = try await view.results[0].webView.callAsyncJavaScript(#"""
             for (const animation of document.getAnimations()) animation.finish();
             const entry = document.getElementById('entry');
             getComputedStyle(entry).backgroundColor;
@@ -232,19 +216,9 @@ struct DictionaryPaintReadinessTests {
         let script = String(repeating: "/* dictionary script */\n", count: 40_000)
             + "document.getElementById('entry').style.color = 'rgb(1, 2, 3)';window.dictionaryFinalStyleReady=true;"
         try Data(script.utf8).write(to: directory.appendingPathComponent("final.js"))
-        let defaults = UserDefaults.standard
-        let keys = [AppPreferenceKeys.dictionaryPath, AppPreferenceKeys.dictionaryAutoPronunciationEnabled]
-        let saved = keys.map { defaults.object(forKey: $0) }
-        defaults.set(mdx.path, forKey: keys[0])
-        defaults.set(false, forKey: keys[1])
-        defer {
-            for (key, value) in zip(keys, saved) {
-                if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
-            }
-        }
         let app = NSApplication.shared
         if app.activationPolicy() == .prohibited { app.setActivationPolicy(.accessory) }
-        let view = DictionaryPopoverView()
+        let view = DictionaryResultsView(locations: [mdx])
         view.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
         let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -255,7 +229,7 @@ struct DictionaryPaintReadinessTests {
         defer { view.stop(); window.contentView = nil; window.close() }
         view.layoutSubtreeIfNeeded()
         try await waitForTestCondition("WebKit has a visible dictionary window", dispatchAppKitEvents: true) {
-            window.occlusionState.contains(.visible) && view.webView.window === window && !view.webView.visibleRect.isEmpty
+            window.occlusionState.contains(.visible) && view.results[0].webView.window === window && !view.results[0].webView.visibleRect.isEmpty
         }
         var styleAtReveal: String?
         var readyStateAtReveal: String?
@@ -265,7 +239,7 @@ struct DictionaryPaintReadinessTests {
         var error: Error?
         view.onLoadingChange = { [weak view] loading in
             guard !loading, styleAtReveal == nil, let view else { return }
-            view.webView.evaluateJavaScript("({state:document.readyState,color:getComputedStyle(document.getElementById('entry')).color,fonts:document.fonts.status,visibility:document.visibilityState,viewport:[innerWidth,innerHeight]})") { result, failure in
+            view.results[0].webView.evaluateJavaScript("({state:document.readyState,color:getComputedStyle(document.getElementById('entry')).color,fonts:document.fonts.status,visibility:document.visibilityState,viewport:[innerWidth,innerHeight]})") { result, failure in
                 if let values = result as? [String: Any] {
                     readyStateAtReveal = values["state"] as? String
                     styleAtReveal = values["color"] as? String
@@ -287,7 +261,7 @@ struct DictionaryPaintReadinessTests {
         #expect(viewport.count == 2)
         #expect(viewport.first == 600)
         #expect((viewport.last ?? 0) > 0)
-        try await waitForTestCondition("Dictionary script finishes", dispatchAppKitEvents: true) { !view.webView.isLoading }
-        #expect(try await view.webView.evaluateJavaScript("window.dictionaryFinalStyleReady") as? Bool == true)
+        try await waitForTestCondition("Dictionary script finishes", dispatchAppKitEvents: true) { !view.results[0].webView.isLoading }
+        #expect(try await view.results[0].webView.evaluateJavaScript("window.dictionaryFinalStyleReady") as? Bool == true)
     }
 }

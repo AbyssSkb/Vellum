@@ -19,13 +19,12 @@ struct DictionaryProtectedResourceTests {
         await DictionaryStore.shared.forgetAllDictionaries()
         defer { Task { await DictionaryStore.shared.forgetAllDictionaries() } }
 
-        let handler = DictionaryResourceHandler()
+        let handler = DictionaryResourceHandler(location: mdx)
         let webView = WKWebView(frame: .zero)
-        let documentURL = DictionaryPage.entryURL(id: UUID())
-        handler.setDocument("hello", at: documentURL, location: mdx)
+        let documentURL = handler.setDocument("hello", id: UUID())
         var reports: [(DictionaryError, URL)] = []
         handler.onPasscodeError = { error, document in reports.append((error, document)) }
-        let resourceURL = try #require(URL(string: "vellum-dictionary://dictionary/resource.mp3"))
+        let resourceURL = try #require(URL(string: "/resource.mp3", relativeTo: documentURL)?.absoluteURL)
         let missing = ProtectedResourceSchemeTask(url: resourceURL)
         handler.webView(webView, start: missing)
         try await waitForTestCondition("Protected resource requires credentials", dispatchAppKitEvents: true) { missing.error != nil }
@@ -43,8 +42,7 @@ struct DictionaryProtectedResourceTests {
         #expect(reports.last?.0 == .invalidDictionaryPasscode)
 
         handler.webView(webView, start: ProtectedResourceSchemeTask(url: resourceURL))
-        let newDocument = DictionaryPage.entryURL(id: UUID())
-        handler.setDocument("replacement", at: newDocument, location: mdx)
+        _ = handler.setDocument("replacement", id: UUID())
         try await Task.sleep(for: .milliseconds(50))
         #expect(reports.count == 2, "Canceled requests from the previous document must not report errors")
         handler.stop()
@@ -60,17 +58,25 @@ struct DictionaryProtectedResourceTests {
         try MDictFixture(entries: [("hello", Data("hello".utf8))]).data.write(to: mdx)
         await DictionaryStore.shared.forgetAllDictionaries()
         defer { Task { await DictionaryStore.shared.forgetAllDictionaries() } }
-        let handler = DictionaryResourceHandler()
+        let handler = DictionaryResourceHandler(location: mdx)
         let webView = WKWebView(frame: .zero)
-        handler.setDocument("hello", at: DictionaryPage.entryURL(id: UUID()), location: mdx)
+        let documentURL = handler.setDocument("hello", id: UUID())
         var reports = 0
         handler.onPasscodeError = { _, _ in reports += 1 }
-        let task = ProtectedResourceSchemeTask(url: try #require(URL(string: "vellum-dictionary://dictionary/missing.png")))
+        let foreignHost = DictionaryPage.originHost(for: directory.appendingPathComponent("other.mdx"))
+        let foreign = ProtectedResourceSchemeTask(url: try #require(URL(string: "vellum-dictionary://\(foreignHost)/missing.png")))
+        handler.webView(webView, start: foreign)
+        #expect((foreign.error as? URLError)?.code == .unsupportedURL)
+        let resourceURL = try #require(URL(string: "/missing.png", relativeTo: documentURL)?.absoluteURL)
+        let task = ProtectedResourceSchemeTask(url: resourceURL)
         handler.webView(webView, start: task)
         try await waitForTestCondition("Missing resource is reported", dispatchAppKitEvents: true) { task.error != nil }
         #expect((task.error as? URLError)?.code == .fileDoesNotExist)
         #expect(reports == 0)
         handler.stop()
+        let late = ProtectedResourceSchemeTask(url: resourceURL)
+        handler.webView(webView, start: late)
+        #expect((late.error as? URLError)?.code == .unsupportedURL)
         await DictionaryStore.shared.forgetAllDictionaries()
     }
 }

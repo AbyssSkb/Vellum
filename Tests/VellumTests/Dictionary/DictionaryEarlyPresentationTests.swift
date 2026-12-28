@@ -8,9 +8,10 @@ import Testing
 struct DictionaryEarlyPresentationTests {
     @Test(.timeLimit(.minutes(1)))
     func reportsVisibleContentWhileALaterDictionaryScriptIsStillLoading() async throws {
-        let popover = DictionaryPopoverView()
-        defer { popover.stop() }
-        let script = try #require(popover.webView.configuration.userContentController.userScripts.first {
+        let location = FileManager.default.temporaryDirectory.appendingPathComponent("pending.mdx")
+        let page = DictionaryResultsView(locations: [location])
+        defer { page.stop() }
+        let script = try #require(page.results[0].webView.configuration.userContentController.userScripts.first {
             $0.source == DictionaryPage.presentationScript
         })
         let configuration = WKWebViewConfiguration()
@@ -28,7 +29,7 @@ struct DictionaryEarlyPresentationTests {
             configuration.userContentController.removeAllScriptMessageHandlers()
             configuration.userContentController.removeAllUserScripts()
         }
-        webView.load(URLRequest(url: DictionaryPage.entryURL(id: UUID())))
+        webView.load(URLRequest(url: DictionaryPage.entryURL(id: UUID(), host: DictionaryPage.originHost(for: location))))
         try await waitForTestCondition("Dictionary content is presented before its pending script finishes", dispatchAppKitEvents: true) {
             (probe.height > 0 && handler.pendingTask != nil) || probe.error != nil
         }

@@ -4,65 +4,52 @@ import SwiftUI
 import WebKit
 
 @MainActor
-final class DictionaryPopoverView: NSView, DictionaryLookupPage, WKNavigationDelegate, WKScriptMessageHandler {
+final class DictionaryPopoverView: NSView, WKNavigationDelegate, WKScriptMessageHandler {
     // Keep one closed page ready so the next lookup can reuse WebKit's loaded resources.
     static var reusable: DictionaryPopoverView?
 
-    var onDismiss: (() -> Void)?
-    var onLookupMiss: ((String) -> Void)?
-    var onLookupError: ((ToastMessage, Bool) -> Void)?
-    var onPreferredHeightChange: ((CGFloat) -> Void)?
-    var onLoadingChange: ((Bool) -> Void)?
-    var onLinkedWord: ((String, String?, URL?) -> Void)?
-    var onBack: (() -> Void)? {
-        didSet { model.onBack = onBack }
+    enum Outcome {
+        case presented
+        case missing
+        case failed(ToastMessage, retained: Bool)
     }
+
+    var onCompletion: ((Outcome) -> Void)?
+    var onPreferredHeightChange: ((CGFloat) -> Void)?
+    var onLinkedWord: ((String, String?, URL) -> Void)?
     var allowsEntryActions = true
     var hasPresentedEntry: Bool { presentedEntry != nil }
-    var webViewCount: Int { 1 }
     var failureMessage: ToastMessage? { model.message }
     var onPlay: (() -> Void)?
     var onEditingBegan: (() -> Void)?
-    var automaticallyPlays = true
-    private let configuredLocation: URL?
-    private var originHost: String
-    private(set) var preferredHeight: CGFloat = 160
+    var location: URL { resourceHandler.location }
+    private var originHost: String { resourceHandler.host }
+    private(set) var word = ""
+    private(set) var preferredHeight: CGFloat
     private var contentHeight: CGFloat?
     private let model = DictionaryPopoverModel()
     private let resourceHandler: DictionaryResourceHandler
     let webView: WKWebView
     private var lookupTask: Task<Void, Never>?
     private var audioTask: Task<Void, Never>?
-    private var audioGeneration = UUID()
     private(set) var player: AVAudioPlayer?
     private var activeNavigation: WKNavigation?
     private var lookupID = UUID()
-    private var presentedEntry: (id: UUID, word: String, height: CGFloat?, location: URL, editing: Bool)?
-    private(set) var location = URL(fileURLWithPath: "/")
+    private var presentedEntry: (id: UUID, word: String, height: CGFloat?, editing: Bool)?
     private var pendingAnchor: String?
-    private var didAutoPronounce = false
-    private var pendingG = false
     private var isEditing = false {
         didSet { if isEditing && !oldValue { onEditingBegan?() } }
     }
-    private var scrollingKeyCode: UInt16?
     private var scrollingKey: String?
 
-    var isLoading: Bool { model.isLoading }
+    private var isLoading = false
     var isEditingContent: Bool { isEditing }
-    private var pageID: UUID { model.isLoading ? lookupID : presentedEntry?.id ?? lookupID }
+    private var pageID: UUID { isLoading ? lookupID : presentedEntry?.id ?? lookupID }
 
-    private static func host(for location: URL) -> String {
-        let legacyPath = UserDefaults.standard.string(forKey: AppPreferenceKeys.dictionaryPath)
-        let legacyURL = legacyPath.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath).standardizedFileURL }
-        return location.standardizedFileURL == legacyURL ? DictionaryPage.host : DictionaryPage.originHost(for: location)
-    }
-
-    init(location: URL? = nil) {
-        configuredLocation = location
-        originHost = location.map(Self.host(for:)) ?? DictionaryPage.host
-        let resourceHandler = DictionaryResourceHandler(host: originHost)
+    init(location: URL, showsDictionaryName: Bool) {
+        let resourceHandler = DictionaryResourceHandler(location: location)
         self.resourceHandler = resourceHandler
+        preferredHeight = showsDictionaryName ? 160 : 117
         let configuration = WKWebViewConfiguration()
         configuration.setURLSchemeHandler(resourceHandler, forURLScheme: DictionaryPage.scheme)
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
@@ -86,12 +73,11 @@ final class DictionaryPopoverView: NSView, DictionaryLookupPage, WKNavigationDel
         ))
         webView = WKWebView(frame: .zero, configuration: configuration)
         super.init(frame: .zero)
-        if let location { model.dictionaryName = location.deletingPathExtension().lastPathComponent }
+        if showsDictionaryName { model.dictionaryName = location.deletingPathExtension().lastPathComponent }
         webView.navigationDelegate = self
         webView.appearance = NSAppearance(named: .darkAqua)
         webView.setValue(false, forKey: "drawsBackground")
         configuration.userContentController.add(WeakScriptMessageHandler(self), contentWorld: .defaultClient, name: "dictionary")
-        model.onDismiss = { [weak self] in self?.dismiss() }
         resourceHandler.onPasscodeError = { [weak self] error, documentURL in
             guard let self, DictionaryPage.isEntryURL(documentURL, id: self.pageID, host: self.originHost) else { return }
             self.model.resourceStatus = self.message(for: error)
@@ -113,177 +99,81 @@ final class DictionaryPopoverView: NSView, DictionaryLookupPage, WKNavigationDel
         fatalError("init(coder:) has not been implemented")
     }
 
-    func lookup(_ text: String) {
-        lookup(text, anchor: nil, source: nil)
-    }
-
-    func lookup(_ text: String, anchor: String?, source: URL?) {
-        let previousEntry = presentedEntry
-        stop()
-        presentedEntry = previousEntry
-        model.isLoading = true
-        onLoadingChange?(true)
-        let word = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        model.word = word
+    func lookup(_ word: String, anchor: String?) {
+        // A list must never mix retained definitions of the previous word with
+        // new results. A lone document can be restored if its next lookup fails.
+        cancelLookup(keepingEntry: model.dictionaryName == nil && presentedEntry != nil)
+        isLoading = true
+        self.word = word
+        model.message = nil
         model.audioStatus = nil
         model.resourceStatus = nil
         contentHeight = nil
         updatePreferredHeight()
-        didAutoPronounce = false
         pendingAnchor = anchor
-        guard !word.isEmpty else {
-            showMessage(ToastMessage(language.text(.dictionaryNoSelection), kind: .warning))
-            return
-        }
-        model.message = nil
         let id = lookupID
-        guard let location = configuredLocation ?? source ?? AppPreferences.dictionaryLocation() else {
-            showMessage(ToastMessage(language.text(.dictionaryUnavailable), kind: .warning))
-            return
-        }
-        self.location = location
+        let location = location
         lookupTask = Task { [weak self] in
             do {
+                guard !Task.isCancelled else { return }
                 let entry = try await DictionaryStore.shared.lookup(word, at: location)
                 guard !Task.isCancelled, let self, self.lookupID == id else { return }
                 guard let entry else {
-                    if let onLookupMiss = self.onLookupMiss {
-                        onLookupMiss(word)
-                    } else {
-                        self.showMessage(ToastMessage(self.language.text(.dictionaryNotFound(word)), kind: .warning))
-                    }
+                    self.isLoading = false
+                    self.onCompletion?(.missing)
                     return
                 }
-                self.model.word = entry.word
-                if self.configuredLocation == nil {
-                    self.originHost = Self.host(for: location)
-                    self.resourceHandler.host = self.originHost
-                }
-                let url = DictionaryPage.entryURL(id: id, host: self.originHost)
-                self.resourceHandler.setDocument(entry.html, at: url, location: location)
+                self.word = entry.word
+                let url = self.resourceHandler.setDocument(entry.html, id: id)
                 self.activeNavigation = self.webView.load(URLRequest(url: url))
             } catch {
                 guard !Task.isCancelled, let self, self.lookupID == id else { return }
-                let message = self.message(for: error)
-                guard let onLookupError = self.onLookupError else {
-                    self.showMessage(message)
-                    return
-                }
-                let retainedEntry = self.presentedEntry.flatMap { previous in
-                    DictionaryPage.isEntryURL(self.webView.url, id: previous.id, host: self.originHost)
-                        && self.resourceHandler.hasDocument(id: previous.id) ? previous : nil
-                }
-                if let previous = retainedEntry {
-                    self.model.word = previous.word
-                    self.location = previous.location
-                    self.contentHeight = previous.height
-                    self.isEditing = previous.editing
-                    self.model.isLoading = false
-                    self.updatePreferredHeight()
-                    self.onLoadingChange?(false)
-                }
-                onLookupError(message, retainedEntry != nil)
+                self.showFailure(self.message(for: error))
             }
         }
     }
 
     func stopPlaybackAndScrolling() {
-        pendingG = false
-        scrollingKeyCode = nil
         scrollingKey = nil
         scroll("cancel()")
         stopAudio()
     }
 
     func stop() {
+        cancelLookup(keepingEntry: false)
+    }
+
+    private func cancelLookup(keepingEntry: Bool) {
         stopPlaybackAndScrolling()
         isEditing = false
         lookupID = UUID()
-        presentedEntry = nil
         lookupTask?.cancel()
         lookupTask = nil
         activeNavigation = nil
         webView.stopLoading()
-        resourceHandler.stop()
+        if keepingEntry {
+            resourceHandler.cancelRequests()
+        } else {
+            presentedEntry = nil
+            resourceHandler.stop()
+        }
     }
 
-    func dismiss() {
-        stop()
-        onDismiss?()
-    }
-
-    func handleKeyEvent(_ event: NSEvent) -> Bool {
-        if isEditing, event.charactersIgnoringModifiers != "\u{1b}" { return false }
-        if event.type == .keyUp, event.keyCode == scrollingKeyCode {
-            endKeyboardScroll()
-            return true
-        }
-        guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else {
-            pendingG = false
-            endKeyboardScroll()
-            return false
-        }
-        let key = event.charactersIgnoringModifiers ?? ""
-        if key == "p", event.modifierFlags.contains(.shift) { return false }
-        let navigationKeys = ["j", "k", "h", "l", "d", "u", "f", "b", " ", "g", "G", "p", "\u{1b}"]
-        if event.type == .keyUp {
-            return navigationKeys.contains(key)
-        }
-        guard event.type == .keyDown else { return false }
-        if ["j", "k", "h", "l"].contains(key) {
-            pendingG = false
-            guard !event.isARepeat, scrollingKey != key else { return true }
-            scrollingKeyCode = event.keyCode
-            scrollingKey = key
-            startKeyboardScroll()
-            return true
-        }
-        endKeyboardScroll()
-        let script: String
-        switch key {
-        case "p":
-            pendingG = false
-            if !event.isARepeat { pronounce(automatically: false) }
-            return true
-        case "d": script = "by(0,window.innerHeight/2)"
-        case "u": script = "by(0,-window.innerHeight/2)"
-        case "f", " ": script = "by(0,window.innerHeight)"
-        case "b": script = "by(0,-window.innerHeight)"
-        case "g":
-            guard !event.isARepeat else { return true }
-            guard pendingG else { pendingG = true; return true }
-            script = "edge(false)"
-        case "G":
-            guard !event.isARepeat else { pendingG = false; return true }
-            script = "edge(true)"
-        case "\u{1b}":
-            pendingG = false
-            if !event.isARepeat { dismiss() }
-            return true
-        default:
-            pendingG = false
-            return false
-        }
-        pendingG = false
-        scroll(script)
-        return true
-    }
-
-    private func startKeyboardScroll() {
-        guard !model.isLoading, let key = scrollingKey else { return }
+    func startKeyboardScroll(_ key: String) {
+        scrollingKey = key
+        guard !isLoading else { return }
         let x = key == "h" ? -1 : key == "l" ? 1 : 0
         let y = key == "k" ? -1 : key == "j" ? 1 : 0
         scroll("start(\(x),\(y))")
     }
 
     func endKeyboardScroll() {
-        guard scrollingKeyCode != nil else { return }
-        scrollingKeyCode = nil
+        guard scrollingKey != nil else { return }
         scrollingKey = nil
         scroll("end()")
     }
 
-    private func scroll(_ action: String) {
+    func scroll(_ action: String) {
         webView.evaluateJavaScript("window.vellumDictionaryScroll?.\(action);null;", in: nil, in: .defaultClient)
     }
 
@@ -291,7 +181,7 @@ final class DictionaryPopoverView: NSView, DictionaryLookupPage, WKNavigationDel
         guard navigation === activeNavigation, DictionaryPage.isEntryURL(webView.url, id: lookupID, host: originHost) else { return }
         let id = lookupID
         webView.callAsyncJavaScript("return await window.vellumDictionaryPresentation.prepare();", in: nil, in: .defaultClient) { [weak self] result in
-            guard let self, self.lookupID == id, self.model.isLoading else { return }
+            guard let self, self.lookupID == id, self.isLoading else { return }
             switch result {
             case let .failure(error):
                 self.navigationFailed(error)
@@ -305,51 +195,30 @@ final class DictionaryPopoverView: NSView, DictionaryLookupPage, WKNavigationDel
             self.superview?.layoutSubtreeIfNeeded()
             self.layoutSubtreeIfNeeded()
             self.webView.callAsyncJavaScript("await window.vellumDictionaryPresentation.paint(anchor);", arguments: ["anchor": self.pendingAnchor ?? ""], in: nil, in: .defaultClient) { [weak self] result in
-                guard let self, self.lookupID == id, self.model.isLoading else { return }
+                guard let self, self.lookupID == id, self.isLoading else { return }
                 switch result {
                 case let .failure(error): self.navigationFailed(error)
                 case .success:
                     self.presentEntry()
-                    if self.automaticallyPlays, self.allowsEntryActions { self.pronounce(automatically: true) }
                 }
             }
         }
     }
 
     private func presentEntry() {
-        let wasLoading = model.isLoading
-        model.isLoading = false
-        model.message = nil
-        presentedEntry = (lookupID, model.word, contentHeight, location, isEditing)
-        if wasLoading { onLoadingChange?(false) }
+        isLoading = false
+        presentedEntry = (lookupID, word, contentHeight, isEditing)
         pendingAnchor = nil
-        if wasLoading { startKeyboardScroll() }
-    }
-
-    private func pronounce(automatically: Bool) {
-        guard !model.isLoading, model.message == nil, DictionaryPage.isEntryURL(webView.url, id: pageID, host: originHost) else { return }
-        if automatically {
-            guard AppPreferences.automaticallyPronouncesDictionary(), !didAutoPronounce else { return }
-        }
-        let id = lookupID
-        let audio = audioGeneration
-        preferredPronunciation { [weak self] link in
-            guard let self, self.lookupID == id, self.audioGeneration == audio else { return }
-            if automatically {
-                guard AppPreferences.automaticallyPronouncesDictionary(), !self.didAutoPronounce else { return }
-            }
-            self.didAutoPronounce = true
-            if let link {
-                self.playPronunciation(link, automatically: automatically)
-            } else if !automatically {
-                self.reportPronunciationUnavailable()
-            }
-        }
+        onCompletion?(.presented)
+        if let scrollingKey { startKeyboardScroll(scrollingKey) }
     }
 
     func preferredPronunciation(_ completion: @escaping (String?) -> Void) {
         let id = lookupID
-        guard !model.isLoading, model.message == nil else { completion(nil); return }
+        guard !isLoading, model.message == nil, DictionaryPage.isEntryURL(webView.url, id: pageID, host: originHost) else {
+            completion(nil)
+            return
+        }
         webView.evaluateJavaScript(DictionaryPage.pronunciationScript) { [weak self] value, _ in
             guard let self, self.lookupID == id else { completion(nil); return }
             completion((value as? [String: String])?[AppPreferences.dictionaryPronunciationAccent().rawValue])
@@ -369,7 +238,6 @@ final class DictionaryPopoverView: NSView, DictionaryLookupPage, WKNavigationDel
     }
 
     func stopAudio() {
-        audioGeneration = UUID()
         audioTask?.cancel()
         audioTask = nil
         player?.stop()
@@ -413,7 +281,6 @@ final class DictionaryPopoverView: NSView, DictionaryLookupPage, WKNavigationDel
             isEditing = editing
             if presentedEntry?.id == pageID { presentedEntry?.editing = editing }
             if editing {
-                pendingG = false
                 endKeyboardScroll()
                 scroll("cancel()")
             }
@@ -465,15 +332,23 @@ final class DictionaryPopoverView: NSView, DictionaryLookupPage, WKNavigationDel
 
     private func navigationFailed(_ error: Error) {
         guard (error as NSError).code != NSURLErrorCancelled else { return }
-        showMessage(ToastMessage(language.text(.dictionaryDamaged), kind: .error))
+        showFailure(ToastMessage(language.text(.dictionaryDamaged), kind: .error))
     }
 
-    private func showMessage(_ message: ToastMessage) {
-        model.isLoading = false
-        model.message = message
-        contentHeight = nil
+    private func showFailure(_ message: ToastMessage) {
+        isLoading = false
+        if let previous = presentedEntry, DictionaryPage.isEntryURL(webView.url, id: previous.id, host: originHost),
+           resourceHandler.hasDocument(id: previous.id) {
+            word = previous.word
+            contentHeight = previous.height
+            isEditing = previous.editing
+        } else {
+            presentedEntry = nil
+            model.message = message
+            contentHeight = nil
+        }
         updatePreferredHeight()
-        onLoadingChange?(false)
+        onCompletion?(.failed(message, retained: hasPresentedEntry))
     }
 
     private func setAudioStatus(_ status: ToastMessage?) {
@@ -482,10 +357,11 @@ final class DictionaryPopoverView: NSView, DictionaryLookupPage, WKNavigationDel
     }
 
     private func updatePreferredHeight() {
+        let grouped = model.dictionaryName != nil
         let height = contentHeight.map {
-            max(100, ceil($0) + (configuredLocation == nil ? 43 : 33))
+            (grouped ? max(100, ceil($0) + 33) : max(57, ceil($0)))
                 + (model.status == nil ? 0 : DictionaryPopoverModel.statusHeight)
-        } ?? 160
+        } ?? (grouped ? 160 : 117)
         guard abs(height - preferredHeight) > 0.5 else { return }
         preferredHeight = height
         onPreferredHeightChange?(height)
@@ -507,51 +383,28 @@ final class DictionaryPopoverView: NSView, DictionaryLookupPage, WKNavigationDel
 
 @MainActor
 private final class DictionaryPopoverModel: ObservableObject {
-    @Published var word = ""
-    @Published var dictionaryName: String?
+    var dictionaryName: String?
     @Published var message: ToastMessage?
     @Published var audioStatus: ToastMessage?
     @Published var resourceStatus: ToastMessage?
     static let statusHeight: CGFloat = 24
     var status: ToastMessage? { message == nil ? resourceStatus ?? audioStatus : nil }
-    @Published var isLoading = false
-    var onDismiss: (() -> Void)?
-    @Published var onBack: (() -> Void)?
 }
 
 private struct DictionaryPopoverSurface: View {
     @ObservedObject var model: DictionaryPopoverModel
     let webView: WKWebView
-    private var language: AppUILanguage { AppUILanguage.saved() }
 
     var body: some View {
-        if model.dictionaryName != nil {
-            content
-        } else {
-            content
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(VellumColors.borderColor, lineWidth: 1).allowsHitTesting(false) }
-        }
-    }
-
-    private var content: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                if let name = model.dictionaryName {
+            if let name = model.dictionaryName {
+                HStack(spacing: 6) {
                     Text(name).font(.system(size: 11, weight: .medium)).foregroundStyle(VellumColors.mutedColor).lineLimit(1)
                     Spacer(minLength: 4)
-                } else {
-                    if let back = model.onBack { DictionaryBackButton(action: back) }
-                    Text(model.word.isEmpty ? language.text(.dictionaryTitle) : model.word)
-                        .font(.system(size: 13, weight: .medium)).lineLimit(1)
-                    Spacer(minLength: 4)
-                    Button { model.onDismiss?() } label: { Image(systemName: "xmark") }
-                        .buttonStyle(DictionaryToolbarButtonStyle())
-                        .help(language.text(.dictionaryClose)).accessibilityLabel(language.text(.dictionaryClose))
                 }
+                .padding(.horizontal, 10).frame(height: 32)
+                VellumDivider(axis: .horizontal).frame(height: 1)
             }
-            .padding(.horizontal, 10).frame(height: model.dictionaryName == nil ? 42 : 32)
-            VellumDivider(axis: .horizontal).frame(height: 1)
             if let status = model.status {
                 FeedbackLabel(status.text, kind: status.kind)
                     .lineLimit(1).help(status.text)

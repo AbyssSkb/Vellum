@@ -10,16 +10,10 @@ struct DictionaryOxfordHeightTests {
     func configuredTypographyHeightExcludesInvisibleSettings() async throws {
         guard let path = ProcessInfo.processInfo.environment["VELLUM_TEST_MDX_PATH"] else { return }
         let defaults = UserDefaults.standard
-        let keys = [AppPreferenceKeys.dictionaryPath, AppPreferenceKeys.dictionaryAutoPronunciationEnabled]
-        let saved = keys.map { defaults.object(forKey: $0) }
-        defaults.set(path, forKey: keys[0])
-        defaults.set(false, forKey: keys[1])
-        defer {
-            for (key, value) in zip(keys, saved) {
-                if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
-            }
-        }
-        let view = DictionaryPopoverView()
+        let previous = defaults.object(forKey: AppPreferenceKeys.dictionaryAutoPronunciationEnabled)
+        defaults.set(false, forKey: AppPreferenceKeys.dictionaryAutoPronunciationEnabled)
+        defer { defaults.set(previous, forKey: AppPreferenceKeys.dictionaryAutoPronunciationEnabled) }
+        let view = DictionaryResultsView(locations: [URL(fileURLWithPath: path)])
         view.frame = NSRect(x: 0, y: 0, width: 600, height: 620)
         let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -28,10 +22,10 @@ struct DictionaryOxfordHeightTests {
         defer { view.stop(); window.contentView = nil; window.close() }
         view.lookup("typography")
         try await waitForTestCondition("Oxford typography document loaded", timeout: .seconds(20), dispatchAppKitEvents: true) {
-            !view.isLoading && !view.webView.isLoading
+            !view.isLoading && !view.results[0].webView.isLoading
         }
-        _ = try await view.webView.callAsyncJavaScript("await document.fonts.ready; return true;", contentWorld: .page)
-        let visibleBottom = try #require(try await view.webView.evaluateJavaScript(#"""
+        _ = try await view.results[0].webView.callAsyncJavaScript("await document.fonts.ready; return true;", contentWorld: .page)
+        let visibleBottom = try #require(try await view.results[0].webView.evaluateJavaScript(#"""
             (() => {
               const derivative = document.querySelector('.oald.visible .xrefs[xt="derivative"]');
               const entry = derivative.closest('.oald-entry-root');
