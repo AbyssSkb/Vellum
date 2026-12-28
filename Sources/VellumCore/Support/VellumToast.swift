@@ -196,6 +196,34 @@ extension AppState {
     }
 }
 
+/// The document search HUD shares the notification capsule, but owns its input and lifetime.
+@MainActor
+enum ToastCapsule {
+    static let height: CGFloat = 40
+    static let leading: CGFloat = 20
+    static let trailing: CGFloat = 22
+    static let iconSize: CGFloat = 16
+    static let iconSpacing: CGFloat = 9
+    static let font = NSFont.systemFont(ofSize: 13, weight: .medium)
+
+    static func apply(to view: NSView, kind: ToastKind, shadowHost: NSView? = nil) {
+        let tint = VellumColors.background.blended(withFraction: 0.08, of: kind.color) ?? VellumColors.background
+        view.wantsLayer = true
+        view.layer?.backgroundColor = (view is NSVisualEffectView ? tint.withAlphaComponent(0.98) : tint).cgColor
+        view.layer?.cornerCurve = .circular
+        view.layer?.borderWidth = 0.75
+        view.layer?.borderColor = kind.color.withAlphaComponent(0.22).cgColor
+
+        // A clipped material needs its shadow outside the mask.
+        shadowHost?.wantsLayer = true
+        let host = shadowHost ?? view
+        host.layer?.shadowColor = NSColor.black.cgColor
+        host.layer?.shadowOpacity = 0.22
+        host.layer?.shadowRadius = 12
+        host.layer?.shadowOffset = NSSize(width: 0, height: -4)
+    }
+}
+
 @MainActor
 final class ToastView: NSView {
     private(set) var event: ToastMessage
@@ -211,16 +239,7 @@ final class ToastView: NSView {
         self.event = event
         self.autoDismiss = autoDismiss
         super.init(frame: .zero)
-        wantsLayer = true
-        layer?.backgroundColor = (VellumColors.background.blended(withFraction: 0.08, of: kind.color)
-                                 ?? VellumColors.background).cgColor
-        layer?.cornerCurve = .circular
-        layer?.borderWidth = 0.75
-        layer?.borderColor = kind.color.withAlphaComponent(0.22).cgColor
-        layer?.shadowColor = NSColor.black.cgColor
-        layer?.shadowOpacity = 0.22
-        layer?.shadowRadius = 12
-        layer?.shadowOffset = NSSize(width: 0, height: -4)
+        ToastCapsule.apply(to: self, kind: kind)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(message)
@@ -232,7 +251,7 @@ final class ToastView: NSView {
         icon.translatesAutoresizingMaskIntoConstraints = false
         icon.setAccessibilityElement(false)
         let label = NSTextField(wrappingLabelWithString: message)
-        label.font = .systemFont(ofSize: 13, weight: .medium)
+        label.font = ToastCapsule.font
         label.textColor = VellumColors.foreground
         label.maximumNumberOfLines = 5
         label.lineBreakMode = .byTruncatingTail
@@ -242,14 +261,14 @@ final class ToastView: NSView {
         addSubview(icon)
         addSubview(label)
         NSLayoutConstraint.activate([
-            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ToastCapsule.leading),
             icon.centerYAnchor.constraint(equalTo: centerYAnchor),
-            icon.widthAnchor.constraint(equalToConstant: 16),
-            icon.heightAnchor.constraint(equalToConstant: 16),
-            label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 9),
+            icon.widthAnchor.constraint(equalToConstant: ToastCapsule.iconSize),
+            icon.heightAnchor.constraint(equalToConstant: ToastCapsule.iconSize),
+            label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: ToastCapsule.iconSpacing),
             label.topAnchor.constraint(equalTo: topAnchor, constant: 11),
             label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -11),
-            heightAnchor.constraint(greaterThanOrEqualToConstant: 40)
+            heightAnchor.constraint(greaterThanOrEqualToConstant: ToastCapsule.height)
         ])
         var actionTitle = event.actionTitle
         if kind == .error, event.action == nil,
@@ -273,7 +292,7 @@ final class ToastView: NSView {
                 button.centerYAnchor.constraint(equalTo: centerYAnchor)
             ])
         } else {
-            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -22).isActive = true
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -ToastCapsule.trailing).isActive = true
         }
     }
 

@@ -176,7 +176,7 @@ A quick tap on plain `Tab` switches pane focus instead. Leaving the gallery pres
 
 ## Search and select text
 
-Press `/`, type a query, and press `Enter`. The search field expands while you type and contracts when confirmed. Click the compact search bar to edit the same query without leaving the current match.
+Press `/` to search at the bottom of the reading area. Type a query to preview matches. Press `Enter` to collapse the field to the query and match count. Click it to resume editing without leaving the current match.
 
 ![PDF search with match highlighting and a result counter](images/vellum-search.png)
 

@@ -7,13 +7,14 @@ import Testing
 @Suite("PDF search focus")
 struct PDFSearchFocusTests {
     @Test(arguments: [false, true])
-    func longResultCountsHaveRoomBesideTheProgressIndicator(mini: Bool) throws {
+    func longResultCountsHaveRoomBesideTheProgressIndicator(mini: Bool) async throws {
         _ = NSApplication.shared
         let overlay = SearchCommandOverlayView(query: "alpha")
         overlay.frame = NSRect(x: 0, y: 0, width: 700, height: 600)
         if mini { overlay.showMini(query: "alpha") }
         let surface = try #require(overlay.subviews.first as? NSVisualEffectView)
-        let input = try #require(surface.subviews.first { $0.identifier?.rawValue == "pdf-search-input" })
+        let identifier = mini ? "pdf-search-query" : "pdf-search-input"
+        let input = try #require(surface.subviews.first { $0.identifier?.rawValue == identifier } as? NSTextField)
         let status = try #require(surface.subviews.first { $0.identifier?.rawValue == "pdf-search-status" } as? NSTextField)
         let progress = try #require(surface.subviews.first { $0.identifier?.rawValue == "pdf-search-progress" })
 
@@ -29,7 +30,7 @@ struct PDFSearchFocusTests {
                       .noMatch(AppUILanguage.chinese.text(.searchNoMatch)), .hint("")] {
             overlay.update(status: state)
             overlay.layoutSubtreeIfNeeded()
-            #expect(input.frame == initialInputFrame)
+            if !mini { #expect(input.frame == initialInputFrame) }
         }
 
         var pendingInputFrame: NSRect?
@@ -38,16 +39,15 @@ struct PDFSearchFocusTests {
             overlay.layoutSubtreeIfNeeded()
             let measuredTextWidth = ceil(status.stringValue.size(withAttributes: [.font: try #require(status.font)]).width)
             #expect(status.frame.width >= measuredTextWidth + 4)
-            #expect(progress.isHidden == !pending)
-            #expect(!pending || progress.frame.maxX < status.frame.minX)
-            #expect(input.frame.maxX < (pending ? progress.frame.minX : status.frame.minX))
-            #expect(surface.bounds.contains(status.frame))
-            if mini {
-                #expect(surface.frame.width <= 224)
-            } else {
-                #expect(input.frame == initialInputFrame)
-                #expect(input.frame.width >= 300)
+            if pending {
+                try await waitForTestCondition("A sustained search shows progress") { !progress.isHidden }
             }
+            #expect(progress.isHidden == !pending)
+            #expect(progress.frame.maxX < input.frame.minX)
+            #expect(input.frame.maxX < status.frame.minX)
+            #expect(surface.bounds.contains(status.frame))
+            #expect(input.frame.width >= input.intrinsicContentSize.width)
+            if !mini { #expect(input.frame == initialInputFrame) }
             #expect(surface.layer?.cornerRadius == surface.bounds.height / 2)
             if pending {
                 pendingInputFrame = input.frame
@@ -75,6 +75,36 @@ struct PDFSearchFocusTests {
     }
 
     @Test
+    func compactSearchFitsTheQueryWithoutShiftingAcrossDigitBoundaries() throws {
+        _ = NSApplication.shared
+        let overlay = SearchCommandOverlayView(query: "ink")
+        overlay.frame = NSRect(x: 0, y: 0, width: 700, height: 540)
+        let surface = try #require(overlay.subviews.first)
+        overlay.showMini(query: "ink")
+        overlay.update(status: .count(current: 9, total: 123))
+        overlay.layoutSubtreeIfNeeded()
+        let compact = surface.frame
+        let status = try #require(surface.subviews.first { $0.identifier?.rawValue == "pdf-search-status" } as? NSTextField)
+        for index in [10, 100, 123] {
+            overlay.update(status: .count(current: index, total: 123))
+            overlay.layoutSubtreeIfNeeded()
+            #expect(surface.frame == compact)
+            #expect(status.frame.width >= status.intrinsicContentSize.width)
+        }
+
+        overlay.showMini(query: "reading behavior")
+        overlay.layoutSubtreeIfNeeded()
+        #expect(surface.frame.width > compact.width)
+        #expect(surface.frame.midX == compact.midX)
+        overlay.frame.size.width = 290
+        overlay.showMini(query: String(repeating: "a long search phrase ", count: 8))
+        overlay.layoutSubtreeIfNeeded()
+        #expect(overlay.bounds.contains(surface.frame))
+        #expect(surface.bounds.contains(status.frame))
+        #expect(status.frame.width >= status.intrinsicContentSize.width)
+    }
+
+    @Test
     func searchUsesOneSurfaceAndKeepsTheInputStableAcrossStatuses() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }
@@ -85,7 +115,7 @@ struct PDFSearchFocusTests {
         fixture.reader.layoutSubtreeIfNeeded()
         let inputFrame = field.frame
         #expect(surface.subviews.allSatisfy { !($0 is NSVisualEffectView) })
-        #expect(inputFrame.width >= 300)
+        #expect(surface.bounds.contains(inputFrame))
         #expect(status.stringValue.isEmpty)
         #expect(progress.isHidden)
 
@@ -94,7 +124,8 @@ struct PDFSearchFocusTests {
             field.stringValue = query
             field.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: field))
             fixture.reader.layoutSubtreeIfNeeded()
-            #expect(!progress.isHidden)
+            #expect(controller.isSearchPending)
+            #expect(progress.isHidden)
             #expect(field.frame == inputFrame)
             try await waitForTestCondition("Search status is complete") { !controller.isSearchPending }
             fixture.reader.layoutSubtreeIfNeeded()
@@ -103,6 +134,39 @@ struct PDFSearchFocusTests {
             #expect(status.stringValue == (query == "alpha" ? "1 / 1" : AppUILanguage.saved().text(.searchNoMatch)))
             #expect(status.textColor == (query == "alpha" ? VellumColors.muted : NSColor.systemOrange))
         }
+    }
+
+    @Test
+    func editingAPhraseUsesFreeCounterSpaceAndKeepsTheInsertionPointVisible() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let field = try fixture.begin()
+        let editor = try await fixture.focusedEditor(for: field)
+        let surface = try #require(field.superview)
+        let status = try #require(surface.subviews.first { $0.identifier?.rawValue == "pdf-search-status" } as? NSTextField)
+        let origin = field.frame.origin
+        let phrase = "Visual hierarchy and navigation"
+        editor.insertText(phrase, replacementRange: editor.selectedRange)
+        let controller = try #require(fixture.reader.searchController)
+        try await waitForTestCondition("Phrase search completes") { !controller.isSearchPending }
+        fixture.reader.layoutSubtreeIfNeeded()
+        let phraseWidth = ceil(phrase.size(withAttributes: [.font: try #require(field.font)]).width)
+        #expect(field.frame.origin == origin)
+        #expect(field.frame.width >= phraseWidth + 4)
+        #expect(field.frame.maxX < status.frame.minX)
+        #expect(status.frame.width >= status.intrinsicContentSize.width)
+
+        editor.insertText(String(repeating: " in a document", count: 6), replacementRange: editor.selectedRange)
+        fixture.reader.layoutSubtreeIfNeeded()
+        let selection = editor.selectedRange
+        #expect(selection.location == editor.string.utf16.count)
+        let overlay = try #require(surface.superview as? SearchCommandOverlayView)
+        overlay.showMini(query: editor.string)
+        try #require(fixture.window.makeFirstResponder(fixture.reader))
+        overlay.focus()
+        let resumed = try await fixture.focusedEditor(for: field)
+        #expect(resumed.selectedRange == selection)
+        #expect(resumed.visibleRect.minX > 0)
     }
 
     @Test
