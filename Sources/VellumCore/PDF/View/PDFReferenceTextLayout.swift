@@ -98,24 +98,25 @@ enum PDFReferenceTextLayout {
                             centerY: rect.midY, height: rect.height))
                     }
                 }
-                var previous: (range: NSRange, bounds: CGRect)?
+                var previous: (range: NSRange, alignment: CGRect)?
                 for character in segment {
                     let glyph = glyphs[character.sourceIndex]
                     if let previous, glyph.range.location > NSMaxRange(previous.range) {
                         let gap = NSRange(location: NSMaxRange(previous.range), length: glyph.range.location - NSMaxRange(previous.range))
-                        let width = glyph.bounds.minX - previous.bounds.maxX
+                        let width = glyph.alignment.minX - previous.alignment.maxX
                         if source.substring(with: gap).trimmingCharacters(in: .whitespaces).isEmpty {
                             if width > 0.5 { result += " " }
                             // Only restore internal spaces, never PDFKit's
                             // synthetic space spanning a column gutter.
-                            appendSlots(gap, CGRect(x: previous.bounds.maxX, y: glyph.bounds.minY,
-                                                    width: max(0, width), height: glyph.bounds.height))
+                            appendSlots(gap, CGRect(x: previous.alignment.maxX, y: glyph.alignment.minY,
+                                                    width: max(0, width), height: glyph.alignment.height))
                         }
                     }
-                    appendSlots(glyph.range, glyph.bounds)
+                    // Carets follow PDFKit selection advances, not the tighter ink used for crops.
+                    appendSlots(glyph.range, glyph.alignment)
                     result += source.substring(with: glyph.range)
                     bounds = bounds.union(glyph.bounds)
-                    previous = (glyph.range, glyph.bounds)
+                    previous = (glyph.range, glyph.alignment)
                 }
                 let sizes = segment.map { glyphs[$0.sourceIndex].fontSize }.filter { $0 > 0 }.sorted()
                 return Line(bounds: bounds, text: result, fontSize: sizes.isEmpty ? 0 : sizes[sizes.count / 2],
