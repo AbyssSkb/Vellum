@@ -39,9 +39,7 @@ struct PDFOutlineView: NSViewRepresentable {
         // Preserve the custom title fonts and cell geometry from the first draw.
         outlineView.rowSizeStyle = .custom
         outlineView.gridStyleMask = []
-        if #available(macOS 11.0, *) {
-            outlineView.style = .plain
-        }
+        outlineView.style = .plain
 
         let column = NSTableColumn(identifier: Coordinator.columnIdentifier)
         column.resizingMask = .autoresizingMask

@@ -134,14 +134,11 @@ enum PDFNativeScrollBoundsConstraint {
                 let animationGeneration = context.generation
                 let started = ProcessInfo.processInfo.systemUptime
                 let timer = Timer(timeInterval: 1.0 / 120.0, repeats: true) { [weak context, weak scrollView] timer in
-                    MainActor.assumeIsolated {
-                        guard let context, let scrollView, context.generation == animationGeneration else {
-                            timer.invalidate()
-                            return
-                        }
+                    let finished = MainActor.assumeIsolated {
+                        guard let context, let scrollView, context.generation == animationGeneration else { return true }
                         guard isValid(context, in: scrollView) else {
                             context.clear()
-                            return
+                            return true
                         }
                         let progress = min(max((ProcessInfo.processInfo.systemUptime - started) / 0.16, 0), 1)
                         let eased = 1 - pow(1 - progress, 3)
@@ -151,11 +148,10 @@ enum PDFNativeScrollBoundsConstraint {
                             current: origin.y, target: target.y, progress: eased
                         )))
                         scrollView.reflectScrolledClipView(clipView)
-                        if progress == 1 {
-                            timer.invalidate()
-                            context.settleTimer = nil
-                        }
+                        if progress == 1 { context.settleTimer = nil }
+                        return progress == 1
                     }
+                    if finished { timer.invalidate() }
                 }
                 context.settleTimer = timer
                 RunLoop.main.add(timer, forMode: .common)

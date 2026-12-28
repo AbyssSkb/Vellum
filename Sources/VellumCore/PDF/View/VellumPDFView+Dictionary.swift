@@ -173,9 +173,10 @@ extension VellumPDFView {
                 overlays.dictionaryLifecycleObservers.append(NotificationCenter.default.addObserver(
                     forName: name, object: nil, queue: .main
                 ) { [weak self] notification in
+                    let keyWindow = notification.object as? NSWindow
                     MainActor.assumeIsolated {
                         guard let self else { return }
-                        if let keyWindow = notification.object as? NSWindow, keyWindow !== self.window {
+                        if let keyWindow, keyWindow !== self.window {
                             self.dismissDictionaryPopover(restoreFocus: false)
                         } else {
                             self.overlays.dictionaryAccessCompletion?()
