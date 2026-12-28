@@ -354,7 +354,9 @@ With the built-in theme selected, **Advanced** opens `themes/custom.conf` for ed
 
 ### Notifications and updates
 
-Results for actions such as copying, dictionary lookups, connection tests, and update checks appear at the top of the originating window without moving keyboard focus. A Toast lasts 3.2 seconds, or 5 seconds for an error. Repeats do not extend that time. Ordinary messages wait for an error to clear. Word and link jump hints stay with the active interaction.
+Copy, dictionary, connection, and update results appear at the top of the window without moving keyboard focus. A toast lasts 3.2 seconds, or 5 seconds for an error. Repeats do not extend that time. Ordinary messages wait for an error to clear. Long messages wrap. When **View Details** appears, choose it to read and copy the full text.
+
+The keyboard icon marks a word or link jump waiting for input. Its hint stays visible until you type a matching letter or leave the mode.
 
 Vellum explains failures when opening, restoring, or reloading files. A batch shows one summary. Choose **View Details** to read and copy the full report. If you miss the notification, press `Command-Shift-O` or choose **File → File Opening Errors…** to review up to ten unread batches. Press `Esc` to return to the reader.
 

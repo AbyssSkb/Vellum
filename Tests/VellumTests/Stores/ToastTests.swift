@@ -101,7 +101,14 @@ struct ToastTests {
         let toast = try #require(currentToast(in: window))
         let button = try #require(toast.subviews.compactMap { $0 as? NSButton }.first)
         let icon = try #require(toast.subviews.compactMap { $0 as? NSImageView }.first)
-        #expect(toast.layer?.cornerRadius == toast.bounds.height / 2)
+        let label = try #require(toast.subviews.compactMap { $0 as? NSTextField }.first)
+        let outline = try #require(toast.layer?.shadowPath)
+        #expect(label.frame.height > button.frame.height)
+        for x in [label.frame.minX, label.frame.maxX] {
+            for y in [label.frame.minY, label.frame.maxY] {
+                #expect(outline.contains(CGPoint(x: x, y: y)))
+            }
+        }
         #expect(abs(icon.frame.midY - toast.bounds.midY) < 0.5)
         #expect(toast.frame.width > 100)
         #expect(toast.frame.width <= 288)

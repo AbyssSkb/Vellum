@@ -113,6 +113,7 @@ public enum VellumToast {
         // A keyboard mode owns its hint until the interaction ends. Only operation results
         // compete for the timed slot; keep at most the latest result behind an error.
         var other: ToastView?
+        var replacing = false
         for case let current as ToastView in host.subviews {
             guard current.autoDismiss == autoDismiss else { other = current; continue }
             if !current.isDismissing {
@@ -124,12 +125,12 @@ public enum VellumToast {
                     return nil
                 }
             }
+            replacing = !current.isDismissing
             current.dismiss(animated: false)
         }
         let availableWidth = min(500, content.bounds.width - 32)
         let toast = ToastView(event: event, autoDismiss: autoDismiss, availableWidth: availableWidth)
         toast.translatesAutoresizingMaskIntoConstraints = false
-        toast.alphaValue = 0
         // SwiftUI owns its hosting view's child layout; keep the banner beside that content.
         host.addSubview(toast, positioned: .above, relativeTo: content)
         let offset = (content as? ToastLayout)?.toastOffset
@@ -149,10 +150,7 @@ public enum VellumToast {
             toast.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor, constant: -16)
         ])
         host.layoutSubtreeIfNeeded()
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.16
-            toast.animator().alphaValue = 1
-        }
+        ToastCapsule.reveal(toast, offset: replacing ? 0 : 5)
         if autoDismiss { toast.scheduleDismiss(after: event.kind == .error ? 5 : 3.2) }
         NSAccessibility.post(element: toast, notification: .announcementRequested, userInfo: [
             .announcement: event.text,
@@ -196,31 +194,88 @@ extension AppState {
     }
 }
 
-/// The document search HUD shares the notification capsule, but owns its input and lifetime.
+/// One ink surface for transient feedback and persistent document search.
 @MainActor
-enum ToastCapsule {
+struct ToastCapsule {
     static let height: CGFloat = 40
-    static let leading: CGFloat = 20
-    static let trailing: CGFloat = 22
-    static let iconSize: CGFloat = 16
-    static let iconSpacing: CGFloat = 9
+    static let leading: CGFloat = 16
+    static let trailing: CGFloat = 18
+    static let iconSize: CGFloat = 18
+    static let iconSpacing: CGFloat = 7
+    static let textInset = leading + iconSize + iconSpacing
     static let font = NSFont.systemFont(ofSize: 13, weight: .medium)
+    private static let easeOut = CAMediaTimingFunction(controlPoints: 0.22, 0.75, 0.22, 1)
+    private let highlight = CAGradientLayer()
 
-    static func apply(to view: NSView, kind: ToastKind, shadowHost: NSView? = nil) {
-        let tint = VellumColors.background.blended(withFraction: 0.08, of: kind.color) ?? VellumColors.background
+    func install(on view: NSView, shadowHost: NSView? = nil) {
+        let workspace = NSWorkspace.shared
+        let contrast = workspace.accessibilityDisplayShouldIncreaseContrast
+        let useMaterial = view is NSVisualEffectView && !contrast && !workspace.accessibilityDisplayShouldReduceTransparency
         view.wantsLayer = true
-        view.layer?.backgroundColor = (view is NSVisualEffectView ? tint.withAlphaComponent(0.98) : tint).cgColor
         view.layer?.cornerCurve = .circular
-        view.layer?.borderWidth = 0.75
-        view.layer?.borderColor = kind.color.withAlphaComponent(0.22).cgColor
+        view.layer?.backgroundColor = VellumColors.background.withAlphaComponent(useMaterial ? 0.94 : 1).cgColor
+        view.layer?.borderWidth = contrast ? 1 : 0.75
+        view.layer?.borderColor = VellumColors.foreground.withAlphaComponent(contrast ? 0.58 : 0.17).cgColor
+        highlight.anchorPoint = .zero
+        highlight.masksToBounds = true
+        highlight.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+        highlight.colors = [NSColor.clear.cgColor, VellumColors.foreground.withAlphaComponent(0.055).cgColor]
+        view.layer?.addSublayer(highlight)
 
-        // A clipped material needs its shadow outside the mask.
-        shadowHost?.wantsLayer = true
+        // The search material clips at the rim, so its shadow belongs to the overlay instead.
         let host = shadowHost ?? view
-        host.layer?.shadowColor = NSColor.black.cgColor
-        host.layer?.shadowOpacity = 0.22
-        host.layer?.shadowRadius = 12
-        host.layer?.shadowOffset = NSSize(width: 0, height: -4)
+        host.wantsLayer = true
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.19)
+        shadow.shadowBlurRadius = 9
+        shadow.shadowOffset = NSSize(width: 0, height: -3)
+        host.shadow = shadow
+    }
+
+    func updateOutline(of view: NSView, shadowHost: NSView? = nil) {
+        let rect = shadowHost == nil ? view.bounds : view.frame
+        // A full semicircle would cut into the first and last lines of a long message.
+        let radius = rect.height > Self.height + 4 ? 15 : min(rect.width, rect.height) / 2
+        view.layer?.cornerRadius = radius
+        highlight.cornerRadius = radius
+        (shadowHost ?? view).layer?.shadowPath = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+    }
+
+    func place(_ surface: NSVisualEffectView, at rect: NSRect, movingTrailingView trailing: NSView?) {
+        guard let host = surface.superview, let layer = surface.layer else { return }
+        let delta = trailing == nil ? 0 : (layer.presentation() ?? layer).bounds.width - rect.width
+        let oldOutline = delta == 0 ? nil : (host.layer?.presentation() ?? host.layer)?.shadowPath
+        surface.frame = rect
+        updateOutline(of: surface, shadowHost: host)
+
+        // Move the two ends independently. Scaling the whole layer would squeeze glyphs,
+        // and animating the field's actual frame would move its insertion point and IME.
+        guard let trailing, let oldOutline, surface.window != nil,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        Self.animate(layer, "bounds.size.width", from: delta)
+        Self.animate(highlight, "bounds.size.width", from: delta)
+        Self.animate(layer, "position.x", from: delta * (layer.anchorPoint.x - 0.5))
+        Self.animate(trailing.layer, "position.x", from: delta)
+        Self.animate(host.layer, "shadowPath", from: oldOutline, additive: false)
+    }
+
+    static func reveal(_ view: NSView, offset: CGFloat) {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        // A replacement is already in the reader's line of sight. Don't replay the entrance.
+        animate(view.layer, "opacity", from: offset == 0 ? -0.24 : -1.0)
+        if offset != 0 {
+            animate(view.layer, "transform.translation.y", from: view.superview?.isFlipped == true ? -offset : offset)
+        }
+    }
+
+    private static func animate(_ layer: CALayer?, _ key: String, from: Any, additive: Bool = true) {
+        let animation = CABasicAnimation(keyPath: key)
+        animation.isAdditive = additive
+        animation.fromValue = from
+        if additive { animation.toValue = 0 }
+        animation.duration = 0.19
+        animation.timingFunction = easeOut
+        layer?.add(animation, forKey: key)
     }
 }
 
@@ -233,20 +288,22 @@ final class ToastView: NSView {
     fileprivate var deferred: ToastMessage?
     fileprivate private(set) var isDismissing = false
     private var dismissalTask: Task<Void, Never>?
+    private let capsule = ToastCapsule()
     private var actionButton: NSButton?
 
     init(event: ToastMessage, autoDismiss: Bool, availableWidth: CGFloat) {
         self.event = event
         self.autoDismiss = autoDismiss
         super.init(frame: .zero)
-        ToastCapsule.apply(to: self, kind: kind)
+        capsule.install(on: self)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(message)
         toolTip = message
 
         let icon = NSImageView()
-        icon.image = NSImage(systemSymbolName: kind.symbol, accessibilityDescription: nil)
+        icon.image = NSImage(systemSymbolName: autoDismiss ? kind.symbol : "keyboard", accessibilityDescription: nil)
+        icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
         icon.contentTintColor = kind.color
         icon.translatesAutoresizingMaskIntoConstraints = false
         icon.setAccessibilityElement(false)
@@ -254,7 +311,9 @@ final class ToastView: NSView {
         label.font = ToastCapsule.font
         label.textColor = VellumColors.foreground
         label.maximumNumberOfLines = 5
-        label.lineBreakMode = .byTruncatingTail
+        label.lineBreakMode = .byWordWrapping
+        label.cell?.truncatesLastVisibleLine = true
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         label.translatesAutoresizingMaskIntoConstraints = false
         label.setAccessibilityElement(false)
         label.toolTip = message
@@ -271,8 +330,9 @@ final class ToastView: NSView {
             heightAnchor.constraint(greaterThanOrEqualToConstant: ToastCapsule.height)
         ])
         var actionTitle = event.actionTitle
+        let textWidth = availableWidth - ToastCapsule.textInset - ToastCapsule.trailing
         if kind == .error, event.action == nil,
-           message.contains(where: \.isNewline) || label.attributedStringValue.size().width > 2 * (availableWidth - 67) {
+           message.contains(where: \.isNewline) || label.attributedStringValue.size().width > 2 * textWidth {
             actionTitle = AppUILanguage.saved().text(.viewDetails)
         }
         if let actionTitle {
@@ -300,7 +360,7 @@ final class ToastView: NSView {
 
     override func layout() {
         super.layout()
-        layer?.cornerRadius = min(bounds.width, bounds.height) / 2
+        capsule.updateOutline(of: self)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -330,8 +390,14 @@ final class ToastView: NSView {
         dismissalTask = nil
         isDismissing = true
         guard animated else { removeFromSuperview(); return }
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            alphaValue = 0
+            finish()
+            return
+        }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.14
+            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
             animator().alphaValue = 0
         } completionHandler: { [weak self] in
             Task { @MainActor in self?.finish() }
@@ -365,7 +431,12 @@ final class ToastView: NSView {
 private final class ToastActionButton: NSButton {
     private var hovered = false
     override var intrinsicContentSize: NSSize {
-        NSSize(width: ceil(attributedTitle.size().width) + 22, height: 28)
+        NSSize(width: ceil(attributedTitle.size().width) + 24, height: 32)
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        addCursorRect(bounds, cursor: .pointingHand)
     }
 
     override func mouseEntered(with event: NSEvent) { hovered = true; needsDisplay = true }
@@ -373,8 +444,12 @@ private final class ToastActionButton: NSButton {
 
     override func draw(_ dirtyRect: NSRect) {
         let active = hovered || isHighlighted || window?.firstResponder === self
-        VellumColors.foreground.withAlphaComponent(active ? 0.19 : 0.09).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 14, yRadius: 14).fill()
+        let pill = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 3), xRadius: 13, yRadius: 13)
+        VellumColors.foreground.withAlphaComponent(isHighlighted ? 0.21 : active ? 0.15 : 0.08).setFill()
+        pill.fill()
+        VellumColors.blue.withAlphaComponent(active ? 0.45 : 0.18).setStroke()
+        pill.lineWidth = 0.75
+        pill.stroke()
         let size = attributedTitle.size()
         attributedTitle.draw(at: NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2))
     }

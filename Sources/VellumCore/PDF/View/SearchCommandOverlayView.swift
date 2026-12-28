@@ -13,25 +13,9 @@ final class SearchCommandOverlayView: NSView, NSTextFieldDelegate {
         case noMatch(String)
         case count(current: Int, total: Int)
 
-        var text: String {
-            switch self {
-            case .hint(let text), .noMatch(let text):
-                return text
-            case .searching(let current, let total):
-                return current.map { "\($0) / \(total)" } ?? ""
-            case .count(let current, let total):
-                return "\(current) / \(total)"
-            }
-        }
-
         var isSearching: Bool {
             if case .searching = self { return true }
             return false
-        }
-
-        var color: NSColor {
-            if case .noMatch = self { return ToastKind.warning.color }
-            return VellumColors.muted
         }
     }
 
@@ -46,18 +30,18 @@ final class SearchCommandOverlayView: NSView, NSTextFieldDelegate {
         return responder === textField || responder === textField.currentEditor()
     }
 
-    private static let statusFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-    private static let editingStatusWidth = measuredWidth("9999999 / 9999999")
+    private static let editingStatusWidth = SearchStatusLabel.measuredWidth("9999999 / 9999999")
 
+    private let capsule = ToastCapsule()
     private let container = NSVisualEffectView()
     private let iconView = NSImageView()
     private let textField = SearchCommandTextField()
     private let queryLabel = NSTextField(labelWithString: "")
-    private let statusLabel = NSTextField(labelWithString: "")
+    private let statusLabel = SearchStatusLabel(labelWithString: "")
     private let progressIndicator = NSProgressIndicator()
     private var presentation: Presentation = .editing
+    private var animateResize = false
     private var inputWidth: CGFloat = 0
-    private var statusWidth: CGFloat = 0
     private var progressTask: Task<Void, Never>?
     private var savedSelection: NSRange?
 
@@ -67,7 +51,6 @@ final class SearchCommandOverlayView: NSView, NSTextFieldDelegate {
         configureLabels()
         configureTextField(query: query)
 
-        addSubview(container)
         container.addSubview(iconView)
         container.addSubview(textField)
         container.addSubview(queryLabel)
@@ -82,12 +65,7 @@ final class SearchCommandOverlayView: NSView, NSTextFieldDelegate {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        guard window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0
-        fade.toValue = 1
-        fade.duration = 0.16
-        layer?.add(fade, forKey: "showSearch")
+        if window != nil { ToastCapsule.reveal(self, offset: -4) }
     }
 
     override func layout() {
@@ -95,7 +73,8 @@ final class SearchCommandOverlayView: NSView, NSTextFieldDelegate {
 
         let editing = presentation == .editing
         let height = ToastCapsule.height
-        let textX = ToastCapsule.leading + ToastCapsule.iconSize + ToastCapsule.iconSpacing
+        let textX = ToastCapsule.textInset
+        let statusWidth = statusLabel.reservedWidth
         let gap: CGFloat = editing || statusWidth > 0 ? 8 : 0
         let insets = textX + gap + ToastCapsule.trailing
         // Keep the left edge stationary as results arrive. Only a committed query shrinks the capsule.
@@ -103,12 +82,10 @@ final class SearchCommandOverlayView: NSView, NSTextFieldDelegate {
         let width = min(preferred, max(0, bounds.width - 32))
         let frame = NSRect(x: bounds.midX - width / 2, y: 24, width: width, height: height)
         if container.frame != frame {
-            container.frame = frame
-            let radius = min(height, width) / 2
-            container.layer?.cornerRadius = radius
-            layer?.shadowPath = CGPath(roundedRect: frame, cornerWidth: radius, cornerHeight: radius, transform: nil)
+            capsule.place(container, at: frame, movingTrailingView: animateResize ? statusLabel : nil)
             window?.invalidateCursorRects(for: self)
         }
+        animateResize = false
 
         let iconSize = ToastCapsule.iconSize
         iconView.frame = NSRect(x: ToastCapsule.leading, y: (height - iconSize) / 2, width: iconSize, height: iconSize)
@@ -132,7 +109,9 @@ final class SearchCommandOverlayView: NSView, NSTextFieldDelegate {
         } else {
             queryLabel.frame = textFrame
         }
-        statusLabel.frame = NSRect(x: textFrame.maxX + gap, y: (height - 22) / 2, width: counter, height: 22)
+        let visibleWidth = min(counter, statusWidth)
+        statusLabel.frame = NSRect(x: width - ToastCapsule.trailing - visibleWidth, y: (height - 22) / 2,
+                                   width: visibleWidth, height: 22)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -174,8 +153,7 @@ final class SearchCommandOverlayView: NSView, NSTextFieldDelegate {
 
     func focus() {
         let selection = savedSelection
-        presentation = .editing
-        updatePresentation()
+        updatePresentation(.editing)
         layoutSubtreeIfNeeded()
 
         let expectedResponder = window?.firstResponder
@@ -196,17 +174,8 @@ final class SearchCommandOverlayView: NSView, NSTextFieldDelegate {
     }
 
     func update(status: Status) {
-        let text = status.text
-        statusLabel.stringValue = text
-        statusLabel.textColor = status.color
-        if presentation == .mini { setAccessibilityValue(text) }
-        switch status {
-        case .count(_, let total), .searching(.some, let total):
-            // Keep the capsule centered when moving between, for example, hits 9 and 10.
-            statusWidth = Self.measuredWidth("\(total) / \(total)")
-        default:
-            statusWidth = text.isEmpty ? 0 : Self.measuredWidth(text)
-        }
+        statusLabel.update(status)
+        if presentation == .mini { setAccessibilityValue(statusLabel.stringValue) }
         showProgress(status.isSearching)
         needsLayout = true
     }
@@ -234,8 +203,7 @@ final class SearchCommandOverlayView: NSView, NSTextFieldDelegate {
     func showMini(query: String) {
         if presentation == .editing { savedSelection = textField.currentEditor()?.selectedRange }
         queryLabel.stringValue = query
-        presentation = .mini
-        updatePresentation()
+        updatePresentation(.mini)
     }
 
     func controlTextDidChange(_ notification: Notification) {
@@ -281,8 +249,9 @@ final class SearchCommandOverlayView: NSView, NSTextFieldDelegate {
         container.material = .hudWindow
         container.blendingMode = .withinWindow
         container.state = .active
-        ToastCapsule.apply(to: container, kind: .info, shadowHost: self)
+        capsule.install(on: container, shadowHost: self)
         container.layer?.masksToBounds = true
+        addSubview(container)
         container.addTrackingArea(NSTrackingArea(rect: .zero, options: [.inVisibleRect, .mouseEnteredAndExited, .activeInKeyWindow],
                                                  owner: self))
     }
@@ -308,7 +277,8 @@ final class SearchCommandOverlayView: NSView, NSTextFieldDelegate {
         queryLabel.font = ToastCapsule.font
         queryLabel.textColor = VellumColors.foreground
         queryLabel.lineBreakMode = .byTruncatingMiddle
-        statusLabel.font = Self.statusFont
+        statusLabel.wantsLayer = true
+        statusLabel.font = SearchStatusLabel.countFont
         statusLabel.alignment = .right
         statusLabel.textColor = VellumColors.muted
         statusLabel.lineBreakMode = .byClipping
@@ -352,7 +322,9 @@ final class SearchCommandOverlayView: NSView, NSTextFieldDelegate {
         }
     }
 
-    private func updatePresentation() {
+    private func updatePresentation(_ next: Presentation = .editing) {
+        animateResize = next != presentation && !container.frame.isEmpty
+        presentation = next
         let isEditing = presentation == .editing
         textField.isHidden = !isEditing
         queryLabel.isHidden = isEditing
@@ -364,9 +336,63 @@ final class SearchCommandOverlayView: NSView, NSTextFieldDelegate {
         window?.invalidateCursorRects(for: self)
         needsLayout = true
     }
+}
 
-    private static func measuredWidth(_ text: String) -> CGFloat {
-        ceil(text.size(withAttributes: [.font: statusFont]).width) + 5
+private final class SearchStatusLabel: NSTextField {
+    static let countFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+    // Attributed text takes its alignment from the paragraph, not the field's cell.
+    private static let countStyle: NSParagraphStyle = {
+        let style = NSMutableParagraphStyle()
+        style.alignment = .right
+        style.lineBreakMode = .byClipping
+        return style
+    }()
+    private static let inset: CGFloat = 10
+    private(set) var reservedWidth: CGFloat = 0
+    private var resultTotal: Int?
+
+    static func measuredWidth(_ text: String) -> CGFloat {
+        ceil(text.size(withAttributes: [.font: countFont]).width) + 5 + inset
+    }
+
+    func update(_ status: SearchCommandOverlayView.Status) {
+        switch status {
+        case .count(let current, let total), .searching(let current?, let total):
+            // Keep both the outline and the separator still when moving from hit 9 to 10.
+            if resultTotal != total {
+                resultTotal = total
+                reservedWidth = Self.measuredWidth("\(total) / \(total)")
+            }
+            let index = String(current)
+            let text = "\(index) / \(total)"
+            guard stringValue != text else { return }
+            let count = NSMutableAttributedString(string: text, attributes: [
+                .font: Self.countFont, .paragraphStyle: Self.countStyle, .foregroundColor: VellumColors.muted
+            ])
+            count.addAttribute(.foregroundColor, value: VellumColors.foreground,
+                               range: NSRange(location: 0, length: index.utf16.count))
+            attributedStringValue = count
+        case .noMatch(let text):
+            show(text, color: ToastKind.warning.color)
+        case .hint(let text):
+            show(text, color: VellumColors.muted)
+        case .searching(nil, _):
+            show("", color: VellumColors.muted)
+        }
+    }
+
+    private func show(_ text: String, color: NSColor) {
+        resultTotal = nil
+        stringValue = text
+        textColor = color
+        reservedWidth = text.isEmpty ? 0 : Self.measuredWidth(text)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard bounds.width > Self.inset else { return }
+        VellumColors.muted.withAlphaComponent(0.4).setFill()
+        NSRect(x: 0, y: bounds.midY - 6, width: 1 / (window?.backingScaleFactor ?? 1), height: 12).fill()
     }
 }
 

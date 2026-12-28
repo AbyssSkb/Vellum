@@ -85,11 +85,14 @@ struct PDFSearchFocusTests {
         overlay.layoutSubtreeIfNeeded()
         let compact = surface.frame
         let status = try #require(surface.subviews.first { $0.identifier?.rawValue == "pdf-search-status" } as? NSTextField)
+        let countFrame = status.frame
         for index in [10, 100, 123] {
             overlay.update(status: .count(current: index, total: 123))
             overlay.layoutSubtreeIfNeeded()
             #expect(surface.frame == compact)
+            #expect(status.frame == countFrame)
             #expect(status.frame.width >= status.intrinsicContentSize.width)
+            #expect(overlay.accessibilityValue() as? String == "\(index) / 123")
         }
 
         overlay.showMini(query: "reading behavior")
@@ -132,7 +135,13 @@ struct PDFSearchFocusTests {
             #expect(progress.isHidden)
             #expect(field.frame == inputFrame)
             #expect(status.stringValue == (query == "alpha" ? "1 / 1" : AppUILanguage.saved().text(.searchNoMatch)))
-            #expect(status.textColor == (query == "alpha" ? VellumColors.muted : NSColor.systemOrange))
+            if query == "alpha" {
+                let count = status.attributedStringValue
+                #expect(count.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == VellumColors.foreground)
+                #expect(count.attribute(.foregroundColor, at: count.length - 1, effectiveRange: nil) as? NSColor == VellumColors.muted)
+            } else {
+                #expect(status.textColor == NSColor.systemOrange)
+            }
         }
     }
 
