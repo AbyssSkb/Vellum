@@ -207,6 +207,11 @@ struct ToastCapsule {
     private static let easeOut = CAMediaTimingFunction(controlPoints: 0.22, 0.75, 0.22, 1)
     private let highlight = CAGradientLayer()
 
+    static func rim(increasedContrast: Bool) -> (color: NSColor, width: CGFloat) {
+        (VellumColors.foreground.withAlphaComponent(increasedContrast ? 0.58 : 0.17),
+         increasedContrast ? 1 : 0.75)
+    }
+
     func install(on view: NSView, shadowHost: NSView? = nil) {
         let workspace = NSWorkspace.shared
         let contrast = workspace.accessibilityDisplayShouldIncreaseContrast
@@ -214,8 +219,9 @@ struct ToastCapsule {
         view.wantsLayer = true
         view.layer?.cornerCurve = .circular
         view.layer?.backgroundColor = VellumColors.background.withAlphaComponent(useMaterial ? 0.94 : 1).cgColor
-        view.layer?.borderWidth = contrast ? 1 : 0.75
-        view.layer?.borderColor = VellumColors.foreground.withAlphaComponent(contrast ? 0.58 : 0.17).cgColor
+        let rim = Self.rim(increasedContrast: contrast)
+        view.layer?.borderWidth = rim.width
+        view.layer?.borderColor = rim.color.cgColor
         highlight.anchorPoint = .zero
         highlight.masksToBounds = true
         highlight.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]

@@ -2,10 +2,12 @@ import SwiftUI
 
 struct HighlightToolbar: View {
     @Environment(\.appUILanguage) private var language
+    @Environment(\.colorSchemeContrast) private var contrast
     @EnvironmentObject private var appState: AppState
     @State private var hoveredColor: HighlightColor?
 
     var body: some View {
+        let rim = ToastCapsule.rim(increasedContrast: contrast == .increased)
         HStack(spacing: 2) {
             ForEach(HighlightColor.allCases) { color in
                 let isSelected = appState.selectedHighlightColor == color
@@ -45,10 +47,10 @@ struct HighlightToolbar: View {
         }
         .padding(.horizontal, 7)
         .frame(height: 34)
-        .overlay(alignment: .leading) {
-            Rectangle()
-                .fill(VellumColors.borderColor.opacity(0.4))
-                .frame(width: 0.5, height: 16)
+        .background(VellumColors.backgroundColor, in: Capsule())
+        .overlay {
+            Capsule()
+                .strokeBorder(Color(nsColor: rim.color), lineWidth: rim.width)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
