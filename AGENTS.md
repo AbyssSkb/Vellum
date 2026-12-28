@@ -6,7 +6,7 @@
 - Before pushing, review local unpushed commits and consolidate related iterations into focused commits when appropriate. Keep independent changes separate and preserve the final file contents.
 - Run relevant tests before packaging through `scripts/test.sh` (use `--filter` for focused checks). It isolates AI logs and runs serially because AppKit/PDFKit tests share application focus and the main run loop.
 - After packaging succeeds, provide the local app for the user to test. Publish a new version after the user confirms that local testing passed.
-- Build and open each local preview at a fresh app path with an independent bundle identifier and preferences, keeping existing Vellum instances running.
+- Build and open each local preview at a fresh app path with an independent bundle identifier and preferences. Once the new preview window opens, quit older local previews normally and verify that only the latest preview remains running. Leave regular Vellum instances running and preserve unsaved work.
 - Use an ephemeral signing key for isolated local update fixtures and the CI signing key for production releases.
 - Write public GitHub release titles and notes in English. Keep commit subjects used to generate release notes in English as well.
 - Continue the 0.8.x release series, choosing the next version after the latest published release.
