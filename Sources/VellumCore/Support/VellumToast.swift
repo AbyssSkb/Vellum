@@ -307,6 +307,7 @@ final class ToastView: NSView {
     fileprivate private(set) var isDismissing = false
     private var dismissalTask: Task<Void, Never>?
     private let capsule = ToastCapsule()
+    private let icon = NSImageView()
     private var actionButton: NSButton?
 
     init(event: ToastMessage, autoDismiss: Bool, availableWidth: CGFloat) {
@@ -319,12 +320,10 @@ final class ToastView: NSView {
         setAccessibilityLabel(message)
         toolTip = message
 
-        let icon = NSImageView()
         icon.image = NSImage(systemSymbolName: autoDismiss ? kind.symbol : "keyboard", accessibilityDescription: nil)
         icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
         icon.imageScaling = .scaleProportionallyDown
         icon.contentTintColor = kind.color
-        icon.translatesAutoresizingMaskIntoConstraints = false
         icon.setAccessibilityElement(false)
         let label = NSTextField(wrappingLabelWithString: message)
         label.font = ToastCapsule.font
@@ -339,12 +338,7 @@ final class ToastView: NSView {
         addSubview(icon)
         addSubview(label)
         NSLayoutConstraint.activate([
-            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ToastCapsule.leading),
-            // Let the image cell center its symbol even when wrapped text gives a 1x window an odd height.
-            icon.topAnchor.constraint(equalTo: topAnchor),
-            icon.bottomAnchor.constraint(equalTo: bottomAnchor),
-            icon.widthAnchor.constraint(equalToConstant: ToastCapsule.iconSize),
-            label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: ToastCapsule.iconSpacing),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ToastCapsule.textInset),
             label.topAnchor.constraint(equalTo: topAnchor, constant: 11),
             label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -11),
             heightAnchor.constraint(greaterThanOrEqualToConstant: ToastCapsule.height)
@@ -380,6 +374,8 @@ final class ToastView: NSView {
 
     override func layout() {
         super.layout()
+        // SF Symbol alignment insets can shift a constrained image view by half a point at 1×.
+        icon.frame = NSRect(x: ToastCapsule.leading, y: bounds.minY, width: ToastCapsule.iconSize, height: bounds.height)
         capsule.updateOutline(of: self)
     }
 
