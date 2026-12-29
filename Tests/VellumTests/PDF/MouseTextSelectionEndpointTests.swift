@@ -90,16 +90,28 @@ struct MouseTextSelectionEndpointTests {
         _ = view.textLines(onPageAt: 0, pageStarts: starts)
         #expect(page.selectionReadCount > 0)
 
-        let replacement = PDFDocument()
-        document.removePage(at: 0)
-        replacement.insert(page, at: 0)
-        view.document = replacement
-        page.selectionReadCount = 0
-        let rebuilt = try #require(view.selectionController.mouse.endpoint(in: view,
-            on: page, pageIndex: 0, pointOnPage: center(of: bounds), requiresCharacterHit: true
-        ))
-        #expect(rebuilt.lowerOffset == first.lowerOffset && rebuilt.upperOffset == first.upperOffset)
-        #expect(page.selectionReadCount > 0)
+        // PDFKit transfers ownership on insert. Keep both data-backed documents
+        // alive and avoid detaching the page from its native text before the move.
+        try withExtendedLifetime(document) {
+            view.document = nil
+            original.insert(page, at: 0)
+            original.removePage(at: 1)
+            view.document = original
+            try #require(original.page(at: 0) === page)
+            try #require(page.document === original)
+
+            page.selectionReadCount = 0
+            let rebuilt = try #require(view.selectionController.mouse.endpoint(in: view,
+                on: page, pageIndex: 0, pointOnPage: center(of: bounds), requiresCharacterHit: true
+            ))
+            #expect(rebuilt.pageIndex == 0)
+            #expect(rebuilt.lowerOffset == first.lowerOffset && rebuilt.upperOffset == first.upperOffset)
+            #expect(page.selectionReadCount > 0)
+
+            page.selectionReadCount = 0
+            _ = view.selectionController.cache.layout(on: page, box: view.displayBox)
+            #expect(page.selectionReadCount == 0)
+        }
     }
 
     @Test
