@@ -322,6 +322,7 @@ final class ToastView: NSView {
         let icon = NSImageView()
         icon.image = NSImage(systemSymbolName: autoDismiss ? kind.symbol : "keyboard", accessibilityDescription: nil)
         icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
+        icon.imageScaling = .scaleProportionallyDown
         icon.contentTintColor = kind.color
         icon.translatesAutoresizingMaskIntoConstraints = false
         icon.setAccessibilityElement(false)
@@ -339,9 +340,10 @@ final class ToastView: NSView {
         addSubview(label)
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ToastCapsule.leading),
-            icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+            // Let the image cell center its symbol even when wrapped text gives a 1x window an odd height.
+            icon.topAnchor.constraint(equalTo: topAnchor),
+            icon.bottomAnchor.constraint(equalTo: bottomAnchor),
             icon.widthAnchor.constraint(equalToConstant: ToastCapsule.iconSize),
-            icon.heightAnchor.constraint(equalToConstant: ToastCapsule.iconSize),
             label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: ToastCapsule.iconSpacing),
             label.topAnchor.constraint(equalTo: topAnchor, constant: 11),
             label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -11),
