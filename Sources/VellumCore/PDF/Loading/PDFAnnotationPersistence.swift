@@ -122,8 +122,8 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
     }
 
     // PDFKit cannot recreate a linked /Popup and /Parent pair on a reopened page.
-    // Keep the native pair on the writer. Undo of a persisted deletion is the
-    // one case where only the live document still has that native relationship.
+    // Keep the native pair on the writer, including when replaying an undo
+    // against the original open document instead of the now-deleted pair on disk.
     private struct PopupOwner: Hashable, Sendable {
         private var name: String?
         let bounds: CGRect
@@ -207,6 +207,7 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
         let revision: Int
         let pageCount: Int
         let needsLiveSnapshot: Bool
+        let popupSource: PDFReadSource?
         let incomplete: Bool
         let onFailure: FailureHandler?
     }
@@ -245,6 +246,7 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
     private var pending: Request?
     private var pendingPages: PageChanges = [:]
     private var serializingLiveDocument = false
+    @MainActor private var editedPages = IndexSet()
     @MainActor private var missingPages = IndexSet()
     @MainActor private weak var liveDocument: PDFDocument?
     @MainActor var onPrepareToClose: (@MainActor () -> Void)?
@@ -307,20 +309,21 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
         let encrypted = document.isEncrypted
         let count = document.pageCount
         var changes: PageChanges = [:]
-        // Only the live document can preserve encryption or restore a native
-        // /Popup pair which has already been removed from the file on disk.
         liveDocument = document
         if !encrypted {
-            // An empty array is a real change: the last highlight on this page was deleted.
-            let indexes = (changedPages ?? IndexSet(integersIn: 0..<count)).union(missingPages)
+            var indexes = (changedPages ?? IndexSet(integersIn: 0..<count)).union(missingPages)
+            editedPages.formUnion(indexes)
+            // A reattached popup can be visible in PDFKit but missing from its
+            // serialized /Annots. The untouched open source still has the native
+            // pair. Replay *all* edited pages so undo cannot revert earlier saves.
+            if restoringPopup, PDFReadSource.existing(for: document) != nil { indexes = editedPages }
             missingPages.removeAll()
             for index in indexes {
-                autoreleasepool {
-                    guard index < count, let page = document.page(at: index) else {
-                        missingPages.insert(index)
-                        return
-                    }
-                    changes[index] = page.annotations.compactMap { $0.type == "Highlight" ? Highlight($0) : nil }
+                // An empty array is a real change: the last highlight was deleted.
+                if let highlights = Self.capture(document, index: index, pageCount: count) {
+                    changes[index] = highlights
+                } else {
+                    missingPages.insert(index)
                 }
             }
         }
@@ -329,6 +332,8 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
             // A synchronous retry neither creates an edit nor requests another recovery alert.
             if onFailure != nil { revision += 1 }
             if restoringPopup { popupRestorationRevision = revision }
+            let restoring = popupRestorationRevision > savedRevision
+            let source = restoring ? PDFReadSource.existing(for: document) : nil
             let first = pending == nil
             let batch = pending?.batch ?? revision
             if pendingPages.isEmpty {
@@ -338,7 +343,7 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
             }
             pending = Request(
                 batch: batch, revision: revision, pageCount: count,
-                needsLiveSnapshot: encrypted || popupRestorationRevision > savedRevision,
+                needsLiveSnapshot: encrypted || (restoring && source == nil), popupSource: source,
                 incomplete: !missingPages.isEmpty, onFailure: onFailure
             )
             return first ? batch : nil
@@ -350,6 +355,14 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
         queue.asyncAfter(deadline: .now() + .milliseconds(150)) { [self] in writePendingPages(batch: batch) }
     }
 
+    @MainActor
+    private static func capture(_ document: PDFDocument, index: Int, pageCount: Int) -> [Highlight]? {
+        autoreleasepool {
+            guard index < pageCount, let page = document.page(at: index) else { return nil }
+            return page.annotations.compactMap { $0.type == "Highlight" ? Highlight($0) : nil }
+        }
+    }
+
     // Called on the writer. Take the entire delta atomically, leaving room for new edits.
     private func writePendingPages(batch: Int? = nil) {
         let next = lock.withLock { () -> (Request, PageChanges)? in
@@ -359,7 +372,9 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
                 return nil
             }
             self.pending = nil
-            defer { pendingPages = [:] }
+            // A later edit may still need to replay the whole restoration
+            // while this write is in flight. Release it only on commit.
+            defer { if pending.popupSource == nil { pendingPages = [:] } }
             return (pending, pendingPages)
         }
         guard let (request, pages) = next else { return }
@@ -420,10 +435,20 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
         flush()
         let destination = destination.standardizedFileURL.resolvingSymlinksInPath()
         guard destination != url else { throw SaveError.fileChanged }
-        let (currentRevision, pages) = lock.withLock { (revision, pendingPages) }
+        let (currentRevision, pages, restored) = lock.withLock { (revision, pendingPages, popupRestorationRevision != 0) }
         let targetSignature = try? FileSignature(url: destination)
         _ = try Self.writeAtomically(to: destination, replacing: targetSignature) { temporary in
-            try Self.stage(document, pages: pages, at: temporary)
+            if restored, let source = PDFReadSource.existing(for: document) {
+                var replay = pages
+                let count = document.pageCount
+                for index in editedPages where replay[index] == nil {
+                    guard let highlights = Self.capture(document, index: index, pageCount: count) else { throw SaveError.unreadable }
+                    replay[index] = highlights
+                }
+                try Self.stageChanges(replay, in: source.withDocument { $0 }, pageCount: count, at: temporary)
+            } else {
+                try Self.stage(document, pages: pages, at: temporary)
+            }
         }
         lock.withLock { copiedRevision = currentRevision }
     }
@@ -441,17 +466,19 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
                     try Self.validatePopups(popups, at: temporary)
                     return
                 }
-                guard let document = PDFDocument(url: url), !document.isLocked,
-                      document.pageCount == request.pageCount else { throw SaveError.unreadable }
-                for (index, highlights) in pages {
-                    guard let page = document.page(at: index) else { throw SaveError.unreadable }
-                    try Highlight.apply(highlights, to: page)
+                let writer: PDFDocument?
+                if let source = request.popupSource {
+                    writer = source.withDocument { $0 }
+                } else {
+                    writer = PDFDocument(url: url)
                 }
-                try Self.stage(document, pages: pages, at: temporary)
+                try Self.stageChanges(pages, in: writer, pageCount: request.pageCount, at: temporary)
             }
             lock.withLock {
                 savedRevision = request.revision
-                if request.needsLiveSnapshot, request.revision == revision { pendingPages.removeAll() }
+                if request.needsLiveSnapshot || request.popupSource != nil, request.revision == revision {
+                    pendingPages.removeAll()
+                }
                 lastError = nil
             }
         } catch {
@@ -472,6 +499,15 @@ final class PDFAnnotationPersistence: @unchecked Sendable {
                 onFailure()
             }
         }
+    }
+
+    private static func stageChanges(_ pages: PageChanges, in document: PDFDocument?, pageCount: Int, at url: URL) throws {
+        guard let document, !document.isLocked, document.pageCount == pageCount else { throw SaveError.unreadable }
+        for (index, highlights) in pages {
+            guard let page = document.page(at: index) else { throw SaveError.unreadable }
+            try Highlight.apply(highlights, to: page)
+        }
+        try stage(document, pages: pages, at: url)
     }
 
     private static func stage(_ document: PDFDocument, pages: PageChanges, at url: URL) throws {

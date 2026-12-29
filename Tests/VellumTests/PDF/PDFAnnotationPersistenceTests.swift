@@ -282,12 +282,14 @@ struct PDFAnnotationPersistenceTests {
 
         engine.undoManager.undo()
         persistence.flush()
-        #expect(!persistence.hasUnsavedChanges)
+        #expect(!persistence.hasUnsavedChanges, "Popup undo save: \(String(describing: persistence.failure))")
         #expect(page.annotations.contains { $0 === highlight })
         let restored = try #require(PDFDocument(url: url))
         let restoredPage = try #require(restored.page(at: 0))
         try checkPopupReferences(in: restoredPage)
+        #expect(restoredPage.annotations.count == 2)
         let parent = try #require(restoredPage.annotations.first { $0.type == "Highlight" })
+        #expect(parent.popup === restoredPage.annotations.first { $0.type == "Popup" })
         #expect(parent.contents == "Edited note")
         #expect(parent.popup?.bounds == bounds)
         #expect((parent.popup?.value(forAnnotationKey: .open) as? NSNumber)?.boolValue == true)
@@ -295,6 +297,48 @@ struct PDFAnnotationPersistenceTests {
         engine.undoManager.redo()
         persistence.flush()
         #expect(PDFDocument(url: url)?.page(at: 0)?.annotations.isEmpty == true)
+    }
+
+    @Test
+    func popupUndoKeepsOtherSavedPagesAcrossRecoveryAndRetry() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("original.pdf")
+        try linkedHighlightPDF(extraPage: true).write(to: url)
+        let document = try #require(PDFDocumentLoader().tab(for: url)?.document)
+        let persistence = try #require(PDFAnnotationPersistence.existing(for: document))
+        let page = try #require(document.page(at: 0))
+        let mark = try #require(page.annotations.first { $0.type == "Highlight" })
+        let other = try #require(document.page(at: 1))
+        let unrelated = PDFAnnotation(bounds: mark.bounds, forType: .highlight, withProperties: nil)
+        unrelated.contents = "Already saved on another page"
+        other.addAnnotation(unrelated)
+        mark.contents = "Saved before deletion"
+        persistence.save(document, changedPages: [0, 1]) {}
+        persistence.flush()
+        try #require(!persistence.hasUnsavedChanges)
+
+        let engine = AnnotationEngine.shared(for: document)
+        engine.edit(on: [page]) { $0.remove(mark, from: page) }
+        persistence.flush()
+        try #require(PDFDocument(url: url)?.page(at: 0)?.annotations.isEmpty == true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: url.path)
+        engine.undoManager.undo()
+        persistence.flush()
+        try #require(persistence.hasUnprotectedChanges)
+        let copy = directory.appendingPathComponent("recovered.pdf")
+        try persistence.saveCopy(document, to: copy)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
+        persistence.retry(document)
+        #expect(!persistence.hasUnsavedChanges, "Popup retry: \(String(describing: persistence.failure))")
+        for savedURL in [copy, url] {
+            let saved = try #require(PDFDocument(url: savedURL))
+            let restored = try #require(saved.page(at: 0))
+            try checkPopupReferences(in: restored)
+            #expect(restored.annotations.first { $0.type == "Highlight" }?.contents == "Saved before deletion")
+            #expect(saved.page(at: 1)?.annotations.first?.contents == "Already saved on another page")
+        }
     }
 
     @Test
@@ -411,15 +455,16 @@ struct PDFAnnotationPersistenceTests {
 
     // Author a real two-way reference: PDFKit's new-page writer creates two
     // distinct popup objects instead of sharing the one in the page's Annots.
-    private func linkedHighlightPDF() -> Data {
-        let objects = [
+    private func linkedHighlightPDF(extraPage: Bool = false) -> Data {
+        var objects = [
             "/Type /Catalog /Pages 2 0 R",
-            "/Type /Pages /Count 1 /Kids [3 0 R]",
+            extraPage ? "/Type /Pages /Count 2 /Kids [3 0 R 6 0 R]" : "/Type /Pages /Count 1 /Kids [3 0 R]",
             "/Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R 5 0 R] /Resources << >>",
             "/Type /Annot /Subtype /Highlight /Rect [30 60 120 74] /C [1 0 1] /Contents (Note) "
                 + "/QuadPoints [30 74 120 74 30 60 120 60] /Popup 5 0 R /NM (thirdparty1)",
             "/Type /Annot /Subtype /Popup /Rect [125 234 345 374] /Parent 4 0 R /Open true /C [1 0 1]"
         ]
+        if extraPage { objects.append("/Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >>") }
         var pdf = "%PDF-1.4\n"
         var offsets = ""
         for (index, object) in objects.enumerated() {
@@ -427,8 +472,9 @@ struct PDFAnnotationPersistenceTests {
             pdf += "\(index + 1) 0 obj\n<< \(object) >>\nendobj\n"
         }
         let start = pdf.utf8.count
-        pdf += "xref\n0 6\n0000000000 65535 f \n\(offsets)"
-        pdf += "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n\(start)\n%%EOF\n"
+        let size = objects.count + 1
+        pdf += "xref\n0 \(size)\n0000000000 65535 f \n\(offsets)"
+        pdf += "trailer\n<< /Size \(size) /Root 1 0 R >>\nstartxref\n\(start)\n%%EOF\n"
         return Data(pdf.utf8)
     }
 
